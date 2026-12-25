@@ -45,6 +45,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `src/`: the library, `adaptif-gatotkaca-snap`. `README.md` says what it offers; this file how to develop it.
 - `contracts/`: shared structs and traits. Rules: `contracts/AGENTS.md`.
 - `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
+- `io/`: the reactor, sockets, timers and signals. Rules: `io/AGENTS.md`.
+- `web-tests/`: tests against other projects, a workspace of its own.
 - `PARITY.md`: how smol operates and what snap does, row by row.
 - `Cargo.toml`: workspace, every dependency version, lint levels.
 - `scripts/format_hook.sh`, `Justfile`: the formatter for one file, and the recipes.
@@ -68,6 +70,8 @@ The manifests take these from crates.io, not from the local clones.
 | Format check, lint, contracts dependency rule | `just check` |
 | Tests | `just test` |
 | Unsafe code of `task/`, after a change to it | `just miri` |
+| `io/` against the real async-net, after a change to it | `just test-parity` |
+| Windows, Linux and FreeBSD, before a phase ends | `just check-cross` |
 | **Done gate, before saying work is done** | `just verify` |
 
 ## Skills

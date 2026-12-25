@@ -26,6 +26,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
+use adaptif_gatotkaca_snap_io::Reactor;
 use adaptif_gatotkaca_snap_task::{self as task, AbortHandle, JoinHandle, Runnable, Schedule};
 use adaptif_gatotkaca_threadpool::GkThreadPool;
 
@@ -59,6 +60,8 @@ pub(crate) struct Executor {
     max_blocking: usize,
     /// Cancelled when the shutdown begins.
     pub(crate) shutdown: CancellationToken,
+    /// Run by the admin thread.
+    pub(crate) reactor: Arc<Reactor>,
     /// Both pools start with their first job.
     task_pool: OnceLock<GkThreadPool>,
     blocking_pool: OnceLock<GkThreadPool>,
@@ -115,6 +118,7 @@ struct Entry {
 
 impl Executor {
     pub(crate) fn new(flavor: Flavor, workers: usize, max_blocking: Option<usize>) -> io::Result<Arc<Self>> {
+        let reactor = Reactor::new()?;
         static RUNTIMES: AtomicU64 = AtomicU64::new(1);
         let run = Run {
             queue: VecDeque::new(),
@@ -132,6 +136,7 @@ impl Executor {
             workers,
             max_blocking: max_blocking.unwrap_or(DEFAULT_BLOCKING_THREADS),
             shutdown: CancellationToken::new(),
+            reactor: reactor.clone(),
             task_pool: OnceLock::new(),
             blocking_pool: OnceLock::new(),
             run: Mutex::new(run),

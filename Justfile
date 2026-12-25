@@ -45,6 +45,17 @@ test-rust:
 miri:
     MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-many-seeds=0..8" cargo +nightly miri test -q -p adaptif-gatotkaca-snap-task --test task --target-dir target/miri
 
+# The same cases on smol's async-net and on `io` (PARITY.md).
+test-parity:
+    cd web-tests && cargo test -q --test smol_parity --target-dir ../target/web-tests
+
+# Lint for the systems this one cannot run. Needs their targets in the stable toolchain.
+check-cross:
+    for target in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu x86_64-unknown-freebsd; do \
+        cargo +stable clippy -q --workspace --all-targets --target "$target" --target-dir "target/cross-$target" -- -D warnings & \
+        pids="${pids:-} $!"; \
+    done; for pid in $pids; do wait "$pid"; done
+
 # Format one file (.rs or .sh).
 format-file file:
     scripts/format_hook.sh "{{ file }}"

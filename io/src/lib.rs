@@ -1,0 +1,29 @@
+//! The reactor of Gatotkaca Snap: sockets, timers and signals, watched by one thread.
+//!
+//! Adapted from [`async-io`](https://github.com/smol-rs/async-io) and [`async-net`](https://github.com/smol-rs/async-net), whose behaviour it
+//! keeps. The differences: a [`Reactor`] is a value and not a static, one thread runs it, and it can be stopped.
+
+mod connect;
+mod reactor;
+mod readiness;
+mod signals;
+mod slab;
+mod socket;
+mod source;
+mod sys;
+
+pub use connect::{ListenConfig, bind_tcp};
+pub use reactor::{Reactor, Stopped};
+pub use readiness::{Readiness, Registration};
+pub use signals::SignalListener;
+pub use socket::{Async, Socket};
+pub use source::Ready;
+#[cfg(unix)]
+pub use sys::peer_credentials;
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// Nothing here runs foreign code under a lock, so a poisoned one does not mean broken state.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

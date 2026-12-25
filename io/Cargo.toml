@@ -1,0 +1,30 @@
+[package]
+name = "adaptif-gatotkaca-snap-io"
+description = "The reactor of Gatotkaca Snap: sockets, timers and signals on one thread. Adapted from async-io, on `polling`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+adaptif-gatotkaca-runtime.workspace = true
+polling.workspace = true
+
+# Both are in the tree of `polling` already: the socket calls that std does not have.
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+# Unsafe code is allowed here (AGENTS.md, rule 4), so the crate has its own table instead of the workspace's.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+unwrap_used = "deny"
+expect_used = "deny"

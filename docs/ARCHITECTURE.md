@@ -1,10 +1,11 @@
 # Architecture
 
 The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `adaptif-gatotkaca-runtime`. In progress: tasks,
-blocking calls and shutdown work; I/O, timers, signals and the interface's traits do not exist yet.
+blocking calls, sockets, timers, signals and shutdown work; the interface's traits are not implemented yet.
 
 ## Threads
 
+- `snap-admin`, one thread for each runtime: waits for I/O, timers and signals, and wakes the tasks that wait for them.
 - `snap-task`, a `GkThreadPool`: polls tasks. Ready tasks wait in one `VecDeque`; at most `workers` threads, the seats, each take
   a task, poll it once and take the next. A task that waits holds no thread, so one thread serves any number of them.
 - `snap-blocking`, a second `GkThreadPool`: `spawn_blocking`. More calls than threads wait in the pool's own queue.
@@ -26,6 +27,10 @@ blocking calls and shutdown work; I/O, timers, signals and the interface's trait
 
 - `task/`: what an executor is built from. `spawn` gives a `Runnable` (one poll) and a `JoinHandle`; a `Schedule` receives the task
   whenever it is woken, and is told when its future is gone.
+- `io/`: the reactor that `snap-admin` runs, adapted from async-io on `polling`: `Async` sockets, timers, signals, and the interface's
+  readiness. It starts no thread.
 - `contracts/`: `RuntimeConfig`, `JoinError`, `TaskHandle`, `Spawn`.
 
-Build and test: `just build`, `just test`, `just miri`.
+`web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
+
+Build and test: `just build`, `just test`, `just miri`, `just check-cross`.

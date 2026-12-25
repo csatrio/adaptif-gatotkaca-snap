@@ -1,5 +1,5 @@
 [workspace]
-members = ["contracts", "task"]
+members = ["contracts", "io", "task"]
 resolver = "3"
 
 [workspace.package]
@@ -12,11 +12,17 @@ license = "MIT OR Apache-2.0"
 # Every version is declared here, once. A member takes it with `workspace = true`.
 [workspace.dependencies]
 adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.1.0" }
+adaptif-gatotkaca-snap-io = { path = "io", version = "0.1.0" }
 adaptif-gatotkaca-snap-task = { path = "task", version = "0.1.0" }
 # The runtime interface snap implements. It depends on `bytes`.
 adaptif-gatotkaca-runtime = "0.6.0"
 # The blocking thread pool. Its default `pool` feature brings `crossbeam-utils`.
 adaptif-gatotkaca-threadpool = "0.4.0"
+# epoll, kqueue and Windows' AFD: the one smol crate (docs/QA.md, R5).
+polling = "3.12.0"
+# In the tree of `polling` already, at these versions: keep them the same as its own.
+rustix = { version = "1.1.7", default-features = false, features = ["net", "std"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_Console"] }
 
 [workspace.lints.rust]
 # Unsafe code lives only in a crate made for it, with its own `[lints]` table (AGENTS.md, "Rules").
@@ -40,6 +46,7 @@ license.workspace = true
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true
 adaptif-gatotkaca-snap-contracts.workspace = true
+adaptif-gatotkaca-snap-io.workspace = true
 adaptif-gatotkaca-snap-task.workspace = true
 adaptif-gatotkaca-threadpool.workspace = true
 

@@ -1,0 +1,16 @@
+# Tests of snap against other projects. A workspace of its own, so that their dependencies stay out of snap's lock file.
+[workspace]
+
+[package]
+name = "snap-web-tests"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+adaptif-gatotkaca-snap-io = { path = "../io" }
+# The originals that `io` follows (`tests/smol_parity.rs`).
+async-io = "2.7.0"
+async-net = "2.0.0"
+futures-lite = "2.7.0"
+rustix = { version = "1.1.7", features = ["net", "fs"] }

@@ -18,7 +18,7 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
-| T1 | Thread `async-io` starts with the first use of the reactor and runs forever. It is a fallback: it polls I/O only if nobody else has since it last looked. While any `block_on` is active it sleeps between checks, 50 µs growing to 10 ms | `async-io/src/driver.rs` `main_loop` | change: `snap-admin` always polls, and is the only thread that does |
+| T1 | Thread `async-io` starts with the first use of the reactor and runs forever. It is a fallback: it polls I/O only if nobody else has since it last looked. While any `block_on` is active it sleeps between checks, 50 µs growing to 10 ms | `async-io/src/driver.rs` `main_loop` | change: `snap-admin` always polls, and is the only thread that does. **verified**: `io/tests/net.rs` `timers_fire_in_order_and_can_be_removed` |
 | T2 | Thread `smol-1` starts with the first `smol::spawn` and runs the global executor. `SMOL_THREADS` sets the number, 1 by default | `smol/src/spawn.rs` | change: tasks run on the task pool, one seat per CPU by default. **verified**: `never_more_polls_at_once_than_workers` |
 | T3 | Threads `blocking-N` start on demand, up to 500 (`BLOCKING_MAX_THREADS`, 1 to 10000), and exit after 500 ms idle | `blocking/src/lib.rs` | change: a `GkThreadPool` of its own, 512 threads by default, exit after 10 s idle. **verified**: `tasks_run_while_every_blocking_thread_waits_for_one` |
 | T4 | Thread `async-process` starts only if a child process exists and no task runs `driver()`. `smol::spawn`'s executor runs it, so it is normally absent | `async-process/src/lib.rs` | drop: no process support |
@@ -73,16 +73,16 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
 | R1 | Built on `polling`, in one-shot mode. Sources are added with no interest; waiting turns it on | `Registration::add` | same |
-| R2 | After an event, interest is re-armed for the direction that still has waiters | `ReactorLock::react` | same |
-| R3 | Poll rounds are numbered, and a waiter accepts only events from a newer round | `Source::poll_ready` | same. The interface's ready flag sits above it |
-| R4 | `poll_readable` keeps the last waker per direction and wakes the one it replaces. The `readable()` futures keep any number | `Direction` | same, both |
+| R2 | After an event, interest is re-armed for the direction that still has waiters | `ReactorLock::react` | same. **verified**: `io/tests/net.rs` `tcp_duplex` |
+| R3 | Poll rounds are numbered, and a waiter accepts only events from a newer round | `Source::poll_ready` | same. The interface's ready flag sits above it. **verified**: `io/tests/readiness.rs` |
+| R4 | `poll_readable` keeps the last waker per direction and wakes the one it replaces. The `readable()` futures keep any number | `Direction` | same, both. **verified**: `io/tests/net.rs` `poll_readable_keeps_the_last_waker_and_wakes_the_one_before`, `several_tasks_may_wait_for_one_direction` |
 | R5 | `Async::new` sets the source non-blocking. An operation is tried first and waits only on `WouldBlock` | `Async::read_with` | same |
 | R6 | After one wake-up the operation is retried without checking readiness again | `optimistic` | same |
-| R7 | Dropping an `Async` deregisters first, then closes | `Drop for Async` | same |
+| R7 | Dropping an `Async` deregisters first, then closes | `Drop for Async` | same. **verified**: `io/tests/net.rs` `closed_sockets_leave_nothing_behind` |
 | R8 | Source keys come from a slab and are reused | `Reactor::insert_io` | same, with a small slab of our own instead of the crate. A late event for an old key is a spurious wake-up, and the retry in R5 absorbs it |
-| R9 | Timers sit in a `BTreeMap` by instant and id. Changes go through a queue of 1000, applied at the next poll | `Reactor::timer_ops` | same map, without the queue |
-| R10 | Every new timer wakes the poller | `insert_timer` | change: only a new earliest timer does |
-| R11 | A panic in a waker is caught, so the I/O thread survives | `react` | same |
+| R9 | Timers sit in a `BTreeMap` by instant and id. Changes go through a queue of 1000, applied at the next poll | `Reactor::timer_ops` | same map, without the queue. **verified**: `io/tests/net.rs` `timers_fire_in_order_and_can_be_removed` |
+| R10 | Every new timer wakes the poller | `insert_timer` | change: only a new earliest timer does. **verified**: the same test |
+| R11 | A panic in a waker is caught, so the I/O thread survives | `react` | same. **verified**: the same test |
 | R12 | An interval first fires after one period. After a stall, missed ticks come in a burst | `Stream for Timer` | **change**: first tick at once, missed ticks skipped, as the interface requires |
 | R13 | A duration too large to represent never fires | `Timer::after` | same |
 
@@ -101,22 +101,23 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 |---|---|---|---|
 | F1 | Every file call is `std::fs` on the blocking pool | `async-fs` | same |
 | F2 | `File` reads ahead through `Unblock`. Written data can be lost if the file is dropped without a flush | `async-fs` `File` | change: a finished write has reached the OS |
-| N1 | TCP connect is non-blocking: wait until writable, then read the socket error | `Async::<TcpStream>::connect` | same (user, 2026-12-26) on unix and Windows. Other systems, where std can only block, are gated by `cfg` and use the blocking pool |
+| N1 | TCP connect is non-blocking: wait until writable, then read the socket error | `Async::<TcpStream>::connect` | same (user, 2026-12-26) on unix and Windows. Other systems, where std can only block, are gated by `cfg` and use the blocking pool. **verified**: `io/tests/net.rs` `tcp_connect`, `a_connect_may_be_dropped_while_it_waits`; `smol_parity` against async-net. On Windows only compiled |
 | N2 | Address literals are parsed directly; names are resolved on the blocking pool | `async-net/src/addr.rs` | same |
 | N3 | With several addresses, connect and bind try them in order and return the last error; with none, `InvalidInput` | `async-net/src/tcp.rs`, `udp.rs` | same, in the shim. The interface takes one address |
-| N4 | Binding is std's own bind, with std's backlog, then the socket is set non-blocking and registered | `Async::<TcpListener>::bind` | same. Only when the caller sets the interface's `reuse_port` or `backlog`, which smol does not have, is the socket built by hand |
-| N5 | Accept is tried first, then waits; the accepted stream is set non-blocking and registered | `Async::<TcpListener>::accept` | same |
-| N6 | A stream tries the operation, and on `WouldBlock` waits on a readiness future that it keeps, then tries again. Every clone of a stream has its own, so several can wait | `async-net` `poll_read`, `poll_write` | same |
-| N7 | Flush calls std's flush. Close shuts down the write side at once, and its error is returned | `poll_flush`, `poll_close` | same |
-| N8 | Datagram send and receive are tried first, then wait. Connecting a datagram socket is one direct call | `Async::<UdpSocket>`, `Async::<UnixDatagram>` | same |
-| N9 | A Unix connect waits until writable, then asks for the peer's address to learn whether it worked. On Linux a listener with a full queue therefore shows as "not connected" | `Async::<UnixStream>::connect` | same, quirk kept |
-| N10 | New sockets are close-on-exec, and on macOS and most BSDs set not to raise `SIGPIPE` | `connect` | same |
+| N4 | Binding is std's own bind, with std's backlog, then the socket is set non-blocking and registered | `Async::<TcpListener>::bind` | same. Only when the caller sets the interface's `reuse_port` or `backlog`, which smol does not have, is the socket built by hand. **verified**: `io/tests/net.rs` `listening_with_options`; `smol_parity` |
+| N5 | Accept is tried first, then waits; the accepted stream is set non-blocking and registered | `Async::<TcpListener>::accept` | same. **verified**: `io/tests/net.rs` `accept_may_be_dropped` |
+| N6 | A stream tries the operation, and on `WouldBlock` waits on a readiness future that it keeps, then tries again. Every clone of a stream has its own, so several can wait | `async-net` `poll_read`, `poll_write` | same. **verified**: `smol_parity` `clones_wait_on_their_own`, `writing_to_a_peer_that_is_gone` |
+| N7 | Flush calls std's flush. Close shuts down the write side at once, and its error is returned | `poll_flush`, `poll_close` | same. **verified**: `smol_parity` `closing_and_writing_after_it` |
+| N8 | Datagram send and receive are tried first, then wait. Connecting a datagram socket is one direct call | `Async::<UdpSocket>`, `Async::<UnixDatagram>` | same. **verified**: `io/tests/net.rs` `udp_send_recv`, `uds_datagrams` |
+| N9 | A Unix connect waits until writable, then asks for the peer's address to learn whether it worked. On Linux a listener with a full queue therefore shows as "not connected" | `Async::<UnixStream>::connect` | same, quirk kept. **verified**: `smol_parity` `unix_connects_that_fail`, on macOS |
+| N10 | New sockets are close-on-exec, and on macOS and most BSDs set not to raise `SIGPIPE` | `connect` | same. **verified**: `smol_parity` `the_flags_of_the_sockets` |
 | N11 | On Windows, connect marks the new socket as **inheritable by child processes**. std does the opposite | `connect`, `SetHandleInformation` | change (user, 2026-12-26): not copied. It looks like a mistake in smol, since children then hold the connection open |
 | N12 | `UdpSocket::peek_from` does not wait: it returns `WouldBlock`, unlike every other call | `async-net/src/udp.rs` | drop: neither the interface nor the shim's scope has it |
-| N13 | A waiting socket waits forever, since nothing shuts down (T6) | `reactor.rs` | change: after the runtime's shutdown a wait returns an error, as the interface requires |
-| S1 | `signal-hook-registry` runs a handler that writes the signal number to a socket pair. An earlier handler is still called | `async-signal/src/pipe.rs` | change: our own handler, no crate. It replaces the earlier one |
+| N13 | A waiting socket waits forever, since nothing shuts down (T6) | `reactor.rs` | change: after the runtime's shutdown a wait returns an error, as the interface requires. **verified**: `io/tests/net.rs` `stopping_ends_every_wait` |
+| S1 | `signal-hook-registry` runs a handler that writes the signal number to a socket pair. An earlier handler is still called | `async-signal/src/pipe.rs` | change: our own handler, no crate. It replaces the earlier one. **verified**: `io/tests/signals.rs` |
 | S2 | On Windows, a console handler feeds a channel | `windows_registry` | same idea |
 | C1 | Children are reaped through process handles (Windows, Linux with pidfd), else through SIGCHLD | `async-process/src/reaper` | drop: not in the interface |
+| N14 | If asking the poller again fails for one source, the round ends there, and the tasks that were about to be woken are forgotten: they hang | `ReactorLock::react`, the `?` in the event loop | **change, waits on the user**: everybody is woken and the error is kept for the end of the round. Seen by reading; it takes a failing `epoll_ctl` or `kevent` |
 
 ## Locks and channels
 

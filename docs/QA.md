@@ -13,3 +13,6 @@
 | R7 | 2026-12-26 | the crate `task/` may hold unsafe code: `async-task` adapted | user decision: one allocation per task. Its state machine is not generic, so it is compiled once |
 | R8 | 2026-12-26 | the acceptance test is `gatotkaca-web`'s own suite, on this runtime | user decision. On real tokio, commit `9983d88`, macOS: 1174 tests pass and 24 are ignored; those 24 pass in release mode |
 | R9 | 2026-12-26 | the tests of `task/` are rewritten from async-task's scenarios with gates instead of sleeps | exact and quick, and Miri can run them; `just miri` does, over 8 thread schedules |
+| R10 | 2026-12-26 | `io` depends on `rustix` on unix and on `windows-sys` on Windows | connecting without blocking and `SO_REUSEPORT` have no call in std. Both crates are in `polling`'s tree already, so nothing is added; their versions follow `polling`'s |
+| R11 | 2026-12-26 | our own signal handler: one byte through a socket pair that is never closed, from a fixed table of 64 | saves `signal-hook-registry`. The handler touches only atomics and `write`; a pair that stays open cannot be closed under it. The limit is 64 runtimes that listen at one time in one process |
+| R12 | 2026-12-26 | `web-tests/` is a workspace of its own | its dependencies (`async-net`, later `quinn`, `rustls`, `hyper`) stay out of snap's lock file and gate |
