@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 
-use adaptif_gatotkaca_snap_task::{JoinError, JoinHandle, Runnable, Schedule, refused, spawn, spawn_here, spawn_local};
+use adaptif_gatotkaca_snap_task::{JoinError, JoinHandle, Runnable, Schedule, spawn, spawn_here, spawn_local};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -494,19 +494,6 @@ fn a_panicking_awaiter_does_not_stop_the_task() {
     assert!(Pin::new(&mut handle).poll(&mut Context::from_waker(&waker)).is_pending());
     runnable.run();
     assert!(matches!(poll_once(&mut handle), Poll::Ready(Ok(_))));
-}
-
-#[test]
-fn a_refused_task_is_cancelled() {
-    let mut handle = refused::<String>(3);
-    assert!(handle.is_finished());
-    assert_eq!(handle.id(), 3);
-    handle.abort();
-    let abort = handle.abort_handle();
-    assert!(is_cancelled(&poll_once(&mut handle)));
-    drop(handle);
-    abort.abort();
-    drop(refused::<String>(4));
 }
 
 /// Its tasks go to whoever holds the receiver.

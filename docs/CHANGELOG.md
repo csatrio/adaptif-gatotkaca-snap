@@ -10,6 +10,8 @@ What each tag changed, newest first.
 - Dependencies: `adaptif-gatotkaca-runtime` 0.6.0, `adaptif-gatotkaca-threadpool` 0.4.0.
 - `PARITY.md`: how smol operates and what snap does.
 - The crate `task`: a future, its state and its output in one allocation, adapted from `async-task`. `just miri`.
+- `SnapRuntime` and `SnapHandle`: tasks on one pool, blocking calls on another, tasks pinned to a thread, a runtime of the calling
+  thread, cancellation tokens, a cooperative budget, graceful and forced shutdown.
 
 ## Retired decisions
 

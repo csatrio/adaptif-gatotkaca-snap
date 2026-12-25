@@ -18,6 +18,7 @@ version = "0.1.0"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap-contracts",
+ "adaptif-gatotkaca-snap-task",
  "adaptif-gatotkaca-threadpool",
 ]
 

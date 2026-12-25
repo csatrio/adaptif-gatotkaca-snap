@@ -12,6 +12,7 @@ license = "MIT OR Apache-2.0"
 # Every version is declared here, once. A member takes it with `workspace = true`.
 [workspace.dependencies]
 adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.1.0" }
+adaptif-gatotkaca-snap-task = { path = "task", version = "0.1.0" }
 # The runtime interface snap implements. It depends on `bytes`.
 adaptif-gatotkaca-runtime = "0.6.0"
 # The blocking thread pool. Its default `pool` feature brings `crossbeam-utils`.
@@ -39,6 +40,7 @@ license.workspace = true
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true
 adaptif-gatotkaca-snap-contracts.workspace = true
+adaptif-gatotkaca-snap-task.workspace = true
 adaptif-gatotkaca-threadpool.workspace = true
 
 [lints]

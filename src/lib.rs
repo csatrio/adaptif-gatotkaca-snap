@@ -1,9 +1,25 @@
 //! Gatotkaca Snap: a desktop-oriented mock runtime for Gatotkaca products, built for short compile times.
 //!
-//! The runtime is not implemented yet. So far the crate re-exports its internal [`contracts`].
+//! One thread waits for I/O, timers and signals. Tasks run on one pool of threads, each of which serves any number of waiting tasks, and
+//! blocking calls on another.
+
+mod block_on;
+pub mod budget;
+mod cancellation;
+mod context;
+mod executor;
+mod handle;
+mod runtime;
+mod sync;
+#[cfg(test)]
+mod tests;
 
 pub use adaptif_gatotkaca_snap_contracts as contracts;
+pub use adaptif_gatotkaca_snap_contracts::config::RuntimeConfig;
+pub use adaptif_gatotkaca_snap_contracts::task::JoinError;
+pub use adaptif_gatotkaca_snap_task::AbortHandle;
 
-// Declared ahead of the code that uses them. Remove each line with its first real use.
-use adaptif_gatotkaca_runtime as _;
-use adaptif_gatotkaca_threadpool as _;
+pub use cancellation::{CancellationToken, Cancelled};
+pub use context::EnterGuard;
+pub use handle::{JoinHandle, SnapHandle};
+pub use runtime::SnapRuntime;

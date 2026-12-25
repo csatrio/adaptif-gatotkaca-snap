@@ -24,6 +24,12 @@ pub trait Schedule: Send + Sync + 'static {
     /// Takes a task that is ready to be polled. Dropping the runnable instead of running it cancels the task.
     fn schedule(&self, task: Runnable);
 
+    /// Takes a task that was woken during the poll that just ended, on the thread that polled it. A schedule that goes back to its queue
+    /// anyway need not wake anybody.
+    fn reschedule(&self, task: Runnable) {
+        self.schedule(task);
+    }
+
     /// Called once for each task, when its future is gone: it finished, panicked or was cancelled. It comes before whoever awaits the
     /// task is woken.
     fn release(&self, id: u64) {
@@ -66,9 +72,4 @@ where
     // SAFETY: `Local` lets only the calling thread reach the future. An output that is not `Send` is written on this thread, and
     // taken or dropped through the join handle, which is `Send` only if the output is, or by the poll that made it.
     unsafe { cell::allocate(id, local::Local::<fn() -> F, F>::here(future), schedule) }
-}
-
-/// A join handle of work that was refused: it is cancelled already.
-pub fn refused<T: 'static>(id: u64) -> JoinHandle<T> {
-    cell::refused(id)
 }

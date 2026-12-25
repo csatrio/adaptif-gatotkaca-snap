@@ -1,0 +1,580 @@
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::future::{Future, poll_fn};
+use std::num::NonZeroUsize;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
+use std::task::{Poll, Waker};
+use std::thread::{self, ThreadId};
+use std::time::{Duration, Instant};
+
+use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
+
+use crate::contracts::task::TaskHandle;
+use crate::sync::lock;
+use crate::{RuntimeConfig, SnapHandle, SnapRuntime, budget};
+
+/// The longest a test waits. Only a failure takes it.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+fn config(workers: usize, blocking: usize) -> RuntimeConfig {
+    RuntimeConfig { worker_threads: NonZeroUsize::new(workers), max_blocking_threads: NonZeroUsize::new(blocking) }
+}
+
+fn runtime(workers: usize, blocking: usize) -> SnapRuntime {
+    SnapRuntime::new(&config(workers, blocking)).expect("threads")
+}
+
+/// Opened once; tasks wait for it.
+#[derive(Clone, Default)]
+struct Gate(Arc<Mutex<(bool, Vec<Waker>)>>);
+
+impl Gate {
+    fn open(&self) {
+        let mut state = lock(&self.0);
+        state.0 = true;
+        let wakers = std::mem::take(&mut state.1);
+        drop(state);
+        wakers.into_iter().for_each(Waker::wake);
+    }
+
+    fn waiting(&self) -> usize {
+        lock(&self.0).1.len()
+    }
+
+    fn passed(&self) -> impl Future<Output = ()> + Send + 'static {
+        let state = self.0.clone();
+        poll_fn(move |cx| {
+            let mut state = lock(&state);
+            if state.0 {
+                return Poll::Ready(());
+            }
+            state.1.push(cx.waker().clone());
+            Poll::Pending
+        })
+    }
+}
+
+fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !holds() {
+        assert!(start.elapsed() < PATIENCE, "not in time: {what}");
+        thread::sleep(Duration::from_micros(200));
+    }
+}
+
+/// Runs `test` on a thread of its own, so that a deadlock is a failure and not a hang.
+fn in_time<T: Send + 'static>(test: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, is_done) = channel();
+    let running = thread::spawn(move || {
+        let _ = done.send(test());
+    });
+    match is_done.recv_timeout(PATIENCE) {
+        Ok(output) => output,
+        Err(RecvTimeoutError::Timeout) => panic!("the test hangs"),
+        Err(RecvTimeoutError::Disconnected) => match running.join() {
+            Err(payload) => std::panic::resume_unwind(payload),
+            Ok(()) => unreachable!("it sends before it ends"),
+        },
+    }
+}
+
+#[test]
+fn block_on_gives_the_output_and_waits_for_wakes() {
+    let rt = runtime(2, 2);
+    assert_eq!(rt.block_on(async { 42 }), 42);
+    let gate = Gate::default();
+    let opener = gate.clone();
+    let task = rt.handle().spawn(async move { opener.open() });
+    rt.block_on(gate.passed());
+    assert!(rt.block_on(task).is_ok());
+}
+
+/// The point of the seats: tasks that wait hold no thread.
+#[test]
+fn one_thread_runs_ten_thousand_tasks_that_wait_at_once() {
+    in_time(|| {
+        const TASKS: usize = 10_000;
+        let rt = runtime(1, 1);
+        let gate = Gate::default();
+        let tasks: Vec<_> = (0..TASKS)
+            .map(|number| {
+                let gate = gate.clone();
+                rt.handle().spawn(async move {
+                    let before = thread::current().id();
+                    gate.passed().await;
+                    crate::budget::YieldNow::default().await;
+                    (number, before, thread::current().id())
+                })
+            })
+            .collect();
+        // All of them wait at the same time.
+        eventually("every task waits", || gate.waiting() == TASKS);
+        gate.open();
+        let mut threads: HashSet<ThreadId> = HashSet::new();
+        for (number, task) in tasks.into_iter().enumerate() {
+            let (output, before, after) = rt.block_on(task).expect("it ends");
+            assert_eq!(output, number);
+            threads.extend([before, after]);
+        }
+        // One seat. The pool may hand the seat to another of its threads after a pause, never to two at a time; it has at most one
+        // spare thread, so there are few.
+        assert!(threads.len() <= 3, "{} threads for one seat", threads.len());
+    });
+}
+
+#[test]
+fn never_more_polls_at_once_than_workers() {
+    in_time(|| {
+        let rt = runtime(3, 2);
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let tasks: Vec<_> = (0..300)
+            .map(|_| {
+                let (now, most) = (now.clone(), most.clone());
+                rt.handle().spawn(async move {
+                    for _ in 0..5 {
+                        most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+                        thread::sleep(Duration::from_micros(20));
+                        now.fetch_sub(1, SeqCst);
+                        budget::YieldNow::default().await;
+                    }
+                })
+            })
+            .collect();
+        for task in tasks {
+            assert!(rt.block_on(task).is_ok());
+        }
+        assert_eq!(most.load(SeqCst), 3);
+    });
+}
+
+#[test]
+fn tasks_start_in_the_order_they_were_spawned() {
+    in_time(|| {
+        let rt = runtime(1, 1);
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let gate = Gate::default();
+        // Keeps the one seat until all are queued.
+        let (hold, held) = channel::<()>();
+        let first = rt.handle().spawn(async move { held.recv().is_err() });
+        let tasks: Vec<_> = (0..100)
+            .map(|number| {
+                let order = order.clone();
+                rt.handle().spawn(async move { lock(&order).push(number) })
+            })
+            .collect();
+        drop((hold, gate));
+        assert!(rt.block_on(first).is_ok());
+        for task in tasks {
+            assert!(rt.block_on(task).is_ok());
+        }
+        assert_eq!(*lock(&order), (0..100).collect::<Vec<_>>());
+    });
+}
+
+/// The reason for two pools: blocking calls that wait for a task cannot keep it from running.
+#[test]
+fn tasks_run_while_every_blocking_thread_waits_for_one() {
+    in_time(|| {
+        let rt = runtime(1, 4);
+        let (sender, receiver) = channel::<()>();
+        let receiver = Arc::new(Mutex::new(receiver));
+        // Eight for four threads: half of them queue.
+        let calls: Vec<_> = (0..8)
+            .map(|_| {
+                let receiver = receiver.clone();
+                rt.handle().spawn_blocking(move || lock(&receiver).recv().is_ok())
+            })
+            .collect();
+        let task = rt.handle().spawn(async move {
+            for _ in 0..8 {
+                let _ = sender.send(());
+                budget::YieldNow::default().await;
+            }
+        });
+        assert!(rt.block_on(task).is_ok());
+        for call in calls {
+            assert!(rt.block_on(call).expect("it ends"));
+        }
+    });
+}
+
+#[test]
+fn every_worker_may_block_in_place_for_a_task_that_is_not_started() {
+    in_time(|| {
+        let rt = runtime(2, 8);
+        let tasks: Vec<_> = (0..6)
+            .map(|_| {
+                let handle = rt.handle();
+                rt.handle().spawn(async move {
+                    let (sender, receiver) = channel();
+                    let inner = handle.spawn(async move { sender.send(7).is_ok() });
+                    let got = handle.block_in_place(|| receiver.recv());
+                    // Twice in one poll: the seat is gone already.
+                    handle.block_in_place(|| ());
+                    assert!(inner.await.expect("it ends"));
+                    got.ok()
+                })
+            })
+            .collect();
+        for task in tasks {
+            assert_eq!(rt.block_on(task).expect("it ends"), Some(7));
+        }
+        // The seats are back, and no more of them than before.
+        eventually("the seats are given back", || rt.handle().executor.seats() == (2, 0));
+    });
+}
+
+#[test]
+fn block_on_panics_on_a_worker_and_not_in_place() {
+    in_time(|| {
+        let rt = Arc::new(runtime(1, 2));
+        let inner = rt.clone();
+        let task = rt.handle().spawn(async move { inner.block_on(async {}) });
+        assert!(rt.block_on(task).expect_err("it panics").is_panic());
+        let inner = rt.clone();
+        let task = rt.handle().spawn(async move {
+            let handle = inner.handle();
+            handle.block_in_place(|| inner.block_on(async { 5 }))
+        });
+        assert_eq!(rt.block_on(task).expect("it ends"), 5);
+        let inner = rt.clone();
+        assert_eq!(rt.block_on(rt.handle().spawn_blocking(move || inner.block_on(async { 6 }))).expect("it ends"), 6);
+    });
+}
+
+#[test]
+fn a_busy_task_lets_others_run_when_its_budget_is_used_up() {
+    in_time(|| {
+        let rt = runtime(1, 1);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let busy = rt.handle().spawn(async move {
+            let mut turns = 0_u64;
+            while !stopped.load(SeqCst) {
+                poll_fn(budget::poll_proceed).await;
+                turns += 1;
+            }
+            turns
+        });
+        let other = rt.handle().spawn(async move { stop.store(true, SeqCst) });
+        assert!(rt.block_on(other).is_ok());
+        assert!(rt.block_on(busy).expect("it ends") >= 128);
+    });
+}
+
+#[test]
+fn the_budget_is_per_poll_and_can_be_lifted() {
+    let rt = runtime(1, 1);
+    let task = rt.handle().spawn(async {
+        let mut polls = 0;
+        let mut left = 300;
+        poll_fn(|cx| {
+            polls += 1;
+            while left > 0 {
+                std::task::ready!(budget::poll_proceed(cx));
+                left -= 1;
+            }
+            assert!(budget::has_remaining());
+            Poll::Ready(())
+        })
+        .await;
+        let free = budget::Unconstrained::new(async {
+            for _ in 0..1000 {
+                poll_fn(|cx| {
+                    assert!(budget::poll_proceed(cx).is_ready());
+                    Poll::Ready(())
+                })
+                .await;
+            }
+        });
+        free.await;
+        polls
+    });
+    assert_eq!(rt.block_on(task).expect("it ends"), 3);
+    // No budget outside a task.
+    assert!(budget::has_remaining());
+}
+
+#[test]
+fn pinned_tasks_stay_on_the_thread_of_their_index() {
+    in_time(|| {
+        let rt = runtime(3, 1);
+        let round = || -> Vec<ThreadId> {
+            (0..3)
+                .map(|index| {
+                    let task = rt.handle().spawn_local_on(index, move || async move {
+                        let shared = Rc::new(Cell::new(0));
+                        let here = thread::current().id();
+                        for _ in 0..10 {
+                            shared.set(shared.get() + 1);
+                            budget::YieldNow::default().await;
+                            assert_eq!(here, thread::current().id());
+                        }
+                        assert_eq!(SnapHandle::try_current().and_then(|handle| handle.current_worker()), Some(index));
+                        (shared.get(), here)
+                    });
+                    let (count, thread) = rt.block_on(task).expect("it ends");
+                    assert_eq!(count, 10);
+                    thread
+                })
+                .collect()
+        };
+        let first = round();
+        assert_eq!(first, round());
+        assert_eq!(first.iter().collect::<HashSet<_>>().len(), 3);
+    });
+}
+
+#[test]
+#[should_panic(expected = "no worker 2")]
+fn there_is_no_worker_past_the_last() {
+    drop(runtime(2, 1).handle().spawn_local_on(2, || async {}));
+}
+
+#[test]
+fn a_blocking_call_is_cancelled_only_before_it_starts() {
+    in_time(|| {
+        let rt = runtime(1, 1);
+        let (release, wait) = channel::<()>();
+        let (started, is_started) = channel();
+        let running = rt.handle().spawn_blocking(move || {
+            let _ = started.send(());
+            wait.recv().is_err()
+        });
+        assert!(is_started.recv().is_ok());
+        let ran = Arc::new(AtomicBool::new(false));
+        let seen = ran.clone();
+        let queued = rt.handle().spawn_blocking(move || seen.store(true, SeqCst));
+        running.abort();
+        queued.abort();
+        drop(release);
+        assert!(rt.block_on(running).expect("a call that started runs to its end"));
+        assert!(rt.block_on(queued).expect_err("it never ran").is_cancelled());
+        assert!(!ran.load(SeqCst));
+    });
+}
+
+#[test]
+fn a_current_thread_runtime_runs_tasks_only_in_block_on() {
+    in_time(|| {
+        let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
+        let here = thread::current().id();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let seen = ran.clone();
+        let task = rt.handle().spawn(async move {
+            seen.fetch_add(1, SeqCst);
+            thread::current().id()
+        });
+        thread::sleep(Duration::from_millis(5));
+        assert_eq!(ran.load(SeqCst), 0);
+        // A future that is not `Send`, on the same thread.
+        let shared = Rc::new(Cell::new(0));
+        let seen = shared.clone();
+        let local = rt.handle().spawn_here(async move {
+            budget::YieldNow::default().await;
+            seen.set(3);
+            seen
+        });
+        assert_eq!(rt.block_on(task).expect("it ends"), here);
+        assert_eq!(rt.block_on(local).expect("it ends").get(), 3);
+        // The main future and an endlessly busy task share the thread.
+        let busy = rt.handle().spawn(async {
+            loop {
+                budget::YieldNow::default().await;
+            }
+        });
+        for _ in 0..5 {
+            rt.block_on(budget::YieldNow::default());
+        }
+        busy.abort();
+        assert!(rt.block_on(busy).expect_err("aborted").is_cancelled());
+        assert_eq!(rt.block_on(rt.handle().spawn_blocking(|| 4)).expect("it ends"), 4);
+    });
+}
+
+#[test]
+fn two_threads_in_block_on_share_a_current_thread_runtime() {
+    in_time(|| {
+        let rt = Arc::new(SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed"));
+        let gate = Gate::default();
+        let (other, passed) = (rt.clone(), gate.passed());
+        let waiting = thread::spawn(move || {
+            other.block_on(passed);
+            // Now it has to run the tasks itself, once the first thread is done.
+            other.block_on(other.handle().spawn(async { 9 })).expect("it ends")
+        });
+        let opener = gate.clone();
+        assert!(rt.block_on(rt.handle().spawn(async move { opener.open() })).is_ok());
+        assert_eq!(waiting.join().expect("it ends"), 9);
+    });
+}
+
+#[test]
+fn shutdown_is_clean_when_the_tasks_flush() {
+    in_time(|| {
+        for current_thread in [false, true] {
+            let rt = if current_thread { SnapRuntime::current_thread(&config(1, 1)) } else { SnapRuntime::new(&config(2, 1)) };
+            let rt = rt.expect("threads");
+            let flushed = Arc::new(AtomicUsize::new(0));
+            for index in [None, Some(0)] {
+                let (token, flushed) = (rt.handle().shutdown_token(), flushed.clone());
+                let work = move || async move {
+                    token.cancelled().await;
+                    budget::YieldNow::default().await;
+                    flushed.fetch_add(1, SeqCst);
+                };
+                drop(match index {
+                    None => rt.handle().spawn(work()),
+                    Some(index) => rt.handle().spawn_local_on(index, work),
+                });
+            }
+            assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+            assert_eq!(flushed.load(SeqCst), 2);
+            assert_eq!(rt.shutdown(None), ShutdownResult::AlreadyShutDown);
+        }
+    });
+}
+
+#[test]
+fn shutdown_aborts_what_is_stuck_and_drops_every_future() {
+    struct Counted(Arc<AtomicUsize>);
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, SeqCst);
+        }
+    }
+    in_time(|| {
+        for current_thread in [false, true] {
+            let rt = if current_thread { SnapRuntime::current_thread(&config(1, 1)) } else { SnapRuntime::new(&config(2, 1)) };
+            let rt = rt.expect("threads");
+            let drops = Arc::new(AtomicUsize::new(0));
+            let mut tasks = Vec::new();
+            for number in 0..20 {
+                let counted = Counted(drops.clone());
+                let stuck = move || async move {
+                    let _counted = counted;
+                    if number % 2 == 0 {
+                        std::future::pending::<()>().await;
+                    }
+                    loop {
+                        budget::YieldNow::default().await;
+                    }
+                };
+                tasks.push(if number < 10 { rt.handle().spawn(stuck()) } else { rt.handle().spawn_local_on(0, stuck) });
+            }
+            assert_eq!(rt.shutdown(Some(Duration::from_millis(30))), ShutdownResult::TimedOut);
+            // The pinned ones are dropped by their thread, soon.
+            eventually("every future is dropped", || drops.load(SeqCst) == 20);
+            for task in tasks {
+                assert!(rt.block_on(task).expect_err("aborted").is_cancelled());
+            }
+            eventually("no task is counted", || rt.handle().live_tasks() == 0);
+        }
+    });
+}
+
+#[test]
+fn work_is_refused_after_the_shutdown_began() {
+    in_time(|| {
+        let rt = runtime(1, 1);
+        let handle = rt.handle();
+        assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+        let ran = Arc::new(AtomicUsize::new(0));
+        let count = || {
+            let ran = ran.clone();
+            move || ran.fetch_add(1, SeqCst)
+        };
+        let (a, b, c) = (count(), count(), count());
+        let refused = [
+            handle.spawn(async move { a() }),
+            handle.spawn_blocking(b),
+            handle.spawn_local_on(0, move || {
+                c();
+                async { 0 }
+            }),
+        ];
+        for task in refused {
+            assert!(rt.block_on(task).expect_err("refused").is_cancelled());
+        }
+        assert_eq!(ran.load(SeqCst), 0);
+    });
+}
+
+#[test]
+fn mandatory_blocking_work_survives_the_shutdown() {
+    in_time(|| {
+        let rt = runtime(1, 1);
+        let (release, wait) = channel::<()>();
+        let _running = rt.handle().spawn_blocking(move || wait.recv().is_err());
+        let wrote = Arc::new(AtomicUsize::new(0));
+        let (first, second) = (wrote.clone(), wrote.clone());
+        let mandatory = rt.handle().spawn_blocking_mandatory(move || first.fetch_add(1, SeqCst));
+        let optional = rt.handle().spawn_blocking(move || second.fetch_add(10, SeqCst));
+        assert_eq!(rt.shutdown(Some(Duration::from_millis(10))), ShutdownResult::TimedOut);
+        drop(release);
+        assert!(rt.block_on(mandatory).is_ok());
+        assert!(rt.block_on(optional).expect_err("cancelled").is_cancelled());
+        assert_eq!(wrote.load(SeqCst), 1);
+    });
+}
+
+#[test]
+fn the_current_handle_follows_the_thread() {
+    let rt = runtime(1, 1);
+    let id = rt.handle().runtime_id();
+    let current = || SnapHandle::try_current().map(|handle| handle.runtime_id());
+    assert_eq!(current(), None);
+    assert_eq!(rt.block_on(async move { current() }), Some(id));
+    assert_eq!(rt.block_on(rt.handle().spawn(async move { current() })).expect("it ends"), Some(id));
+    assert_eq!(rt.block_on(rt.handle().spawn_blocking(current)).expect("it ends"), Some(id));
+    let other = runtime(1, 1);
+    let guard = rt.handle().enter();
+    let inner = other.handle().enter();
+    assert_eq!(current(), Some(other.handle().runtime_id()));
+    drop(inner);
+    assert_eq!(current(), Some(id));
+    drop(guard);
+    assert_eq!(current(), None);
+}
+
+/// Wakes from many threads, aborts and joins at once: nothing is lost and nothing hangs.
+#[test]
+fn wakes_and_aborts_from_everywhere_lose_nothing() {
+    in_time(|| {
+        for round in 0..20 {
+            let rt = runtime(1 + round % 4, 4);
+            let gates: Vec<Gate> = (0..200).map(|_| Gate::default()).collect();
+            let tasks: Vec<_> = gates
+                .iter()
+                .enumerate()
+                .map(|(number, gate)| {
+                    let (gate, handle) = (gate.clone(), rt.handle());
+                    rt.handle().spawn(async move {
+                        gate.passed().await;
+                        if number % 3 == 0 {
+                            let _ = handle.spawn_blocking(|| ()).await;
+                        }
+                        budget::YieldNow::default().await;
+                        number
+                    })
+                })
+                .collect();
+            thread::scope(|scope| {
+                for part in gates.chunks(50) {
+                    scope.spawn(move || part.iter().for_each(Gate::open));
+                }
+                scope.spawn(|| tasks.iter().step_by(7).for_each(TaskHandle::abort));
+            });
+            for (number, task) in tasks.into_iter().enumerate() {
+                match rt.block_on(task) {
+                    Ok(output) => assert_eq!(output, number),
+                    Err(error) => assert!(error.is_cancelled() && number % 7 == 0),
+                }
+            }
+            assert_eq!(rt.shutdown(Some(PATIENCE)), ShutdownResult::Clean);
+        }
+    });
+}

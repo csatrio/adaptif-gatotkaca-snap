@@ -60,11 +60,6 @@ impl Header {
         Self::new(SCHEDULED | HANDLE | REFERENCE, id, schedule, vtable)
     }
 
-    /// A cancelled task with only a join handle.
-    pub(crate) fn closed(id: u64, schedule: Arc<dyn Schedule>, vtable: &'static Vtable) -> Self {
-        Self::new(CLOSED | HANDLE, id, schedule, vtable)
-    }
-
     fn new(state: usize, id: u64, schedule: Arc<dyn Schedule>, vtable: &'static Vtable) -> Self {
         Self { state: AtomicUsize::new(state), awaiter: UnsafeCell::new(None), vtable, schedule, id }
     }
@@ -440,7 +435,8 @@ impl Runnable {
                 finish(ptr);
                 false
             } else if state & SCHEDULED != 0 {
-                schedule(ptr);
+                let to = Arc::clone(&header.schedule);
+                to.reschedule(Runnable(ptr));
                 true
             } else {
                 release_waker(ptr);

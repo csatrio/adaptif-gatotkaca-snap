@@ -1,7 +1,7 @@
 //! The part of a task that knows the type of its future: the allocation, and the four functions of the vtable.
 
 use std::cell::UnsafeCell;
-use std::future::{Future, Pending};
+use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::ptr::NonNull;
@@ -115,17 +115,6 @@ where
     let ptr = into_ptr(Cell { header, stage: UnsafeCell::new(Stage::Future(future)) });
     // SAFETY: the state word counts one runnable and one join handle, made here once each.
     unsafe { (Runnable::from_ptr(ptr), JoinHandle::from_ptr(ptr)) }
-}
-
-pub(crate) fn refused<T: 'static>(id: u64) -> JoinHandle<T> {
-    struct Nowhere;
-    impl Schedule for Nowhere {
-        fn schedule(&self, _: Task) {}
-    }
-    let header = Header::closed(id, Arc::new(Nowhere), Cell::<Pending<T>>::VTABLE);
-    let ptr = into_ptr(Cell::<Pending<T>> { header, stage: UnsafeCell::new(Stage::Empty) });
-    // SAFETY: the state word counts one join handle, made here.
-    unsafe { JoinHandle::from_ptr(ptr) }
 }
 
 fn into_ptr<F: Future>(cell: Cell<F>) -> NonNull<Header> {

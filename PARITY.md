@@ -19,28 +19,28 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
 | T1 | Thread `async-io` starts with the first use of the reactor and runs forever. It is a fallback: it polls I/O only if nobody else has since it last looked. While any `block_on` is active it sleeps between checks, 50 µs growing to 10 ms | `async-io/src/driver.rs` `main_loop` | change: `snap-admin` always polls, and is the only thread that does |
-| T2 | Thread `smol-1` starts with the first `smol::spawn` and runs the global executor. `SMOL_THREADS` sets the number, 1 by default | `smol/src/spawn.rs` | change: tasks run on the task pool, one seat per CPU by default |
-| T3 | Threads `blocking-N` start on demand, up to 500 (`BLOCKING_MAX_THREADS`, 1 to 10000), and exit after 500 ms idle | `blocking/src/lib.rs` | change: a `GkThreadPool` of its own, 512 threads by default, exit after 10 s idle |
+| T2 | Thread `smol-1` starts with the first `smol::spawn` and runs the global executor. `SMOL_THREADS` sets the number, 1 by default | `smol/src/spawn.rs` | change: tasks run on the task pool, one seat per CPU by default. **verified**: `never_more_polls_at_once_than_workers` |
+| T3 | Threads `blocking-N` start on demand, up to 500 (`BLOCKING_MAX_THREADS`, 1 to 10000), and exit after 500 ms idle | `blocking/src/lib.rs` | change: a `GkThreadPool` of its own, 512 threads by default, exit after 10 s idle. **verified**: `tasks_run_while_every_blocking_thread_waits_for_one` |
 | T4 | Thread `async-process` starts only if a child process exists and no task runs `driver()`. `smol::spawn`'s executor runs it, so it is normally absent | `async-process/src/lib.rs` | drop: no process support |
 | T5 | A thread in `block_on` polls the reactor itself while it waits. After 500 µs without its own wake-up it stops, wakes `async-io` and parks | `driver.rs` `block_on` | change: it only parks. One more thread hop per event |
-| T6 | Nothing shuts down. Reactor, global executor and blocking pool are statics; tasks of the global executor are not dropped at exit | `reactor.rs`, `spawn.rs` | change: graceful, then forced shutdown, as the interface requires |
+| T6 | Nothing shuts down. Reactor, global executor and blocking pool are statics; tasks of the global executor are not dropped at exit | `reactor.rs`, `spawn.rs` | change: graceful, then forced shutdown, as the interface requires. **verified**: `shutdown_is_clean_when_the_tasks_flush`, `shutdown_aborts_what_is_stuck_and_drops_every_future` |
 | T7 | One reactor and one blocking pool per process | same | change: one of each per runtime |
 
 ## Executor (`async-executor`)
 
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
-| E1 | The executor has no threads. It runs while some thread polls `run`, `tick` or `try_tick` | `Executor::run` | change: pool threads run tasks. Current-thread mode keeps the smol shape inside `block_on` |
-| E2 | One unbounded global queue. Every wake pushes to it, also from a worker | `Executor::schedule` | same: one `VecDeque` |
+| E1 | The executor has no threads. It runs while some thread polls `run`, `tick` or `try_tick` | `Executor::run` | change: pool threads run tasks. Current-thread mode keeps the smol shape inside `block_on`. **verified**: `a_current_thread_runtime_runs_tasks_only_in_block_on` |
+| E2 | One unbounded global queue. Every wake pushes to it, also from a worker | `Executor::schedule` | same: one `VecDeque`. **verified**: `tasks_start_in_the_order_they_were_spawned` |
 | E3 | Each runner also has a local queue of 512, and steals half of another queue when it runs dry | `Runner::runnable`, `steal` | drop: one locked queue is simpler |
 | E4 | Fairness: every 64 tasks a runner takes from the global queue | `Runner::runnable` | drop: one queue is already in order |
-| E5 | After 200 tasks a runner yields once, so the future passed to `run` gets polled | `State::run` | same, in current-thread mode |
+| E5 | After 200 tasks a runner yields once, so the future passed to `run` gets polled | `State::run` | same idea, in current-thread mode, after 61 tasks as in tokio |
 | E6 | At most one sleeping runner is notified at a time; one that finds work notifies the next | `State::notify`, `Ticker` | change: a wake takes a free seat, if there is one |
-| E7 | No cooperative budget. A task that is always ready holds its thread | no budget in the crate | change: 128 units per poll |
-| E8 | Dropping the executor wakes every task and empties the queue, so their futures are dropped | `Drop for Executor` | same, as the forced part of shutdown |
-| E9 | `LocalExecutor` runs `!Send` futures on the thread that owns it | `LocalExecutor` | change: the interface wants numbered local threads. Current-thread mode keeps the smol shape |
-| E10 | The global executor's threads catch panics and carry on | `spawn.rs` | same: caught per task |
-| E11 | One thread runs many tasks at once: a task that waits gives the thread back until it is woken | `State::run`, `RawTask::run` | same (user, 2026-12-26). Tested with one task thread and many waiting tasks |
+| E7 | No cooperative budget. A task that is always ready holds its thread | no budget in the crate | change: 128 units per poll. **verified**: `a_busy_task_lets_others_run_when_its_budget_is_used_up` |
+| E8 | Dropping the executor wakes every task and empties the queue, so their futures are dropped | `Drop for Executor` | same, as the forced part of shutdown. **verified**: `shutdown_aborts_what_is_stuck_and_drops_every_future` |
+| E9 | `LocalExecutor` runs `!Send` futures on the thread that owns it | `LocalExecutor` | change: the interface wants numbered local threads. Current-thread mode keeps the smol shape. **verified**: `pinned_tasks_stay_on_the_thread_of_their_index` |
+| E10 | The global executor's threads catch panics and carry on | `spawn.rs` | same: caught per task. **verified**: `a_panic_is_the_output` |
+| E11 | One thread runs many tasks at once: a task that waits gives the thread back until it is woken | `State::run`, `RawTask::run` | same (user, 2026-12-26). Tested with one task thread and many waiting tasks. **verified**: `one_thread_runs_ten_thousand_tasks_that_wait_at_once` |
 
 ## Tasks (`async-task`)
 
@@ -61,8 +61,8 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
-| B1 | Parks the thread on a parker cached per thread | `driver.rs` | same, with `thread::park` |
-| B2 | Nested `block_on` is allowed, also inside a task; it makes a new parker | `driver.rs` | change: panics on a worker, as the interface asks, except in `block_in_place` |
+| B1 | Parks the thread on a parker cached per thread | `driver.rs` | same, with `thread::park`. **verified**: `block_on_gives_the_output_and_waits_for_wakes` |
+| B2 | Nested `block_on` is allowed, also inside a task; it makes a new parker | `driver.rs` | change: panics on a worker, as the interface asks, except in `block_in_place`. **verified**: `block_on_panics_on_a_worker_and_not_in_place` |
 
 ## Reactor and timers (`async-io`)
 
@@ -90,7 +90,7 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
-| P1 | One `VecDeque` and a condvar behind a mutex | `Executor` | change: `GkThreadPool`'s own queue holds blocking work beyond the limit. Tasks wait in a `VecDeque` |
+| P1 | One `VecDeque` and a condvar behind a mutex | `Executor` | change: `GkThreadPool`'s own queue holds blocking work beyond the limit. Tasks wait in a `VecDeque`. **verified**: `tasks_run_while_every_blocking_thread_waits_for_one` |
 | P2 | Grows when queued work exceeds five times the idle threads | `grow_pool` | change: `GkThreadPool` keeps a spare thread while below its limit |
 | P3 | If the OS refuses a thread, the limit drops to the current count | `grow_pool` | change: `GkThreadPool` tries again on the next work |
 | P4 | `Unblock` streams a blocking reader or writer through an 8 MB pipe on a pool thread | `Unblock` | drop: one pool job per operation |
