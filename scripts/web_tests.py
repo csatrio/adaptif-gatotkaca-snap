@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Runs the tests of gatotkaca-web and compares them by name with those that pass on the real tokio. Called by scripts/test_web.sh.
+
+    web_tests.py compare|record normal|long <times> <commit> <names file> <log directory> [arguments of cargo]
+
+In the root of the exported copy. `normal` is what `cargo test` runs, `long` the tests marked `#[ignore]`, in release mode. `record` writes the
+names to the file instead of comparing. A run fails if a test fails, if one of the list did not run, or if one ran that is not in the list.
+
+The test binaries are started side by side, in two groups: first those that contain tokio, on a machine that does nothing else, then the
+others. The second group cannot depend on the runtime; its long tests take minutes, so with <times> they run only the first time.
+"""
+import json
+import os
+import pathlib
+import re
+import signal
+import subprocess
+import sys
+import time
+
+# Seconds for one test binary. Only a hang takes it.
+LIMIT = {"normal": 300, "long": 1200}
+SELECT = {"normal": ["--workspace"], "long": ["--release", "--lib", "-p", "gatotkaca-web-tests", "-p", "gatotkaca-web-tus"]}
+
+
+def cargo(*arguments):
+    return subprocess.run(["cargo", *arguments], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def with_tokio(patch):
+    """The packages whose build contains tokio."""
+    metadata = json.loads(cargo("metadata", "-q", *patch, "--format-version", "1"))
+    names = {package["id"]: package["name"] for package in metadata["packages"]}
+    needs = {node["id"]: node["dependencies"] for node in metadata["resolve"]["nodes"]}
+
+    def reaches(start):
+        seen, left = set(), [start]
+        while left:
+            package = left.pop()
+            if names[package] == "tokio":
+                return True
+            if package not in seen:
+                seen.add(package)
+                left.extend(needs[package])
+        return False
+
+    return {names[package] for package in metadata["workspace_members"] if reaches(package)}
+
+
+def binaries(mode, patch):
+    """Builds the test binaries: (package, folder of the package, executable)."""
+    found = []
+    for line in cargo("test", "-q", *patch, *SELECT[mode], "--no-run", "--message-format=json-render-diagnostics").splitlines():
+        message = json.loads(line)
+        if message.get("executable") and message["profile"]["test"]:
+            folder = os.path.dirname(message["manifest_path"])
+            found.append((message["target"]["name"].replace("_", "-"), folder, message["executable"]))
+    return sorted(found)
+
+
+class Running:
+    """A test binary, or the documentation tests if there is no executable. In a process group of its own, so that all of it can be ended."""
+
+    def __init__(self, name, command, folder, environment, logs):
+        self.name, self.names, self.output = name, logs / f"{name}.names", logs / f"{name}.log"
+        self.names.unlink(missing_ok=True)
+        self.documentation = command is None
+        if self.documentation:
+            command = DOCUMENTATION
+        else:
+            command = [*command, "--logfile", str(self.names)]
+        self.start, self.seconds = time.monotonic(), 0
+        with open(self.output, "wb") as output:
+            self.process = subprocess.Popen(
+                command, cwd=folder, env=environment, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, start_new_session=True
+            )
+
+    def end(self, limit):
+        """What each test came to, by name, and what is wrong with the run as a whole."""
+        wrong = None
+        try:
+            code = self.process.wait(max(0.1, self.start + limit - time.monotonic()))
+            if code != 0:
+                wrong = f"{self.name} ended with {code}"
+        except subprocess.TimeoutExpired:
+            os.killpg(self.process.pid, signal.SIGKILL)
+            self.process.wait()
+            wrong = f"{self.name} hangs: ended after {limit} s"
+        self.seconds = time.monotonic() - self.start
+        results = {}
+        if self.documentation:
+            package = None
+            for line in self.output.read_text(errors="replace").splitlines():
+                if header := re.match(r"\s*Doc-tests (\w+)$", line):
+                    package = header[1].replace("_", "-")
+                elif test := re.match(r"test (.* - .*\(line \d+\).*?) \.\.\. (\w+)", line):
+                    results[f"{package} (documentation) {test[1]}"] = test[2].lower()
+        elif self.names.exists():
+            for line in self.names.read_text(errors="replace").splitlines():
+                # `ok <name>`, `failed <name>`, `ignored: <reason> <name>`: a name has no spaces.
+                results[f"{self.name} {line.split()[-1]}"] = re.split(r"[ :]", line)[0]
+        return results, wrong
+
+
+def run(group, limit, logs):
+    results, wrong, slowest = {}, [], []
+    for running in [Running(*what, logs) for what in group]:
+        some, problem = running.end(limit)
+        results.update(some)
+        wrong += [f"{problem}, see {running.output}"] if problem else []
+        slowest.append((running.seconds, running.name))
+    return results, wrong, max(slowest, default=(0, "nothing"))
+
+
+def main():
+    action, mode, times, commit, names, logs, *patch = sys.argv[1:]
+    names, logs = pathlib.Path(names), pathlib.Path(logs)
+    logs.mkdir(parents=True, exist_ok=True)
+    lines = names.read_text().splitlines() if names.exists() else []
+    header = f"# gatotkaca-web {commit}: the tests that pass on the real tokio (just web-baseline)"
+    if action == "compare" and lines[:1] != [header]:
+        sys.exit(f"FAIL  {names.name} is not of gatotkaca-web {commit[:7]}: run `just web-baseline normal` and `just web-baseline long`")
+    # Of another commit nothing holds any more.
+    known = lines[1:] if lines[:1] == [header] else []
+    expected = {line.split(" ", 1)[1] for line in known if line.startswith(mode + " ")}
+
+    global DOCUMENTATION
+    DOCUMENTATION = ["cargo", "test", *patch, "--workspace", "--doc"]
+    libraries = subprocess.run(["rustc", "--print", "target-libdir"], check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+    environment = dict(os.environ)
+    # What `cargo test` does too: the tests of a macro crate need the shared std.
+    environment["DYLD_FALLBACK_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"] = libraries
+    on_tokio = with_tokio(patch)
+    groups = [[], []]
+    for package, folder, executable in binaries(mode, patch):
+        command = [executable] + (["--ignored"] if mode == "long" else [])
+        groups[package not in on_tokio].append((package, command, folder, {**environment, "CARGO_MANIFEST_DIR": folder}))
+    if mode == "normal":
+        groups[1].append(("documentation", None, None, dict(os.environ)))
+
+    failed, second = 0, {}
+    for number in range(1, int(times) + 1):
+        start = time.monotonic()
+        folder = logs / f"{mode}-{number}"
+        folder.mkdir(exist_ok=True)
+        results, wrong, slowest = run(groups[0], LIMIT[mode], folder)
+        again = number == 1 or mode == "normal"
+        if again:
+            second, more, _ = run(groups[1], LIMIT[mode], folder)
+            wrong += more
+        results.update(second)
+        passed = {name for name, result in results.items() if result == "ok"}
+        wrong += [f"failed: {name}" for name, result in sorted(results.items()) if result == "failed"]
+        if action == "compare":
+            wrong += [f"passes on tokio and did not here: {name}" for name in sorted(expected - passed) if results.get(name) != "failed"]
+            wrong += [f"not in the list: {name}" for name in sorted(passed - expected)]
+        total = f"{len(passed)} passed" + (f" of {len(expected)}" if action == "compare" else "")
+        total += "" if again else f" ({len(second)} of them in run 1, they have no tokio)"
+        print(f"{mode} run {number}: {total}, {time.monotonic() - start:.0f} s; of those on tokio {slowest[1]} took longest, {slowest[0]:.1f} s", flush=True)
+        for line in wrong[:40]:
+            print(f"  FAIL  {line}", flush=True)
+        failed += bool(wrong)
+        if action == "record" and not wrong:
+            other = [line for line in known if not line.startswith(mode + " ")]
+            names.write_text("\n".join([header, *sorted([*other, *(f"{mode} {name}" for name in passed)])]) + "\n")
+    if failed:
+        sys.exit(f"FAIL  {failed} of {times} runs")
+
+
+main()

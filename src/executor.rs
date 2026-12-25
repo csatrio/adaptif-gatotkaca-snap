@@ -7,7 +7,12 @@
 //! task pool: it is taken when a task becomes ready while a seat is free, and given back when the queue is empty. The queue and the free
 //! seats are behind one lock, so a thread that leaves cannot miss a task that arrives.
 //!
-//! [`Executor::block_in_place`] gives its seat to another thread for the rest of the poll.
+//! A task that is woken or spawned by a task does not start on another thread at once. It is the next one of the same thread, after the poll
+//! that woke it, as in tokio: what one task passes to another in several steps is then seen as a whole. If the poll wakes a second one, the
+//! first goes to the queue. Such tasks run at most [`MAX_IN_ROW`] times in a row, on the budget of the poll they came from, so that two tasks
+//! that keep waking each other do not hold up the queue.
+//!
+//! [`Executor::block_in_place`] gives its seat to another thread for the rest of the poll, and what it was to run next to the queue.
 //!
 //! # Pinned tasks
 //!
@@ -22,7 +27,7 @@ use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::io;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
@@ -42,6 +47,8 @@ const DEFAULT_BLOCKING_THREADS: usize = 512;
 const THREADS_LEAVE: Duration = Duration::from_secs(1);
 /// Tasks a current-thread runtime runs before it looks at the future of `block_on` again. smol's number is 200, tokio's 61.
 const TASKS_BETWEEN_POLLS: usize = 61;
+/// How many tasks a seat runs ahead of the queue because the one before woke them, as in tokio.
+const MAX_IN_ROW: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Flavor {
@@ -77,6 +84,7 @@ pub(crate) struct Executor {
 /// The tasks that are ready, and who runs them.
 struct Run {
     queue: VecDeque<Runnable>,
+    seats: Vec<Seat>,
     free_seats: Vec<usize>,
     /// Threads that gave their seat away and have not left yet.
     lent: usize,
@@ -85,6 +93,14 @@ struct Run {
     waiting_drivers: Vec<Thread>,
     /// Shutting down by force: nothing is run any more.
     closed: bool,
+}
+
+#[derive(Default)]
+struct Seat {
+    /// Woken by the task that is being polled on this seat: runs after it, ahead of the queue.
+    next: Option<Runnable>,
+    /// How many tasks have run ahead of the queue since the last one from there.
+    in_row: usize,
 }
 
 /// The queue of one pinned thread.
@@ -122,6 +138,7 @@ impl Executor {
         static RUNTIMES: AtomicU64 = AtomicU64::new(1);
         let run = Run {
             queue: VecDeque::new(),
+            seats: (0..workers).map(|_| Seat::default()).collect(),
             // The lowest index is taken first.
             free_seats: if flavor == Flavor::Pool { (0..workers).rev().collect() } else { Vec::new() },
             lent: 0,
@@ -280,8 +297,14 @@ impl Executor {
 
     // ===== seats =====
 
-    fn push(&self, task: Runnable, new_seat: impl FnOnce(&Run) -> bool) {
-        let mut run = lock(&self.run);
+    /// The seat this thread polls a task on. `None` also inside `block_in_place`, where it may not come back soon.
+    fn seat_here(&self) -> Option<usize> {
+        let worker = context::worker()?;
+        (worker.runtime == self.runtime && worker.kind == Kind::Seat && !worker.may_block).then_some(worker.index)
+    }
+
+    /// Appends `task` to the queue, and has a free seat taken for it if `new_seat`.
+    fn push(&self, mut run: MutexGuard<'_, Run>, task: Runnable, new_seat: bool) {
         if run.closed {
             drop(run);
             // Cancelled: its future is dropped here.
@@ -289,7 +312,7 @@ impl Executor {
             return;
         }
         run.queue.push_back(task);
-        let seat = if new_seat(&run) { run.free_seats.pop() } else { None };
+        let seat = if new_seat { run.free_seats.pop() } else { None };
         let driver = run.driver.clone();
         drop(run);
         if let Some(seat) = seat {
@@ -317,11 +340,34 @@ impl Executor {
                 return;
             };
             drop(run);
-            budget::with_full(|| task.run());
-            if context::worker().is_some_and(|worker| worker.kind == Kind::Lent) {
-                lock(&self.run).lent -= 1;
+            if !budget::with_full(|| self.run_in_row(seat, task)) {
                 return;
             }
+        }
+    }
+
+    /// Polls `task`, then the one it woke, and so on. `false` if one of them gave the seat away.
+    fn run_in_row(&self, seat: usize, mut task: Runnable) -> bool {
+        loop {
+            task.run();
+            let mut run = lock(&self.run);
+            if context::worker().is_some_and(|worker| worker.kind == Kind::Lent) {
+                run.lent -= 1;
+                return false;
+            }
+            let place = &mut run.seats[seat];
+            let Some(next) = place.next.take() else {
+                place.in_row = 0;
+                return true;
+            };
+            if !budget::has_remaining() {
+                place.in_row = 0;
+                // This thread goes to the queue now, so nobody needs to be called for it.
+                run.queue.push_back(next);
+                return true;
+            }
+            place.in_row += 1;
+            task = next;
         }
     }
 
@@ -330,9 +376,15 @@ impl Executor {
         let Some(worker) = context::worker() else { return work() };
         if worker.runtime == self.runtime && worker.kind == Kind::Seat {
             let mut run = lock(&self.run);
+            // It would wait for as long as this thread blocks.
+            if let Some(next) = run.seats[worker.index].next.take() {
+                self.push(run, next, true);
+                run = lock(&self.run);
+            }
             // Without room for one more thread it keeps the seat, and blocks it.
             if run.lent < self.max_blocking && !run.closed {
                 run.lent += 1;
+                run.seats[worker.index].in_row = 0;
                 context::update_worker(|worker| worker.kind = Kind::Lent);
                 let more = !run.queue.is_empty();
                 if !more {
@@ -463,7 +515,8 @@ impl Executor {
         let queued = {
             let mut run = lock(&self.run);
             run.closed = true;
-            std::mem::take(&mut run.queue)
+            let next: Vec<Runnable> = run.seats.iter_mut().filter_map(|seat| seat.next.take()).collect();
+            (std::mem::take(&mut run.queue), next)
         };
         let left: Vec<AbortHandle> =
             lock(&self.live).tasks.values().filter(|entry| !entry.mandatory).map(|entry| entry.abort.clone()).collect();
@@ -483,13 +536,22 @@ impl Executor {
 /// Tasks of the shared queue.
 impl Schedule for Executor {
     fn schedule(&self, task: Runnable) {
-        self.push(task, |_| true);
+        let mut run = lock(&self.run);
+        let task = match self.seat_here() {
+            Some(seat) if !run.closed && run.seats[seat].in_row < MAX_IN_ROW => run.seats[seat].next.replace(task),
+            _ => Some(task),
+        };
+        if let Some(task) = task {
+            self.push(run, task, true);
+        }
     }
 
-    /// This thread goes back to the queue next: another one is needed only if there is more to do than this task.
+    /// To the end of the queue, also for a task that woke itself. This thread goes there next: another one is needed only if there is more to
+    /// do than this task.
     fn reschedule(&self, task: Runnable) {
-        let lent = context::worker().is_none_or(|worker| worker.kind != Kind::Seat || worker.runtime != self.runtime);
-        self.push(task, |run| lent || run.queue.len() > 1);
+        let run = lock(&self.run);
+        let more = self.seat_here().is_none_or(|seat| !run.queue.is_empty() || run.seats[seat].next.is_some());
+        self.push(run, task, more);
     }
 
     fn release(&self, id: u64) {

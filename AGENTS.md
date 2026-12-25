@@ -74,7 +74,9 @@ The manifests take these from crates.io, not from the local clones.
 | Unsafe code of `task/`, after a change to it | `just miri` |
 | `io/` against the real async-net, after a change to it | `just test-parity` |
 | `tokio-shim/` against tokio's own tests and files, after a change to it | `just test-tokio`, `just check-vendored` |
-| The tests of `gatotkaca-web` on the shim (rule 11) | `just test-web` |
+| The acceptance test: `gatotkaca-web` on the shim, by name (rule 11) | `just test-web`, `just test-web long` |
+| Some of its tests, to look into a failure | `just test-web-some <arguments of cargo test>` |
+| After a new commit of `gatotkaca-web`: what passes on the real tokio | `just web-baseline`, `just web-baseline long` |
 | Windows, Linux and FreeBSD, before a phase ends | `just check-cross` |
 | **Done gate, before saying work is done** | `just verify` |
 

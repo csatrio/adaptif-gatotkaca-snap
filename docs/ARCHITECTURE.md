@@ -7,7 +7,7 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 
 - `snap-admin`, one thread for each runtime: waits for I/O, timers and signals, and wakes the tasks that wait for them.
 - `snap-task`, a `GkThreadPool`: polls tasks. Ready tasks wait in one `VecDeque`; at most `workers` threads, the seats, each take
-  a task, poll it once and take the next. A task that waits holds no thread, so one thread serves any number of them.
+  a task, poll it once and take the next. A task woken by a running one is next on the same thread, ahead of the queue. A task that waits holds no thread, so one thread serves any number of them.
 - `snap-blocking`, a second `GkThreadPool`: `spawn_blocking`. More calls than threads wait in the pool's own queue.
 - One thread for each worker index, a long job of `snap-task` started on first use: futures that are not `Send`.
 - A current-thread runtime has no seats: the thread in `block_on` runs the queue.

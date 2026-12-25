@@ -231,6 +231,15 @@ mod sealed {
 }
 use sealed::StreamSocket;
 
+/// Shuts the write side of a stream down. If the connection is gone or shut down already, macOS and the BSDs call it "not connected". That
+/// is no error here, as in tokio: whoever shuts down wants just that (`PARITY.md`, N7).
+fn shut_down(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if error.kind() == io::ErrorKind::NotConnected => Ok(()),
+        result => result,
+    }
+}
+
 /// The half of a stream that reads.
 pub struct ReadHalf<T: Socket> {
     socket: Arc<Async<T>>,
@@ -323,7 +332,7 @@ impl<T: StreamSocket> GatotkacaAsyncWrite for WriteHalf<T> {
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(self.socket.get_ref().close())
+        Poll::Ready(shut_down(self.socket.get_ref().close()))
     }
 }
 

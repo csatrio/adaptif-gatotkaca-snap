@@ -31,11 +31,11 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
 | E1 | The executor has no threads. It runs while some thread polls `run`, `tick` or `try_tick` | `Executor::run` | change: pool threads run tasks. Current-thread mode keeps the smol shape inside `block_on`. **verified**: `a_current_thread_runtime_runs_tasks_only_in_block_on` |
-| E2 | One unbounded global queue. Every wake pushes to it, also from a worker | `Executor::schedule` | same: one `VecDeque`. **verified**: `tasks_start_in_the_order_they_were_spawned` |
+| E2 | One unbounded global queue. Every wake pushes to it, also from a worker | `Executor::schedule` | same: one `VecDeque`, except for a task woken by a running one, which that thread runs next (E6). **verified**: `tasks_start_in_the_order_they_were_spawned` |
 | E3 | Each runner also has a local queue of 512, and steals half of another queue when it runs dry | `Runner::runnable`, `steal` | drop: one locked queue is simpler |
 | E4 | Fairness: every 64 tasks a runner takes from the global queue | `Runner::runnable` | drop: one queue is already in order |
 | E5 | After 200 tasks a runner yields once, so the future passed to `run` gets polled | `State::run` | same idea, in current-thread mode, after 61 tasks as in tokio |
-| E6 | At most one sleeping runner is notified at a time; one that finds work notifies the next | `State::notify`, `Ticker` | change: a wake takes a free seat, if there is one |
+| E6 | At most one sleeping runner is notified at a time; one that finds work notifies the next | `State::notify`, `Ticker` | change: a wake takes a free seat, if there is one. A task woken by a running one waits for the end of that poll and is next on its thread, at most three in a row and on one budget, as in tokio (user, 2026-12-26). **verified**: `a_task_woken_by_a_task_runs_next_on_its_thread`, `of_two_tasks_woken_in_one_poll_the_first_goes_to_another_thread`, `two_tasks_that_keep_waking_each_other_let_the_queue_run`, `a_woken_task_runs_on_the_budget_that_its_waker_left` |
 | E7 | No cooperative budget. A task that is always ready holds its thread | no budget in the crate | change: 128 units per poll, for the future of `block_on` too. **verified**: `a_busy_task_lets_others_run_when_its_budget_is_used_up` |
 | E8 | Dropping the executor wakes every task and empties the queue, so their futures are dropped | `Drop for Executor` | same, as the forced part of shutdown. **verified**: `shutdown_aborts_what_is_stuck_and_drops_every_future` |
 | E9 | `LocalExecutor` runs `!Send` futures on the thread that owns it | `LocalExecutor` | change: the interface wants numbered local threads. Current-thread mode keeps the smol shape. **verified**: `pinned_tasks_stay_on_the_thread_of_their_index` |
@@ -108,7 +108,7 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 | N4 | Binding is std's own bind, with std's backlog, then the socket is set non-blocking and registered | `Async::<TcpListener>::bind` | same. Only when the caller sets the interface's `reuse_port` or `backlog`, which smol does not have, is the socket built by hand. **verified**: `io/tests/net.rs` `listening_with_options`; `smol_parity` |
 | N5 | Accept is tried first, then waits; the accepted stream is set non-blocking and registered | `Async::<TcpListener>::accept` | same. **verified**: `io/tests/net.rs` `accept_may_be_dropped` |
 | N6 | A stream tries the operation, and on `WouldBlock` waits on a readiness future that it keeps, then tries again. Every clone of a stream has its own, so several can wait | `async-net` `poll_read`, `poll_write` | same. **verified**: `smol_parity` `clones_wait_on_their_own`, `writing_to_a_peer_that_is_gone` |
-| N7 | Flush calls std's flush. Close shuts down the write side at once, and its error is returned: on macOS a second close is one, where tokio hides it | `poll_flush`, `poll_close` | same. **verified**: `smol_parity` `closing_and_writing_after_it` |
+| N7 | Flush calls std's flush. Close shuts down the write side at once, and its error is returned: on macOS a second close is one, where tokio hides it | `poll_flush`, `poll_close` | same, but a second close is no error (user, 2026-12-26), as in tokio, for TCP and Unix streams. **verified**: `smol_parity` `closing_and_writing_after_it`, `tests/snap.rs` `shutting_a_stream_down_twice_is_no_error` |
 | N8 | Datagram send and receive are tried first, then wait. Connecting a datagram socket is one direct call | `Async::<UdpSocket>`, `Async::<UnixDatagram>` | same. **verified**: `io/tests/net.rs` `udp_send_recv`, `uds_datagrams` |
 | N9 | A Unix connect waits until writable, then asks for the peer's address to learn whether it worked. On Linux a listener with a full queue therefore shows as "not connected" | `Async::<UnixStream>::connect` | same, quirk kept. **verified**: `smol_parity` `unix_connects_that_fail`, on macOS |
 | N10 | New sockets are close-on-exec, and on macOS and most BSDs set not to raise `SIGPIPE` | `connect` | same. **verified**: `smol_parity` `the_flags_of_the_sockets` |
@@ -132,5 +132,6 @@ The interface has none. Only the shim has some, and it follows **tokio's** behav
 
 ## Rows that change what a smol user would see
 
-K2 (drop detaches), K6 and K7 (errors, not panics), B2 (no nested `block_on` on a worker), R12 (interval ticks) and S1 (signal handlers
-replaced). The interface requires all of them except S1, which is our choice to save a crate.
+K2 (drop detaches), K6 and K7 (errors, not panics), B2 (no nested `block_on` on a worker), R12 (interval ticks), S1 (signal handlers
+replaced), E6 (a woken task waits for the poll that woke it) and N7 (closing twice). The interface requires all of them except S1, which is
+our choice to save a crate, and E6 and N7, which the user decided.

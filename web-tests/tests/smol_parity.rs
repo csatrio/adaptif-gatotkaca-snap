@@ -126,6 +126,7 @@ fn the_flags_of_the_sockets() {
 /// N7: closing the write side, once and twice, and writing after it.
 #[test]
 fn closing_and_writing_after_it() {
+    // The sockets alone: snap's streams, one layer up, do not return the error of a second close.
     let (mut client, mut server, _) = smol_pair();
     let smol = block_on(async {
         let first = kind(client.close().await);

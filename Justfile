@@ -56,9 +56,18 @@ check-vendored:
 test-tokio *arguments:
     scripts/test_tokio.sh {{ arguments }}
 
-# The tests of gatotkaca-web, on the shim. The arguments are cargo test's.
-test-web *arguments:
-    scripts/test_web.sh {{ arguments }}
+# The acceptance test: the tests of gatotkaca-web on the shim, compared by name with those that pass on the real tokio. `long`: those it
+# marks as ignored, in release mode.
+test-web mode="normal" times="1":
+    scripts/test_web.sh {{ mode }} {{ times }}
+
+# Some tests of gatotkaca-web on the shim. The arguments are cargo test's.
+test-web-some *arguments:
+    scripts/test_web.sh cargo {{ arguments }}
+
+# Records which tests of gatotkaca-web pass on the real tokio, after it has a new commit.
+web-baseline mode="normal":
+    scripts/test_web.sh baseline {{ mode }}
 
 # Every test binary over and over, all at once, for what fails once in a thousand runs.
 stress seconds="45":

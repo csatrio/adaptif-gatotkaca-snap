@@ -160,6 +160,35 @@ fn after_the_shutdown_timers_panic_and_sockets_fail_instead_of_hanging() {
     rt.block_on(handle.sleep(Duration::ZERO));
 }
 
+/// `PARITY.md`, N7: macOS reports the second one as "not connected".
+#[test]
+fn shutting_a_stream_down_twice_is_no_error() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let net = SnapNet::new(&rt.handle());
+    let (mut client, mut server) = pair(&rt, &net);
+    rt.block_on(async {
+        client.shutdown().await.unwrap();
+        assert_eq!(server.read(Vec::with_capacity(8)).await.0.unwrap(), 0);
+        client.shutdown().await.unwrap();
+        // Also when the other side is shut down too, or gone.
+        server.shutdown().await.unwrap();
+        server.shutdown().await.unwrap();
+        drop(server);
+        client.shutdown().await.unwrap();
+    });
+    #[cfg(unix)]
+    {
+        let (client, server) = std::os::unix::net::UnixStream::pair().unwrap();
+        let socket = adaptif_gatotkaca_snap_io::Async::new(rt.handle().reactor(), client).unwrap();
+        let mut client = adaptif_gatotkaca_snap::net::UnixStream::new(socket);
+        drop(server);
+        rt.block_on(async {
+            client.shutdown().await.unwrap();
+            client.shutdown().await.unwrap();
+        });
+    }
+}
+
 #[test]
 fn a_sleep_that_never_ends_waits_and_can_be_timed_out() {
     let rt = SnapRuntime::new(&config(1)).unwrap();

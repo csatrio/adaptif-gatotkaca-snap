@@ -10,12 +10,12 @@ The package `tokio` of this repository: the part of tokio's API that `gatotkaca-
 - **It happens by default.** The lock file of `gatotkaca-web` pins the real `tokio`, and cargo keeps to a lock file before a patch. So
   `scripts/test_web.sh` first resolves that one package again, in its exported copy: `cargo update tokio`, with the patch.
 - **The guard `scripts/only_the_shim.sh` stays.** It fails the run if the resolved `tokio` is not `+snap`, or if one from the registry is
-  there too. Do not remove it, weaken it or go round it: run those tests with `just test-web` and `just test-tokio`, never with a
+  there too. Do not remove it, weaken it or go round it: run those tests with `just test-web`, `just test-web-some` and `just test-tokio`, never with a
   `cargo test` of your own.
 - Any other workspace that is to use the shim needs the same two steps: resolve `tokio` again, then run the guard.
 - Keep the version `<version of tokio>+snap.<n>`: the guard looks for the suffix. It must satisfy every requirement on `tokio` in the tree, or
   cargo drops the patch.
-- The only place for the real tokio is a baseline to compare with, in a target directory of its own.
+- The only place for the real tokio is the baseline to compare with, `just web-baseline`, in a copy and a target directory of its own.
 
 ## Rules
 

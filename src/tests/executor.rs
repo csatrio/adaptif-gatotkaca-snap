@@ -201,6 +201,158 @@ fn tasks_start_in_the_order_they_were_spawned() {
     });
 }
 
+/// `PARITY.md`, E6: also with a free seat, so that what the task goes on to do is seen as a whole.
+#[test]
+fn a_task_woken_by_a_task_runs_next_on_its_thread() {
+    in_time(|| {
+        let rt = runtime(4, 1);
+        for _ in 0..20 {
+            let gate = Gate::default();
+            let done = Arc::new(AtomicBool::new(false));
+            let (passed, seen) = (gate.passed(), done.clone());
+            let woken = rt.handle().spawn(async move {
+                passed.await;
+                (seen.load(SeqCst), thread::current().id())
+            });
+            eventually("it waits", || gate.waiting() == 1);
+            let waker = rt.handle().spawn(async move {
+                gate.open();
+                thread::sleep(Duration::from_millis(2));
+                done.store(true, SeqCst);
+                thread::current().id()
+            });
+            let here = rt.block_on(waker).expect("it ends");
+            assert_eq!(rt.block_on(woken).expect("it ends"), (true, here));
+        }
+    });
+}
+
+#[test]
+fn of_two_tasks_woken_in_one_poll_the_first_goes_to_another_thread() {
+    in_time(|| {
+        let rt = runtime(2, 1);
+        let handle = rt.handle();
+        let task = rt.handle().spawn(async move {
+            let (sender, receiver) = channel();
+            let second_sender = sender.clone();
+            drop(handle.spawn(async move { sender.send(1) }));
+            drop(handle.spawn(async move { second_sender.send(2) }));
+            // Blocks its thread, so only another one can send this.
+            let first = receiver.recv();
+            (first, receiver.recv_timeout(Duration::from_millis(20)))
+        });
+        assert_eq!(rt.block_on(task).expect("it ends"), (Ok(1), Err(RecvTimeoutError::Timeout)));
+    });
+}
+
+/// Neither uses any budget: only the limit on polls in a row lets the third one run.
+#[test]
+fn two_tasks_that_keep_waking_each_other_let_the_queue_run() {
+    in_time(|| {
+        let rt = runtime(1, 1);
+        let stop = Arc::new(AtomicBool::new(false));
+        let wakers: Arc<Mutex<[Option<Waker>; 2]>> = Arc::default();
+        let players: Vec<_> = (0..2)
+            .map(|me| {
+                let (stop, wakers) = (stop.clone(), wakers.clone());
+                rt.handle().spawn(poll_fn(move |cx| {
+                    let mut both = lock(&wakers);
+                    both[me] = Some(cx.waker().clone());
+                    let other = both[1 - me].take();
+                    drop(both);
+                    other.into_iter().for_each(Waker::wake);
+                    if stop.load(SeqCst) { Poll::Ready(()) } else { Poll::Pending }
+                }))
+            })
+            .collect();
+        thread::sleep(Duration::from_millis(5));
+        let third = rt.handle().spawn(async move { stop.store(true, SeqCst) });
+        assert!(rt.block_on(third).is_ok());
+        for player in players {
+            assert!(rt.block_on(player).is_ok());
+        }
+    });
+}
+
+#[test]
+fn a_woken_task_runs_on_the_budget_that_its_waker_left() {
+    in_time(|| {
+        for (used, expected) in [(1, ["first", "woken", "queued"]), (128, ["first", "queued", "woken"])] {
+            let rt = runtime(1, 1);
+            let order = Arc::new(Mutex::new(Vec::new()));
+            // Keeps the one seat until both are queued.
+            let (hold, held) = channel::<()>();
+            let holder = rt.handle().spawn(async move { held.recv().is_err() });
+            let (handle, theirs) = (rt.handle(), order.clone());
+            let first = rt.handle().spawn(async move {
+                for _ in 0..used {
+                    poll_fn(budget::poll_proceed).await;
+                }
+                lock(&theirs).push("first");
+                handle.spawn(async move { lock(&theirs).push("woken") }).await
+            });
+            let theirs = order.clone();
+            let queued = rt.handle().spawn(async move { lock(&theirs).push("queued") });
+            drop(hold);
+            assert!(rt.block_on(holder).is_ok());
+            assert!(rt.block_on(first).expect("it ends").is_ok());
+            assert!(rt.block_on(queued).is_ok());
+            assert_eq!(*lock(&order), expected);
+        }
+    });
+}
+
+/// With one thread to spare, one of the two keeps its seat and blocks it.
+#[test]
+fn a_task_spawned_before_block_in_place_runs_also_when_the_seat_is_kept() {
+    in_time(|| {
+        for _ in 0..20 {
+            let rt = runtime(2, 1);
+            let tasks: Vec<_> = (0..2)
+                .map(|_| {
+                    let handle = rt.handle();
+                    rt.handle().spawn(async move {
+                        let (sender, receiver) = channel();
+                        let before = sender.clone();
+                        drop(handle.spawn(async move { before.send(()) }));
+                        handle.block_in_place(|| {
+                            // And one from inside.
+                            drop(handle.spawn(async move { sender.send(()) }));
+                            receiver.recv().is_ok() && receiver.recv().is_ok()
+                        })
+                    })
+                })
+                .collect();
+            for task in tasks {
+                assert!(rt.block_on(task).expect("it ends"));
+            }
+            eventually("the seats are given back", || rt.handle().executor.seats() == (2, 0));
+        }
+    });
+}
+
+#[test]
+fn a_forced_shutdown_drops_a_task_that_waits_for_the_end_of_a_poll() {
+    in_time(|| {
+        let rt = runtime(1, 1);
+        let handle = rt.handle();
+        let (kept, is_dropped) = channel::<()>();
+        let (release, released) = channel::<()>();
+        let (spawned, is_spawned) = channel();
+        let stuck = rt.handle().spawn(async move {
+            drop(handle.spawn(async move { kept.send(()) }));
+            let _ = spawned.send(());
+            released.recv().is_err()
+        });
+        is_spawned.recv().expect("it runs");
+        assert_eq!(rt.shutdown(Some(Duration::from_millis(20))), ShutdownResult::TimedOut);
+        // The poll before it has not ended.
+        assert_eq!(is_dropped.recv_timeout(PATIENCE), Err(RecvTimeoutError::Disconnected));
+        drop(release);
+        assert!(rt.block_on(stuck).expect("the output of its last poll is kept"));
+    });
+}
+
 /// The reason for two pools: blocking calls that wait for a task cannot keep it from running.
 #[test]
 fn tasks_run_while_every_blocking_thread_waits_for_one() {

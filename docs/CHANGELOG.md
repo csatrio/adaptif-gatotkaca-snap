@@ -18,7 +18,12 @@ What each tag changed, newest first.
 - `tokio-shim/`: the part of tokio 1.55's API that `gatotkaca-web` needs, on snap. `just test-tokio` runs tokio's own tests on it, `just
   test-web` those of `gatotkaca-web`; both fail if the real tokio is in the build.
 - `SnapRuntime::stop_and_wait`, `SnapHandle::{reactor, is_driven_here}`, `budget::without`.
+- `just test-web`: the whole suite of `gatotkaca-web`, the long tests too, compared by name with those that pass on the real tokio.
 - `web-tests/`, `just test-parity`: the same cases on async-net and on snap. `just check-cross`: Windows, Linux and FreeBSD.
+
+### Changed
+- A task woken by a running task runs next on the same thread, after that poll, as in tokio.
+- Shutting down a stream twice is no error, as in tokio.
 
 ### Fixed
 - `task`: an awaiter whose waker panics when woken and again when dropped aborted the process; one whose waker panics when cloned lost

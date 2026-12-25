@@ -49,7 +49,6 @@ SKIP = {
         "want the waker dropped, and its panic, with the handle; snap drops it, and contains the panic, when it has woken it",
     ),
     "task_abort": {"test_abort_task_that_panics_on_drop_returned": "snap reports the task as cancelled, not as panicked (PARITY.md, K11)"},
-    "tcp_shutdown": {"shutdown_multiple_calls": "on macOS a second shutdown is an error, as in smol (PARITY.md, N7)"},
 }
 # Helpers of tests that are left out, which do not compile either; and the socket options at the end of `udp.rs`.
 HELPERS = r"""^( *)(async )?fn (yield_defers_until_park_inner|create_pair|read_until_pending|write_until_pending)\b.*?^\1}$|^(///[^\n]*\n)*macro_rules! test .*"""
