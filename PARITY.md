@@ -22,9 +22,9 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 | T2 | Thread `smol-1` starts with the first `smol::spawn` and runs the global executor. `SMOL_THREADS` sets the number, 1 by default | `smol/src/spawn.rs` | change: tasks run on the task pool, one seat per CPU by default. **verified**: `never_more_polls_at_once_than_workers` |
 | T3 | Threads `blocking-N` start on demand, up to 500 (`BLOCKING_MAX_THREADS`, 1 to 10000), and exit after 500 ms idle | `blocking/src/lib.rs` | change: a `GkThreadPool` of its own, 512 threads by default, exit after 10 s idle. **verified**: `tasks_run_while_every_blocking_thread_waits_for_one` |
 | T4 | Thread `async-process` starts only if a child process exists and no task runs `driver()`. `smol::spawn`'s executor runs it, so it is normally absent | `async-process/src/lib.rs` | drop: no process support |
-| T5 | A thread in `block_on` polls the reactor itself while it waits. After 500 µs without its own wake-up it stops, wakes `async-io` and parks | `driver.rs` `block_on` | change: it only parks. One more thread hop per event |
+| T5 | A thread in `block_on` polls the reactor itself while it waits. After 500 µs without its own wake-up it stops, wakes `async-io` and parks | `driver.rs` `block_on` | change: it only parks. One more thread hop per event. **verified**: `tests/snap.rs`: the thread in `block_on` only parks, and I/O works |
 | T6 | Nothing shuts down. Reactor, global executor and blocking pool are statics; tasks of the global executor are not dropped at exit | `reactor.rs`, `spawn.rs` | change: graceful, then forced shutdown, as the interface requires. **verified**: `shutdown_is_clean_when_the_tasks_flush`, `shutdown_aborts_what_is_stuck_and_drops_every_future` |
-| T7 | One reactor and one blocking pool per process | same | change: one of each per runtime |
+| T7 | One reactor and one blocking pool per process | same | change: one of each per runtime. **verified**: `io/tests/signals.rs`: many reactors in one process |
 
 ## Executor (`async-executor`)
 
@@ -83,8 +83,8 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 | R9 | Timers sit in a `BTreeMap` by instant and id. Changes go through a queue of 1000, applied at the next poll | `Reactor::timer_ops` | same map, without the queue. **verified**: `io/tests/net.rs` `timers_fire_in_order_and_can_be_removed` |
 | R10 | Every new timer wakes the poller | `insert_timer` | change: only a new earliest timer does. **verified**: the same test |
 | R11 | A panic in a waker is caught, so the I/O thread survives | `react` | same. **verified**: the same test |
-| R12 | An interval first fires after one period. After a stall, missed ticks come in a burst | `Stream for Timer` | **change**: first tick at once, missed ticks skipped, as the interface requires |
-| R13 | A duration too large to represent never fires | `Timer::after` | same |
+| R12 | An interval first fires after one period. After a stall, missed ticks come in a burst | `Stream for Timer` | **change**: first tick at once, missed ticks skipped, as the interface requires. **verified**: `tests/interface.rs` `interval_ticks_at_period`, `interval_skips_missed_ticks` |
+| R13 | A duration too large to represent never fires | `Timer::after` | same. **verified**: `tests/snap.rs` `a_sleep_that_never_ends_waits_and_can_be_timed_out` |
 
 ## Blocking pool (`blocking`)
 
@@ -99,10 +99,10 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
-| F1 | Every file call is `std::fs` on the blocking pool | `async-fs` | same |
-| F2 | `File` reads ahead through `Unblock`. Written data can be lost if the file is dropped without a flush | `async-fs` `File` | change: a finished write has reached the OS |
+| F1 | Every file call is `std::fs` on the blocking pool | `async-fs` | same. **verified**: `tests/interface.rs` `on_the_pool` |
+| F2 | `File` reads ahead through `Unblock`. Written data can be lost if the file is dropped without a flush | `async-fs` `File` | change: a finished write has reached the OS. **verified**: `tests/interface.rs` `cursor_io` |
 | N1 | TCP connect is non-blocking: wait until writable, then read the socket error | `Async::<TcpStream>::connect` | same (user, 2026-12-26) on unix and Windows. Other systems, where std can only block, are gated by `cfg` and use the blocking pool. **verified**: `io/tests/net.rs` `tcp_connect`, `a_connect_may_be_dropped_while_it_waits`; `smol_parity` against async-net. On Windows only compiled |
-| N2 | Address literals are parsed directly; names are resolved on the blocking pool | `async-net/src/addr.rs` | same |
+| N2 | Address literals are parsed directly; names are resolved on the blocking pool | `async-net/src/addr.rs` | same. **verified**: `tests/interface.rs` `resolve_finds_addresses` |
 | N3 | With several addresses, connect and bind try them in order and return the last error; with none, `InvalidInput` | `async-net/src/tcp.rs`, `udp.rs` | same, in the shim. The interface takes one address |
 | N4 | Binding is std's own bind, with std's backlog, then the socket is set non-blocking and registered | `Async::<TcpListener>::bind` | same. Only when the caller sets the interface's `reuse_port` or `backlog`, which smol does not have, is the socket built by hand. **verified**: `io/tests/net.rs` `listening_with_options`; `smol_parity` |
 | N5 | Accept is tried first, then waits; the accepted stream is set non-blocking and registered | `Async::<TcpListener>::accept` | same. **verified**: `io/tests/net.rs` `accept_may_be_dropped` |

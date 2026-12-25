@@ -5,6 +5,7 @@
 use std::pin::Pin;
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -12,16 +13,18 @@ use std::time::{Duration, Instant};
 use adaptif_gatotkaca_runtime::signals::Signal;
 use adaptif_gatotkaca_snap_io::{Reactor, SignalListener};
 
-struct Unpark(thread::Thread);
+struct Unpark(thread::Thread, AtomicBool);
 
 impl Wake for Unpark {
     fn wake(self: Arc<Self>) {
+        self.1.store(true, Ordering::Release);
         self.0.unpark();
     }
 }
 
 fn recv(listener: &mut SignalListener, limit: Duration) -> Option<bool> {
-    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let woken = Arc::new(Unpark(thread::current(), AtomicBool::new(false)));
+    let waker = Waker::from(woken.clone());
     let end = Instant::now() + limit;
     loop {
         if let Poll::Ready(came) = Pin::new(&mut *listener).poll_recv(&mut Context::from_waker(&waker)) {
@@ -31,7 +34,10 @@ fn recv(listener: &mut SignalListener, limit: Duration) -> Option<bool> {
         if left.is_zero() {
             return None;
         }
-        thread::park_timeout(left);
+        // The poll may have used up the token of a wake-up: see `tests/net.rs`.
+        if !woken.1.swap(false, Ordering::AcqRel) {
+            thread::park_timeout(left);
+        }
     }
 }
 

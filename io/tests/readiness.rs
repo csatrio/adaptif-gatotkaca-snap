@@ -3,10 +3,11 @@
 #![allow(clippy::expect_used, reason = "in a test, a missing value is the failure")]
 
 use std::future::Future;
-use std::io::{ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
+use std::io::{ErrorKind, PipeReader, PipeWriter, Read, Write};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
@@ -25,17 +26,19 @@ fn reactor() -> &'static Arc<Reactor> {
     })
 }
 
-struct Unpark(thread::Thread);
+struct Unpark(thread::Thread, AtomicBool);
 
 impl Wake for Unpark {
     fn wake(self: Arc<Self>) {
+        self.1.store(true, Ordering::Release);
         self.0.unpark();
     }
 }
 
 /// Whether `wait` completes within `limit`.
 fn completes(wait: impl Future<Output = std::io::Result<()>>, limit: Duration) -> bool {
-    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let woken = Arc::new(Unpark(thread::current(), AtomicBool::new(false)));
+    let waker = Waker::from(woken.clone());
     let mut wait = pin!(wait);
     let end = Instant::now() + limit;
     loop {
@@ -47,7 +50,10 @@ fn completes(wait: impl Future<Output = std::io::Result<()>>, limit: Duration) -
         if left.is_zero() {
             return false;
         }
-        thread::park_timeout(left);
+        // The poll may have used up the token of a wake-up: see `tests/net.rs`.
+        if !woken.1.swap(false, Ordering::AcqRel) {
+            thread::park_timeout(left);
+        }
     }
 }
 
@@ -171,6 +177,38 @@ fn dropping_leaves_the_socket_open_and_free_for_another_registration() {
     assert!(completes(registration.readable(), SOON));
     drop(registration);
     assert_eq!(drain(&reader), 1);
+}
+
+/// Not only sockets: a pipe, as the reference tests use.
+#[test]
+fn pipes_can_be_registered() {
+    fn nonblocking<T: From<OwnedFd>>(end: impl Into<OwnedFd>) -> T {
+        // The call is the same for every descriptor; std has it only on sockets.
+        let end = UnixStream::from(end.into());
+        end.set_nonblocking(true).expect("non-blocking");
+        OwnedFd::from(end).into()
+    }
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    let (reader, mut writer): (PipeReader, PipeWriter) = (nonblocking(reader), nonblocking(writer));
+    // SAFETY: both ends stay open until after the registrations are dropped, below.
+    let (read, write) = unsafe {
+        let readiness = Readiness::new(reactor().clone());
+        (readiness.register(reader.as_raw_fd()).expect("registered"), readiness.register(writer.as_raw_fd()).expect("registered"))
+    };
+    assert!(!completes(read.readable(), WHILE));
+    assert!(completes(write.writable(), SOON));
+    // Until not even one byte fits: with less room macOS still calls the pipe writable.
+    for chunk in [&[0; 4096][..], &[0]] {
+        while writer.write(chunk).is_ok() {}
+    }
+    write.clear_writable();
+    assert!(!completes(write.writable(), WHILE));
+    assert!(completes(read.readable(), SOON));
+    let mut buf = [0; 65536];
+    while (&reader).read(&mut buf).is_ok() {}
+    assert!(completes(write.writable(), SOON));
+    drop((read, write));
+    drop((reader, writer));
 }
 
 #[test]

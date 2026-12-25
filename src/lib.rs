@@ -3,16 +3,25 @@
 //! One thread waits for I/O, timers and signals. Tasks run on one pool of threads, each of which serves any number of waiting tasks, and
 //! blocking calls on another.
 
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 mod block_on;
 pub mod budget;
 mod cancellation;
 mod context;
 mod executor;
+pub mod fs;
 mod handle;
+mod interface;
+pub mod net;
 mod runtime;
 mod sync;
+mod task_local;
 #[cfg(test)]
 mod tests;
+pub mod timers;
 
 pub use adaptif_gatotkaca_snap_contracts as contracts;
 pub use adaptif_gatotkaca_snap_contracts::config::RuntimeConfig;
@@ -21,5 +30,9 @@ pub use adaptif_gatotkaca_snap_task::AbortHandle;
 
 pub use cancellation::{CancellationToken, Cancelled};
 pub use context::EnterGuard;
+pub use fs::SnapFs;
 pub use handle::{JoinHandle, SnapHandle};
+pub use interface::{BlockingPool, Listener, Signals};
+pub use net::SnapNet;
 pub use runtime::SnapRuntime;
+pub use task_local::{LocalKey, Scope};

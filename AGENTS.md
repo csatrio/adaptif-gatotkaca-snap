@@ -69,6 +69,7 @@ The manifests take these from crates.io, not from the local clones.
 | Format one file | `just format-file <file>` |
 | Format check, lint, contracts dependency rule | `just check` |
 | Tests | `just test` |
+| What fails once in a thousand runs, before a phase ends | `just stress` |
 | Unsafe code of `task/`, after a change to it | `just miri` |
 | `io/` against the real async-net, after a change to it | `just test-parity` |
 | Windows, Linux and FreeBSD, before a phase ends | `just check-cross` |

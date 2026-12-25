@@ -53,7 +53,11 @@ fn block_on<F: Future>(future: F) -> F::Output {
         }
         let left = end.saturating_duration_since(Instant::now());
         assert!(!left.is_zero(), "it hangs");
-        thread::park_timeout(left);
+        // Looked at again right before parking: what the poll calls may have used up the token of a wake-up that came during it. std's
+        // `RwLock` parks the thread on some systems, and the poller has one.
+        if !parked.1.load(Ordering::Acquire) {
+            thread::park_timeout(left);
+        }
     }
 }
 

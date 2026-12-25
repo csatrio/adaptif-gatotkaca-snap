@@ -13,6 +13,8 @@ What each tag changed, newest first.
 - `SnapRuntime` and `SnapHandle`: tasks on one pool, blocking calls on another, tasks pinned to a thread, a runtime of the calling
   thread, cancellation tokens, a cooperative budget, graceful and forced shutdown.
 - The crate `io`: the reactor, sockets, timers, signals and readiness on one admin thread, adapted from `async-io` and `async-net`.
+- The interface `adaptif-gatotkaca-runtime` 0.6.0: `SnapRuntime`, `SnapHandle`, `SnapFs`, `SnapNet`, timers, signals, task-locals. No TLS.
+- `just stress`: every test binary over and over, all at once.
 - `web-tests/`, `just test-parity`: the same cases on async-net and on snap. `just check-cross`: Windows, Linux and FreeBSD.
 
 ## Retired decisions

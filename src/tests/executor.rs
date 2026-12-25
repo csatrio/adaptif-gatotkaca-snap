@@ -92,6 +92,33 @@ fn block_on_gives_the_output_and_waits_for_wakes() {
     assert!(rt.block_on(task).is_ok());
 }
 
+/// What a poll calls may park the thread, as std's `RwLock` does on some systems, and so use up the token of a wake-up that came during
+/// the poll. The thread must not sleep then.
+#[test]
+fn a_poll_that_uses_up_the_park_token_loses_no_wake_up() {
+    fn greedy(mut polls: u32) -> impl Future<Output = ()> {
+        poll_fn(move |cx| {
+            if polls == 0 {
+                return Poll::Ready(());
+            }
+            polls -= 1;
+            cx.waker().wake_by_ref();
+            thread::park_timeout(Duration::from_millis(20));
+            Poll::Pending
+        })
+    }
+    in_time(|| {
+        runtime(1, 1).block_on(greedy(3));
+        let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
+        rt.block_on(greedy(3));
+        assert!(rt.block_on(rt.handle().spawn(greedy(3))).is_ok());
+        // Also while the shutdown runs what is left.
+        let left = rt.handle().spawn(greedy(3));
+        assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+        assert!(left.is_finished());
+    });
+}
+
 /// The point of the seats: tasks that wait hold no thread.
 #[test]
 fn one_thread_runs_ten_thousand_tasks_that_wait_at_once() {

@@ -41,6 +41,10 @@ check-contracts:
 test-rust:
     cargo test -q --workspace
 
+# Every test binary over and over, all at once, for what fails once in a thousand runs.
+stress seconds="45":
+    scripts/repeat_tests.sh {{ seconds }}
+
 # The unsafe code of `task` under Miri, over several thread schedules. Needs a nightly toolchain with the miri component.
 miri:
     MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-many-seeds=0..8" cargo +nightly miri test -q -p adaptif-gatotkaca-snap-task --test task --target-dir target/miri

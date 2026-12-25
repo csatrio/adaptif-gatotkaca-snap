@@ -6,15 +6,37 @@ We strive for correctness and robustness while giving snappy fast compile times.
 
 ## Status
 
-Early setup. The workspace and the contracts crate exist; the runtime itself is not implemented yet.
+The runtime works and passes the behaviour tests of its interface on macOS. On Windows and Linux it is compiled, not yet run. Next is a
+light tokio shim, with `gatotkaca-web` as the acceptance test.
+
+```rust
+use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
+use adaptif_gatotkaca_snap::{RuntimeConfig, SnapRuntime};
+use std::time::Duration;
+
+let runtime = SnapRuntime::new(&RuntimeConfig::default())?;
+let handle = runtime.handle();
+let task = handle.spawn({
+    let timer = handle.clone();
+    async move {
+        timer.sleep(Duration::from_millis(1)).await;
+        42
+    }
+});
+assert_eq!(runtime.block_on(task)?, 42);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Design
 
 - **Few dependencies.** The Rust standard library comes first.
-- **smol components** wherever one applies.
+- **smol's code, adapted onto the standard library.** [PARITY.md](PARITY.md) lists how smol works and what snap does. The only smol crate
+  is `polling`.
+- **Threads:** one for I/O, timers and signals; a pool for async tasks, where one thread serves any number of waiting tasks; a pool for
+  blocking calls.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
-- **Blocking thread pool:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
-- **No unsafe code**, except in a crate made for it, where it is justified.
+- **Both thread pools:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
+- **No unsafe code**, except in the crates made for it, `task/` and `io/`.
 
 ## Workspace
 
@@ -22,6 +44,8 @@ Early setup. The workspace and the contracts crate exist; the runtime itself is 
 |---|---|---|
 | `adaptif-gatotkaca-snap` | `.` | the library |
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, standard library only |
+| `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
+| `adaptif-gatotkaca-snap-io` | `io/` | sockets, timers and signals, adapted from async-io and async-net |
 
 ## Development
 

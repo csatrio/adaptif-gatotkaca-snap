@@ -1,0 +1,193 @@
+//! What snap promises beyond the interface.
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "in a test, a missing value is the failure")]
+
+use std::collections::HashSet;
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use adaptif_gatotkaca_runtime::fs::GatotkacaFs;
+use adaptif_gatotkaca_runtime::net::{
+    GatotkacaDatagramSocket, GatotkacaListener, GatotkacaNet, GatotkacaStreamRead, GatotkacaStreamWrite, ListenOptions,
+};
+use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
+use adaptif_gatotkaca_runtime::timers::{GatotkacaInterval, GatotkacaTimer};
+use adaptif_gatotkaca_snap::net::TcpStream;
+use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapNet, SnapRuntime};
+
+fn config(workers: usize) -> RuntimeConfig {
+    RuntimeConfig { worker_threads: NonZeroUsize::new(workers), max_blocking_threads: NonZeroUsize::new(4) }
+}
+
+/// Two ends of one TCP connection.
+fn pair(rt: &SnapRuntime, net: &SnapNet) -> (TcpStream, TcpStream) {
+    rt.block_on(async {
+        let listener = net.bind_tcp("127.0.0.1:0".parse().unwrap(), ListenOptions::new()).await.unwrap();
+        let client = net.connect_tcp(listener.local_addr().unwrap()).await.unwrap();
+        (client, listener.accept().await.unwrap().0)
+    })
+}
+
+/// The user's requirement: a task thread serves any number of tasks that wait, on timers and on sockets.
+#[test]
+fn one_task_thread_serves_thousands_of_timers_and_sockets_at_once() {
+    const TIMERS: usize = 10_000;
+    // Few enough for the limit of open files on macOS, 256.
+    const PAIRS: usize = 40;
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let handle = rt.handle();
+    let net = SnapNet::new(&handle);
+    let (polling, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    // Counts how many tasks are between two waits at one time: with one thread never more than one.
+    let step = {
+        let (polling, most) = (polling.clone(), most.clone());
+        move || {
+            most.fetch_max(polling.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            thread::yield_now();
+            polling.fetch_sub(1, Ordering::SeqCst);
+        }
+    };
+    let start = Instant::now();
+    let timers: Vec<_> = (0..TIMERS)
+        .map(|number| {
+            let (timer, step) = (handle.clone(), step.clone());
+            handle.spawn(async move {
+                step();
+                timer.sleep(Duration::from_millis(100 + number as u64 % 50)).await;
+                step();
+            })
+        })
+        .collect();
+    let mut writers = Vec::new();
+    let readers: Vec<_> = (0..PAIRS)
+        .map(|_| {
+            let (mut reader, writer) = pair(&rt, &net);
+            writers.push(writer);
+            let step = step.clone();
+            handle.spawn(async move {
+                step();
+                let (count, buf) = reader.read(Vec::with_capacity(8)).await;
+                step();
+                assert_eq!(count.unwrap(), 1);
+                buf[0]
+            })
+        })
+        .collect();
+    rt.block_on(async {
+        for (number, writer) in writers.iter_mut().enumerate() {
+            writer.write_all(vec![number as u8]).await.0.unwrap();
+        }
+        for (number, reader) in readers.into_iter().enumerate() {
+            assert_eq!(usize::from(reader.await.unwrap()), number);
+        }
+        for timer in timers {
+            timer.await.unwrap();
+        }
+    });
+    assert_eq!(most.load(Ordering::SeqCst), 1, "more than one task was polled at a time");
+    // One after the other they would take twenty minutes.
+    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+}
+
+/// Everything at once on a runtime of the calling thread: only `block_on` runs the tasks.
+#[test]
+fn a_current_thread_runtime_has_timers_files_and_sockets() {
+    let rt = SnapRuntime::current_thread(&config(1)).unwrap();
+    let handle = rt.handle();
+    let (net, fs, timer) = (SnapNet::new(&handle), SnapFs::new(&handle), handle.clone());
+    let here = thread::current().id();
+    let threads = rt.block_on(async {
+        let listener = net.bind_tcp("127.0.0.1:0".parse().unwrap(), ListenOptions::new()).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = handle.spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let (count, buf) = stream.read(Vec::with_capacity(16)).await;
+            count.unwrap();
+            stream.write_all(buf).await.0.unwrap();
+            thread::current().id()
+        });
+        let mut client = net.connect_tcp(addr).await.unwrap();
+        client.write_all(b"echo".to_vec()).await.0.unwrap();
+        assert_eq!(client.read(Vec::with_capacity(16)).await.1, b"echo");
+        let udp = net.bind_udp("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let own = udp.local_addr().unwrap();
+        udp.send_to(b"self".to_vec(), &own).await.0.unwrap();
+        assert_eq!(udp.recv_from(Vec::with_capacity(16)).await.1, b"self");
+        assert!(fs.read(std::env::current_exe().unwrap()).await.unwrap().len() > 1000);
+        let mut ticks = timer.interval(Duration::from_millis(5));
+        for _ in 0..4 {
+            ticks.tick().await;
+        }
+        HashSet::from([server.await.unwrap(), thread::current().id()])
+    });
+    assert_eq!(threads, HashSet::from([here]));
+}
+
+#[test]
+fn tasks_can_use_sockets_and_timers_while_they_flush() {
+    let rt = SnapRuntime::new(&config(2)).unwrap();
+    let handle = rt.handle();
+    let (mut ours, mut theirs) = pair(&rt, &SnapNet::new(&handle));
+    let (token, timer) = (handle.shutdown_token(), handle.clone());
+    let flushing = handle.spawn(async move {
+        token.cancelled().await;
+        timer.sleep(Duration::from_millis(20)).await;
+        ours.write_all(b"bye".to_vec()).await.0.unwrap();
+    });
+    let reading = handle.spawn(async move { theirs.read(Vec::with_capacity(8)).await.1 });
+    assert_eq!(rt.shutdown(Some(Duration::from_secs(20))), ShutdownResult::Clean);
+    rt.block_on(async {
+        flushing.await.unwrap();
+        assert_eq!(reading.await.unwrap(), b"bye");
+    });
+}
+
+#[test]
+fn after_the_shutdown_timers_panic_and_sockets_fail_instead_of_hanging() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let handle = rt.handle();
+    let net = SnapNet::new(&handle);
+    let (mut ours, _theirs) = pair(&rt, &net);
+    assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+    assert!(rt.block_on(ours.read(Vec::with_capacity(8))).0.is_err());
+    assert!(rt.block_on(net.bind_udp("127.0.0.1:0".parse().unwrap())).is_err());
+    let sleep = handle.sleep(Duration::from_secs(1));
+    let slept = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(sleep)));
+    assert!(slept.is_err());
+    // One whose time has come needs no timer.
+    rt.block_on(handle.sleep(Duration::ZERO));
+}
+
+#[test]
+fn a_sleep_that_never_ends_waits_and_can_be_timed_out() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let timer = rt.handle();
+    let forever = timer.sleep(Duration::MAX);
+    assert!(rt.block_on(timer.timeout(Duration::from_millis(20), forever)).is_err());
+    assert_eq!(rt.block_on(timer.timeout(Duration::MAX, async { 1 })).unwrap(), 1);
+}
+
+/// A server that always has a connection waiting must let the other tasks of its thread run.
+#[test]
+fn a_busy_socket_shares_its_thread() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let handle = rt.handle();
+    let (mut ours, mut theirs) = pair(&rt, &SnapNet::new(&handle));
+    // Always readable, always writable: neither ever has to wait.
+    let echo = handle.spawn(async move {
+        loop {
+            if ours.write_all(vec![1; 512]).await.0.is_err() {
+                return;
+            }
+            theirs = match theirs.read(Vec::with_capacity(512)).await.0 {
+                Ok(1..) => theirs,
+                _ => return,
+            };
+        }
+    });
+    let other = handle.spawn(async { 7 });
+    assert_eq!(rt.block_on(handle.timeout(Duration::from_secs(20), other)).unwrap().unwrap(), 7);
+    adaptif_gatotkaca_snap::contracts::task::TaskHandle::abort(&echo);
+}
