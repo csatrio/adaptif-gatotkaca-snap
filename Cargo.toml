@@ -12,6 +12,10 @@ license = "MIT OR Apache-2.0"
 # Every version is declared here, once. A member takes it with `workspace = true`.
 [workspace.dependencies]
 adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.1.0" }
+# The runtime interface snap implements. It depends on `bytes`.
+adaptif-gatotkaca-runtime = "0.6.0"
+# The blocking thread pool. Its default `pool` feature brings `crossbeam-utils`.
+adaptif-gatotkaca-threadpool = "0.4.0"
 
 [workspace.lints.rust]
 # Unsafe code lives only in a crate made for it, with its own `[lints]` table (AGENTS.md, "Rules").
@@ -33,7 +37,9 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+adaptif-gatotkaca-runtime.workspace = true
 adaptif-gatotkaca-snap-contracts.workspace = true
+adaptif-gatotkaca-threadpool.workspace = true
 
 [lints]
 workspace = true

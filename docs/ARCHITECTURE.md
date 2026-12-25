@@ -1,7 +1,7 @@
 # Architecture
 
-The library `adaptif-gatotkaca-snap`. It only re-exports `contracts`; no runtime is implemented. It does not yet depend on
-`adaptif-gatotkaca-runtime` or `adaptif-gatotkaca-threadpool`: each is added to the workspace table
-with the first code that uses it (runtime 0.6.0, thread pool 0.4.0 are current).
+The library `adaptif-gatotkaca-snap`. It only re-exports `contracts`; no runtime is implemented. It depends on
+`adaptif-gatotkaca-runtime` (the interface to implement) and `adaptif-gatotkaca-threadpool` (the blocking pool), which no
+code uses yet.
 
 Build and test: `just build`, `just test`.
