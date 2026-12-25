@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Runs the tests of gatotkaca-web and compares them by name with those that pass on the real tokio. Called by scripts/test_web.sh.
 
-    web_tests.py compare|record normal|long <times> <commit> <names file> <log directory> [arguments of cargo]
+    web_tests.py compare|direct|record normal|long <times> <commit> <names file> <log directory> [arguments of cargo]
 
 In the root of the exported copy. `normal` is what `cargo test` runs, `long` the tests marked `#[ignore]`, in release mode. `record` writes the
 names to the file instead of comparing. A run fails if a test fails, if one of the list did not run, or if one ran that is not in the list.
+`direct` compares the test binary of `gatotkaca-web-tests` alone, the only one with an engine; its documentation tests have none.
 
 The test binaries are started side by side, in two groups: first those that contain tokio, on a machine that does nothing else, then the
 others. The second group cannot depend on the runtime; its long tests take minutes, so with <times> they run only the first time.
@@ -21,6 +22,7 @@ import time
 # Seconds for one test binary. Only a hang takes it.
 LIMIT = {"normal": 300, "long": 1200}
 SELECT = {"normal": ["--workspace"], "long": ["--release", "--lib", "-p", "gatotkaca-web-tests", "-p", "gatotkaca-web-tus"]}
+DIRECT = "gatotkaca-web-tests"
 
 
 def cargo(*arguments):
@@ -47,10 +49,10 @@ def with_tokio(patch):
     return {names[package] for package in metadata["workspace_members"] if reaches(package)}
 
 
-def binaries(mode, patch):
+def binaries(select, patch):
     """Builds the test binaries: (package, folder of the package, executable)."""
     found = []
-    for line in cargo("test", "-q", *patch, *SELECT[mode], "--no-run", "--message-format=json-render-diagnostics").splitlines():
+    for line in cargo("test", "-q", *patch, *select, "--no-run", "--message-format=json-render-diagnostics").splitlines():
         message = json.loads(line)
         if message.get("executable") and message["profile"]["test"]:
             folder = os.path.dirname(message["manifest_path"])
@@ -118,11 +120,16 @@ def main():
     logs.mkdir(parents=True, exist_ok=True)
     lines = names.read_text().splitlines() if names.exists() else []
     header = f"# gatotkaca-web {commit}: the tests that pass on the real tokio (just web-baseline)"
-    if action == "compare" and lines[:1] != [header]:
+    if action != "record" and lines[:1] != [header]:
         sys.exit(f"FAIL  {names.name} is not of gatotkaca-web {commit[:7]}: run `just web-baseline normal` and `just web-baseline long`")
     # Of another commit nothing holds any more.
     known = lines[1:] if lines[:1] == [header] else []
     expected = {line.split(" ", 1)[1] for line in known if line.startswith(mode + " ")}
+
+    select, whole = SELECT[mode], action != "direct"
+    if not whole:
+        select = [*(["--release"] if mode == "long" else []), "--lib", "-p", DIRECT]
+        expected = {name for name in expected if name.startswith(DIRECT + " ") and "(documentation)" not in name}
 
     global DOCUMENTATION
     DOCUMENTATION = ["cargo", "test", *patch, "--workspace", "--doc"]
@@ -132,10 +139,10 @@ def main():
     environment["DYLD_FALLBACK_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"] = libraries
     on_tokio = with_tokio(patch)
     groups = [[], []]
-    for package, folder, executable in binaries(mode, patch):
+    for package, folder, executable in binaries(select, patch):
         command = [executable] + (["--ignored"] if mode == "long" else [])
         groups[package not in on_tokio].append((package, command, folder, {**environment, "CARGO_MANIFEST_DIR": folder}))
-    if mode == "normal":
+    if mode == "normal" and whole:
         groups[1].append(("documentation", None, None, dict(os.environ)))
 
     failed, second = 0, {}
@@ -151,11 +158,11 @@ def main():
         results.update(second)
         passed = {name for name, result in results.items() if result == "ok"}
         wrong += [f"failed: {name}" for name, result in sorted(results.items()) if result == "failed"]
-        if action == "compare":
+        if action != "record":
             wrong += [f"passes on tokio and did not here: {name}" for name in sorted(expected - passed) if results.get(name) != "failed"]
             wrong += [f"not in the list: {name}" for name in sorted(passed - expected)]
-        total = f"{len(passed)} passed" + (f" of {len(expected)}" if action == "compare" else "")
-        total += "" if again else f" ({len(second)} of them in run 1, they have no tokio)"
+        total = f"{len(passed)} passed" + (f" of {len(expected)}" if action != "record" else "")
+        total += "" if again or not second else f" ({len(second)} of them in run 1, they have no tokio)"
         print(f"{mode} run {number}: {total}, {time.monotonic() - start:.0f} s; of those on tokio {slowest[1]} took longest, {slowest[0]:.1f} s", flush=True)
         for line in wrong[:40]:
             print(f"  FAIL  {line}", flush=True)

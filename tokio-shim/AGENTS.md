@@ -15,7 +15,8 @@ The package `tokio` of this repository: the part of tokio's API that `gatotkaca-
 - Any other workspace that is to use the shim needs the same two steps: resolve `tokio` again, then run the guard.
 - Keep the version `<version of tokio>+snap.<n>`: the guard looks for the suffix. It must satisfy every requirement on `tokio` in the tree, or
   cargo drops the patch.
-- The only place for the real tokio is the baseline to compare with, `just web-baseline`, in a copy and a target directory of its own.
+- The real tokio has two places, each with a target directory of its own: the baseline to compare with (`just web-baseline`, in a copy) and
+  the benchmark (`just bench`, `web-tests/bench/`, which has no patch). No test runs there.
 
 ## Rules
 

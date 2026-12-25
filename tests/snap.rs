@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,7 +14,7 @@ use adaptif_gatotkaca_runtime::net::{
     GatotkacaDatagramSocket, GatotkacaListener, GatotkacaNet, GatotkacaStreamRead, GatotkacaStreamWrite, ListenOptions,
 };
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
-use adaptif_gatotkaca_runtime::timers::{GatotkacaInterval, GatotkacaTimer};
+use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer};
 use adaptif_gatotkaca_snap::net::TcpStream;
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapNet, SnapRuntime};
 
@@ -219,4 +220,36 @@ fn a_busy_socket_shares_its_thread() {
     let other = handle.spawn(async { 7 });
     assert_eq!(rt.block_on(handle.timeout(Duration::from_secs(20), other)).unwrap().unwrap(), 7);
     adaptif_gatotkaca_snap::contracts::task::TaskHandle::abort(&echo);
+}
+
+/// It woke its task at once instead. Whoever polls again for nothing does so on another thread, and may see half of what a third task is
+/// about to do: Chrome fell silent for 30 s now and then, since a server's last two frames left in two packets.
+#[test]
+fn a_timer_that_is_set_to_an_earlier_time_wakes_its_task_then_and_not_before() {
+    #[derive(Default)]
+    struct Count(AtomicUsize);
+    impl Wake for Count {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let runtime = SnapRuntime::new(&RuntimeConfig::default()).unwrap();
+    let mut deadline = std::pin::pin!(runtime.handle().deadline());
+    let count = Arc::new(Count::default());
+    let waker = Waker::from(count.clone());
+    let cx = &mut Context::from_waker(&waker);
+
+    deadline.as_mut().arm(Duration::from_secs(3600));
+    assert!(deadline.as_mut().poll_expired(cx).is_pending());
+    deadline.as_mut().arm(Duration::from_secs(1800));
+    assert_eq!(count.0.load(Ordering::SeqCst), 0, "the new time is far away too");
+    // And without another poll it is the new time that counts.
+    deadline.as_mut().arm(Duration::from_millis(20));
+    let start = Instant::now();
+    while count.0.load(Ordering::SeqCst) == 0 {
+        assert!(start.elapsed() < Duration::from_secs(10), "nobody was woken");
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(deadline.as_mut().poll_expired(cx).is_ready());
 }

@@ -1,0 +1,12 @@
+[package]
+name = "snap-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+adaptif-gatotkaca-runtime = "0.6.0"
+adaptif-gatotkaca-snap = { path = "../.." }
+smol = "2.0.2"
+# The real one: this workspace has no patch.
+tokio = { version = "1.55.0", features = ["net", "rt-multi-thread", "time"] }

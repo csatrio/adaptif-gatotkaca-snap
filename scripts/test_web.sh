@@ -2,6 +2,7 @@
 # Runs the tests of gatotkaca-web on snap: its current commit is exported to target/web/source, and `tokio` replaced with `tokio-shim/`.
 # That repository is only read.
 #   scripts/test_web.sh normal|long [times]    all of them, compared by name with web-tests/gatotkaca-web.names (scripts/web_tests.py)
+#   scripts/test_web.sh direct normal|long [times]   those of its crate `tests`, their servers on snap's own interface (web-tests/engine)
 #   scripts/test_web.sh cargo <arguments of cargo test>
 #   scripts/test_web.sh baseline normal|long   writes that list, on the real tokio
 set -euo pipefail
@@ -32,15 +33,34 @@ if [[ "$mode" == baseline ]]; then
     exec python3 -I "$root/scripts/web_tests.py" record "${2:-normal}" 1 "$commit" "$names" "$dir/logs/baseline" --locked
 fi
 
-export_to source
+# How web_tests.py compares, and what is left of the arguments.
+action=compare
+if [[ "$mode" == direct ]]; then
+    action=direct
+    mode="${2:-normal}"
+    shift
+    export_to direct-source
+    # The engine of the tests is the one thing that changes. With their own times, so that only a change is compiled again.
+    rm -f crates/tests/src/tokio_engine/{mod,net,timer,fs}.rs
+    cp -p "$root"/web-tests/engine/*.rs crates/tests/src/tokio_engine/
+    if ! grep -q adaptif-gatotkaca-snap crates/tests/Cargo.toml; then
+        printf '\n[dev-dependencies.adaptif-gatotkaca-snap]\npath = "%s"\n' "$root" >>crates/tests/Cargo.toml
+    fi
+else
+    export_to source
+fi
 patch=(--config "patch.crates-io.tokio.path=\"$root/tokio-shim\"")
 export CARGO_TARGET_DIR="$dir/target"
 # The lock file names the real tokio. Nothing else in it changes.
 cargo update -q "${patch[@]}" tokio
 "$root/scripts/only_the_shim.sh" "${patch[@]}"
-echo "gatotkaca-web at ${commit:0:7}, on tokio-shim"
+if [[ "$action" == direct ]]; then
+    echo "gatotkaca-web at ${commit:0:7}, on snap's interface"
+else
+    echo "gatotkaca-web at ${commit:0:7}, on tokio-shim"
+fi
 case "$mode" in
-    normal | long) exec python3 -I "$root/scripts/web_tests.py" compare "$mode" "${2:-1}" "$commit" "$names" "$dir/logs" "${patch[@]}" ;;
+    normal | long) exec python3 -I "$root/scripts/web_tests.py" "$action" "$mode" "${2:-1}" "$commit" "$names" "$dir/logs/$action" "${patch[@]}" ;;
     cargo) exec cargo test "${patch[@]}" "${@:2}" ;;
-    *) echo "usage: $0 normal|long [times] | cargo <arguments> | baseline normal|long" >&2 && exit 2 ;;
+    *) echo "usage: $0 [direct] normal|long [times] | cargo <arguments> | baseline normal|long" >&2 && exit 2 ;;
 esac

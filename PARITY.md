@@ -86,6 +86,7 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 | R11 | A panic in a waker is caught, so the I/O thread survives | `react` | same. **verified**: the same test |
 | R12 | An interval first fires after one period. After a stall, missed ticks come in a burst | `Stream for Timer` | **change**: first tick at once, missed ticks skipped, as the interface requires. **verified**: `tests/interface.rs` `interval_ticks_at_period`, `interval_skips_missed_ticks` |
 | R13 | A duration too large to represent never fires | `Timer::after` | same. **verified**: `tests/snap.rs` `a_sleep_that_never_ends_waits_and_can_be_timed_out` |
+| R14 | Setting a timer to another time takes it out and puts it in again, for the same waker | `Timer::set_at` | same, only that a later time is put in when the earlier one has fired. It wakes nobody before its time. **verified**: `tests/snap.rs` `a_timer_that_is_set_to_an_earlier_time_wakes_its_task_then_and_not_before` |
 
 ## Blocking pool (`blocking`)
 

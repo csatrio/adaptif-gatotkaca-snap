@@ -47,7 +47,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
 - `io/`: the reactor, sockets, timers and signals. Rules: `io/AGENTS.md`.
 - `tokio-shim/`: the part of tokio's API that `gatotkaca-web` needs, on snap. Rules: `tokio-shim/AGENTS.md`.
-- `web-tests/`: tests against other projects, a workspace of its own.
+- `web-tests/`: tests against other projects, a workspace of its own. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.
+  `bench/`: snap against tokio and smol.
 - `PARITY.md`: how smol operates and what snap does, row by row.
 - `Cargo.toml`: workspace, every dependency version, lint levels.
 - `scripts/format_hook.sh`, `Justfile`: the formatter for one file, and the recipes.
@@ -75,8 +76,10 @@ The manifests take these from crates.io, not from the local clones.
 | `io/` against the real async-net, after a change to it | `just test-parity` |
 | `tokio-shim/` against tokio's own tests and files, after a change to it | `just test-tokio`, `just check-vendored` |
 | The acceptance test: `gatotkaca-web` on the shim, by name (rule 11) | `just test-web`, `just test-web long` |
+| Its tests that have an engine, with their servers on snap's own interface | `just test-web-direct`, `just test-web-direct long` |
 | Some of its tests, to look into a failure | `just test-web-some <arguments of cargo test>` |
 | After a new commit of `gatotkaca-web`: what passes on the real tokio | `just web-baseline`, `just web-baseline long` |
+| Speed and build times against the real tokio and smol, on an idle machine | `just bench` |
 | Windows, Linux and FreeBSD, before a phase ends | `just check-cross` |
 | **Done gate, before saying work is done** | `just verify` |
 

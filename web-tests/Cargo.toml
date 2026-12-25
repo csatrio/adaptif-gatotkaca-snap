@@ -1,5 +1,8 @@
 # Tests of snap against other projects. A workspace of its own, so that their dependencies stay out of snap's lock file.
 [workspace]
+# The benchmark holds the real tokio and smol, which the tests beside it need not build.
+members = ["bench"]
+resolver = "3"
 
 [package]
 name = "snap-web-tests"

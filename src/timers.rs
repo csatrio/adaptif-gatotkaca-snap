@@ -35,16 +35,18 @@ impl Sleep {
     /// Completes at `when` instead. `None`: never.
     pub fn reset(&mut self, when: Option<Instant>) {
         self.when = when;
-        // The timer that is set stays: if it fires too early the next poll sets the right one. If the new time is earlier it must go now, and
-        // whoever waits be told, since nothing else would wake them.
+        // The timer that is set stays: if it fires too early the next poll sets the right one. If the new time is earlier the timer moves
+        // there. It wakes nobody before that, as in tokio: a poll for nothing would run on another thread, in the middle of what this task or
+        // another one is doing.
         if let Some((set_for, ..)) = &self.set
             && when.is_none_or(|when| when < *set_for)
+            && let Some(waker) = self.unset()
+            && let Some(when) = when
         {
-            let waker = self.unset();
-            if when.is_some()
-                && let Some(waker) = waker
-            {
-                waker.wake();
+            match self.reactor.insert_timer(when, &waker) {
+                Ok(id) => self.set = Some((when, id, waker)),
+                // Shut down: the next poll says so.
+                Err(_) => waker.wake(),
             }
         }
     }

@@ -19,6 +19,8 @@ What each tag changed, newest first.
   test-web` those of `gatotkaca-web`; both fail if the real tokio is in the build.
 - `SnapRuntime::stop_and_wait`, `SnapHandle::{reactor, is_driven_here}`, `budget::without`.
 - `just test-web`: the whole suite of `gatotkaca-web`, the long tests too, compared by name with those that pass on the real tokio.
+- `just test-web-direct`: the tests of `gatotkaca-web` that have an engine, HTTP/1 to HTTP/3, with their servers on snap's own interface.
+- `just bench`: snap against the real tokio and smol, speed and build times.
 - `web-tests/`, `just test-parity`: the same cases on async-net and on snap. `just check-cross`: Windows, Linux and FreeBSD.
 
 ### Changed
@@ -28,6 +30,9 @@ What each tag changed, newest first.
 ### Fixed
 - `task`: an awaiter whose waker panics when woken and again when dropped aborted the process; one whose waker panics when cloned lost
   its wake-up. Both found by tokio's tests.
+- A timer or deadline that was set to an earlier time woke its task at once, for nothing. An HTTP/3 server on snap's own interface then now
+  and then sent what belongs together in two packets, and a page in Chrome fell silent for 30 s (21 of 100 runs; none of 100 since). Found by
+  `just test-web-direct`; the shim did not show it.
 - A future dropped by the shutdown finds its runtime (`SnapHandle::try_current`).
 - The future of `block_on` has a budget on a runtime with a pool too.
 

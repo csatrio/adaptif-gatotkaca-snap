@@ -61,6 +61,10 @@ test-tokio *arguments:
 test-web mode="normal" times="1":
     scripts/test_web.sh {{ mode }} {{ times }}
 
+# The tests of gatotkaca-web that have an engine, with their servers on snap's own interface instead of the shim.
+test-web-direct mode="normal" times="1":
+    scripts/test_web.sh direct {{ mode }} {{ times }}
+
 # Some tests of gatotkaca-web on the shim. The arguments are cargo test's.
 test-web-some *arguments:
     scripts/test_web.sh cargo {{ arguments }}
@@ -87,6 +91,11 @@ check-cross:
         cargo +stable clippy -q --workspace --all-features --all-targets --target "$target" --target-dir "target/cross-$target" -- -D warnings & \
         pids="${pids:-} $!"; \
     done; for pid in $pids; do wait "$pid"; done
+
+# Snap against the real tokio and smol: speed, then build times. About four minutes, on a machine that does nothing else.
+bench rounds="5":
+    python3 -I web-tests/bench/run.py speed {{ rounds }}
+    python3 -I web-tests/bench/run.py build {{ rounds }}
 
 # Format one file (.rs or .sh).
 format-file file:

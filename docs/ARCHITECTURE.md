@@ -37,6 +37,9 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 - `contracts/`: `RuntimeConfig`, `JoinError`, `TaskHandle`, `Spawn`.
 
 `web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
+`just test-web` runs the suite of `gatotkaca-web` on the shim; `just test-web-direct` puts `web-tests/engine/` in the place of the engine its
+tests bring, so their servers use `SnapRuntime`, `SnapNet` and `SnapFs` and only their clients the shim. `just bench` compares speed and build
+times with tokio and smol.
 
 Build and test: `just build`, `just test`, `just miri`, `just check-cross`, `just stress`. `tests/interface.rs` holds
 the interface crate's own behaviour tests, `tests/snap.rs` what snap promises beyond them.
