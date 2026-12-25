@@ -1,0 +1,134 @@
+# PARITY: how smol operates, and what snap does
+
+Read from the clones in `~/rust-dev/smol` on 2026-12-26: smol 2.0.2, async-executor 1.14.1, async-task 4.8.0, async-io 2.7.0,
+blocking 1.7.0, async-net 2.0.0, async-fs 2.3.0, async-signal 0.2.15, async-process 2.6.0, async-lock 3.5.0,
+async-channel 2.5.0. Learned by reading; nothing was run.
+
+**Decision**: `same`, `change` (with the reason) or `drop`. **Status**: every row is `open` until its phase; then `ported`, and
+`verified` once a test is named as evidence.
+
+## In short
+
+smol is a set of independent, process-wide parts, not one runtime object. There is no single background thread: an I/O thread, an
+executor thread, blocking threads and sometimes a process thread each start on first use, and none is ever told to stop. Any
+thread inside `block_on` also drives I/O. Snap puts I/O, timers and signals on **one** admin thread, tasks on one
+pool and blocking calls on a second pool of the same type, all owned by a runtime that can be shut down.
+
+## Threads
+
+| Id | How smol does it | Source | Decision for snap |
+|---|---|---|---|
+| T1 | Thread `async-io` starts with the first use of the reactor and runs forever. It is a fallback: it polls I/O only if nobody else has since it last looked. While any `block_on` is active it sleeps between checks, 50 µs growing to 10 ms | `async-io/src/driver.rs` `main_loop` | change: `snap-admin` always polls, and is the only thread that does |
+| T2 | Thread `smol-1` starts with the first `smol::spawn` and runs the global executor. `SMOL_THREADS` sets the number, 1 by default | `smol/src/spawn.rs` | change: tasks run on the task pool, one seat per CPU by default |
+| T3 | Threads `blocking-N` start on demand, up to 500 (`BLOCKING_MAX_THREADS`, 1 to 10000), and exit after 500 ms idle | `blocking/src/lib.rs` | change: a `GkThreadPool` of its own, 512 threads by default, exit after 10 s idle |
+| T4 | Thread `async-process` starts only if a child process exists and no task runs `driver()`. `smol::spawn`'s executor runs it, so it is normally absent | `async-process/src/lib.rs` | drop: no process support |
+| T5 | A thread in `block_on` polls the reactor itself while it waits. After 500 µs without its own wake-up it stops, wakes `async-io` and parks | `driver.rs` `block_on` | change: it only parks. One more thread hop per event |
+| T6 | Nothing shuts down. Reactor, global executor and blocking pool are statics; tasks of the global executor are not dropped at exit | `reactor.rs`, `spawn.rs` | change: graceful, then forced shutdown, as the interface requires |
+| T7 | One reactor and one blocking pool per process | same | change: one of each per runtime |
+
+## Executor (`async-executor`)
+
+| Id | How smol does it | Source | Decision for snap |
+|---|---|---|---|
+| E1 | The executor has no threads. It runs while some thread polls `run`, `tick` or `try_tick` | `Executor::run` | change: pool threads run tasks. Current-thread mode keeps the smol shape inside `block_on` |
+| E2 | One unbounded global queue. Every wake pushes to it, also from a worker | `Executor::schedule` | same: one `VecDeque` |
+| E3 | Each runner also has a local queue of 512, and steals half of another queue when it runs dry | `Runner::runnable`, `steal` | drop: one locked queue is simpler |
+| E4 | Fairness: every 64 tasks a runner takes from the global queue | `Runner::runnable` | drop: one queue is already in order |
+| E5 | After 200 tasks a runner yields once, so the future passed to `run` gets polled | `State::run` | same, in current-thread mode |
+| E6 | At most one sleeping runner is notified at a time; one that finds work notifies the next | `State::notify`, `Ticker` | change: a wake takes a free seat, if there is one |
+| E7 | No cooperative budget. A task that is always ready holds its thread | no budget in the crate | change: 128 units per poll |
+| E8 | Dropping the executor wakes every task and empties the queue, so their futures are dropped | `Drop for Executor` | same, as the forced part of shutdown |
+| E9 | `LocalExecutor` runs `!Send` futures on the thread that owns it | `LocalExecutor` | change: the interface wants numbered local threads. Current-thread mode keeps the smol shape |
+| E10 | The global executor's threads catch panics and carry on | `spawn.rs` | same: caught per task |
+| E11 | One thread runs many tasks at once: a task that waits gives the thread back until it is woken | `State::run`, `RawTask::run` | same (user, 2026-12-26). Tested with one task thread and many waiting tasks |
+
+## Tasks (`async-task`)
+
+| Id | How smol does it | Source | Decision for snap |
+|---|---|---|---|
+| K1 | One allocation holds the state, schedule function, and future or output, managed by hand-written unsafe code | `raw.rs` | same (user, 2026-12-26): `raw.rs` adapted in an unsafe crate of its own, `task/`, on std alone. The state machine is compiled once instead of once per future, for compile time. **ported** |
+| K2 | **Dropping a `Task` cancels it**; `detach()` lets it run | `Drop for Task` | **change**: dropping the handle detaches, as the interface and tokio require. **verified**: `dropping_the_handle_lets_the_task_run_on` |
+| K3 | Cancelling an idle task schedules it once more, so the executor drops the future, not the caller | `set_canceled` | same. **verified**: `aborting_an_idle_task_schedules_it_once_more` |
+| K4 | Cancelling a running task takes effect when its poll returns, and an output of that poll is dropped | `RawTask::run` | change: that output is kept, as tokio does. **verified**: `an_abort_during_the_poll_takes_effect_after_it`, `an_output_made_while_being_aborted_is_kept` |
+| K5 | `cancel().await` waits until the future is dropped, and gives the output if it had finished | `Task::cancel` | change: `abort()`, then await the handle. **verified**: `aborting_a_scheduled_task_drops_the_future_when_it_runs` |
+| K6 | Awaiting a cancelled task panics; `fallible()` gives `None` instead | `Future for Task` | change: `JoinError`, cancelled. **verified**: `dropping_the_runnable_cancels_the_task` |
+| K7 | A panic in a task resumes in whoever awaits it | `propagate_panic(true)` | change: `JoinError` with the payload. **verified**: `a_panic_is_the_output` |
+| K8 | A task woken while running is scheduled again after the poll. Several wakes make one run | `state.rs` | same. **verified**: `wakes_before_the_poll_make_one_runnable` |
+| K9 | A `!Send` task panics if it is polled or dropped on another thread than its own | `runnable.rs` `Checked` | same, as the safety net behind the local threads. **verified**: `a_local_future_is_not_touched_by_another_thread` |
+| K10 | Tasks can carry metadata, build without std, and use `portable-atomic` | `runnable.rs`, `header.rs` | drop: nothing here needs them |
+
+## `block_on`
+
+| Id | How smol does it | Source | Decision for snap |
+|---|---|---|---|
+| B1 | Parks the thread on a parker cached per thread | `driver.rs` | same, with `thread::park` |
+| B2 | Nested `block_on` is allowed, also inside a task; it makes a new parker | `driver.rs` | change: panics on a worker, as the interface asks, except in `block_in_place` |
+
+## Reactor and timers (`async-io`)
+
+**Networking follows smol to the letter** (user, 2026-12-26). This covers R1 to R8, R11 and N1 to N13. The runtime interface sits on top
+without changing what is underneath: it asks that a source stays ready until the caller clears it, which is one flag per direction above
+smol's futures. Which thread polls (T1, T5) is a separate decision: the one admin thread.
+
+| Id | How smol does it | Source | Decision for snap |
+|---|---|---|---|
+| R1 | Built on `polling`, in one-shot mode. Sources are added with no interest; waiting turns it on | `Registration::add` | same |
+| R2 | After an event, interest is re-armed for the direction that still has waiters | `ReactorLock::react` | same |
+| R3 | Poll rounds are numbered, and a waiter accepts only events from a newer round | `Source::poll_ready` | same. The interface's ready flag sits above it |
+| R4 | `poll_readable` keeps the last waker per direction and wakes the one it replaces. The `readable()` futures keep any number | `Direction` | same, both |
+| R5 | `Async::new` sets the source non-blocking. An operation is tried first and waits only on `WouldBlock` | `Async::read_with` | same |
+| R6 | After one wake-up the operation is retried without checking readiness again | `optimistic` | same |
+| R7 | Dropping an `Async` deregisters first, then closes | `Drop for Async` | same |
+| R8 | Source keys come from a slab and are reused | `Reactor::insert_io` | same, with a small slab of our own instead of the crate. A late event for an old key is a spurious wake-up, and the retry in R5 absorbs it |
+| R9 | Timers sit in a `BTreeMap` by instant and id. Changes go through a queue of 1000, applied at the next poll | `Reactor::timer_ops` | same map, without the queue |
+| R10 | Every new timer wakes the poller | `insert_timer` | change: only a new earliest timer does |
+| R11 | A panic in a waker is caught, so the I/O thread survives | `react` | same |
+| R12 | An interval first fires after one period. After a stall, missed ticks come in a burst | `Stream for Timer` | **change**: first tick at once, missed ticks skipped, as the interface requires |
+| R13 | A duration too large to represent never fires | `Timer::after` | same |
+
+## Blocking pool (`blocking`)
+
+| Id | How smol does it | Source | Decision for snap |
+|---|---|---|---|
+| P1 | One `VecDeque` and a condvar behind a mutex | `Executor` | change: `GkThreadPool`'s own queue holds blocking work beyond the limit. Tasks wait in a `VecDeque` |
+| P2 | Grows when queued work exceeds five times the idle threads | `grow_pool` | change: `GkThreadPool` keeps a spare thread while below its limit |
+| P3 | If the OS refuses a thread, the limit drops to the current count | `grow_pool` | change: `GkThreadPool` tries again on the next work |
+| P4 | `Unblock` streams a blocking reader or writer through an 8 MB pipe on a pool thread | `Unblock` | drop: one pool job per operation |
+
+## Files, network, signals, processes
+
+| Id | How smol does it | Source | Decision for snap |
+|---|---|---|---|
+| F1 | Every file call is `std::fs` on the blocking pool | `async-fs` | same |
+| F2 | `File` reads ahead through `Unblock`. Written data can be lost if the file is dropped without a flush | `async-fs` `File` | change: a finished write has reached the OS |
+| N1 | TCP connect is non-blocking: wait until writable, then read the socket error | `Async::<TcpStream>::connect` | same (user, 2026-12-26) on unix and Windows. Other systems, where std can only block, are gated by `cfg` and use the blocking pool |
+| N2 | Address literals are parsed directly; names are resolved on the blocking pool | `async-net/src/addr.rs` | same |
+| N3 | With several addresses, connect and bind try them in order and return the last error; with none, `InvalidInput` | `async-net/src/tcp.rs`, `udp.rs` | same, in the shim. The interface takes one address |
+| N4 | Binding is std's own bind, with std's backlog, then the socket is set non-blocking and registered | `Async::<TcpListener>::bind` | same. Only when the caller sets the interface's `reuse_port` or `backlog`, which smol does not have, is the socket built by hand |
+| N5 | Accept is tried first, then waits; the accepted stream is set non-blocking and registered | `Async::<TcpListener>::accept` | same |
+| N6 | A stream tries the operation, and on `WouldBlock` waits on a readiness future that it keeps, then tries again. Every clone of a stream has its own, so several can wait | `async-net` `poll_read`, `poll_write` | same |
+| N7 | Flush calls std's flush. Close shuts down the write side at once, and its error is returned | `poll_flush`, `poll_close` | same |
+| N8 | Datagram send and receive are tried first, then wait. Connecting a datagram socket is one direct call | `Async::<UdpSocket>`, `Async::<UnixDatagram>` | same |
+| N9 | A Unix connect waits until writable, then asks for the peer's address to learn whether it worked. On Linux a listener with a full queue therefore shows as "not connected" | `Async::<UnixStream>::connect` | same, quirk kept |
+| N10 | New sockets are close-on-exec, and on macOS and most BSDs set not to raise `SIGPIPE` | `connect` | same |
+| N11 | On Windows, connect marks the new socket as **inheritable by child processes**. std does the opposite | `connect`, `SetHandleInformation` | change (user, 2026-12-26): not copied. It looks like a mistake in smol, since children then hold the connection open |
+| N12 | `UdpSocket::peek_from` does not wait: it returns `WouldBlock`, unlike every other call | `async-net/src/udp.rs` | drop: neither the interface nor the shim's scope has it |
+| N13 | A waiting socket waits forever, since nothing shuts down (T6) | `reactor.rs` | change: after the runtime's shutdown a wait returns an error, as the interface requires |
+| S1 | `signal-hook-registry` runs a handler that writes the signal number to a socket pair. An earlier handler is still called | `async-signal/src/pipe.rs` | change: our own handler, no crate. It replaces the earlier one |
+| S2 | On Windows, a console handler feeds a channel | `windows_registry` | same idea |
+| C1 | Children are reaped through process handles (Windows, Linux with pidfd), else through SIGCHLD | `async-process/src/reaper` | drop: not in the interface |
+
+## Locks and channels
+
+The interface has none. Only the shim has some, and it follows **tokio's** behaviour, not smol's.
+
+| Id | How smol does it | Source | Decision for snap |
+|---|---|---|---|
+| L1 | `Mutex` is fair on average: a waiter starved for 0.5 ms forces a fair turn | `async-lock/src/mutex.rs` | drop: the target needs no async mutex |
+| L2 | `RwLock` prefers writers | `async-lock/src/rwlock.rs` | drop, as L1 |
+| L3 | Channels have many senders and many receivers, and close when either side is gone | `async-channel` | change: tokio's `mpsc` and `oneshot`, in the shim |
+
+## Rows that change what a smol user would see
+
+K2 (drop detaches), K6 and K7 (errors, not panics), B2 (no nested `block_on` on a worker), R12 (interval ticks) and S1 (signal handlers
+replaced). The interface requires all of them except S1, which is our choice to save a crate.

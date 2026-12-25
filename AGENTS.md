@@ -27,8 +27,8 @@ the same change as the code. Decision ids are never reused.
 
 ### Plans
 
-Work that needs a user decision, changes a public interface or has several phases gets a plan in
-`temporary_planning/<topic>.md` (untracked): status, user decisions, your decisions with reasons, what the code shows,
+Every plan is a file in `temporary_planning/<topic>.md` (rule 10). Work that needs a user decision, changes a public
+interface or has several phases needs one: status, user decisions, your decisions with reasons, what the code shows,
 design, phases with their tests, risks. Wait for the user's go when it holds their decisions.
 
 ## Troubleshooting
@@ -44,6 +44,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 
 - `src/`: the library, `adaptif-gatotkaca-snap`. `README.md` says what it offers; this file how to develop it.
 - `contracts/`: shared structs and traits. Rules: `contracts/AGENTS.md`.
+- `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
+- `PARITY.md`: how smol operates and what snap does, row by row.
 - `Cargo.toml`: workspace, every dependency version, lint levels.
 - `scripts/format_hook.sh`, `Justfile`: the formatter for one file, and the recipes.
 - `docs/`: see "Docs". `temporary_planning/`: plans, untracked.
@@ -65,6 +67,7 @@ The manifests take these from crates.io, not from the local clones.
 | Format one file | `just format-file <file>` |
 | Format check, lint, contracts dependency rule | `just check` |
 | Tests | `just test` |
+| Unsafe code of `task/`, after a change to it | `just miri` |
 | **Done gate, before saying work is done** | `just verify` |
 
 ## Skills
@@ -92,15 +95,26 @@ User decisions (2026-12-26) unless marked otherwise.
 1. **Fewest dependencies, fastest compile.** Use the standard library where it can do the job. Every new dependency,
    feature, proc macro or build script needs its reason in `docs/QA.md` (`docs/contracts/QA.md` for contracts),
    dev-dependencies included. Turn off default features that are not used.
-2. **smol components first.** Where a dependency is justified and a smol-rs crate does the job, use it.
-3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`; the blocking thread pool is
-   `adaptif-gatotkaca-threadpool`.
-4. **No unsafe code** unless justified, and then only in a crate made for that purpose (for example I/O). Every existing
-   crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
+2. **Standard library first, then smol's code adapted to it.** A smol crate itself is a dependency only for polling the OS
+   (`polling`). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`.
+3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: one admin thread for I/O, timers and
+   signals, and two pools of `adaptif-gatotkaca-threadpool`, one for async tasks and one for blocking calls.
+4. **No unsafe code** unless justified, and then only in a crate made for that purpose: `task/` (adapted from
+   `async-task`), `io/`, and the vendored files of `tokio-shim/`. Every other crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
    `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.
 5. **No `unwrap`** without a strong justification, written as `#[allow(clippy::unwrap_used, reason = "...")]`.
    `expect` is held to the same rule (setup choice, not the user's words).
 6. **Versions are declared once**, in `[workspace.dependencies]`.
 7. **MSRV is 1.89**, the runtime interface's.
 8. Run `just verify` before saying work is done, and report its real result.
-9. Commit, tag and push only when asked. Add the `docs/CHANGELOG.md` entry before any tag.
+9. **Commit at the end of every phase** of a plan (user, 2026-12-26), so changes are easy to follow: one phase, one commit,
+   with `just verify` passing. Other commits, tags and pushes only when asked. Add the `docs/CHANGELOG.md` entry before any
+   tag.
+10. **Every plan is written in `temporary_planning/<topic>.md`**, whatever its size and whichever tool made it. The folder is
+    never tracked by git: do not `git add -f` it or remove it from `.gitignore`.
+11. **The compatibility target is `gatotkaca-web`** (`~/rust-dev/gatotkaca-web`), for HTTP/1, HTTP/2 and HTTP/3, and nothing
+    broader. The acceptance criterion: its whole test suite passes on this runtime (`just test-web`), unmodified. Its test
+    cases may be borrowed; that repository is never edited from here. Do not add a tokio API or a feature that this target
+    does not need, unless the user asks.
+12. **Networking follows smol to the letter**: the behaviour of `async-io` and `async-net`, quirks included. Only what the
+    runtime interface demands may sit on top. A difference needs the user's decision, recorded in `docs/QA.md`.

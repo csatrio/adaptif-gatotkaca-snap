@@ -11,4 +11,6 @@ How these are kept: `AGENTS.md`, "Docs".
 | [NOTES.md](NOTES.md) | everything else |
 | [CHANGELOG.md](CHANGELOG.md) | changes, tags and retired decisions |
 
+[PARITY.md](../PARITY.md), in the repository root, lists how smol operates and what snap does, row by row.
+
 [contracts/](contracts/) has the same six documents for the `contracts` crate alone.
