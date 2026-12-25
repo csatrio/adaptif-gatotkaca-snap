@@ -28,6 +28,12 @@ pub(crate) fn with_full<R>(poll: impl FnOnce() -> R) -> R {
     poll()
 }
 
+/// Runs `poll` without a budget, whatever the task around it has left.
+pub fn without<R>(poll: impl FnOnce() -> R) -> R {
+    let _restore = Restore(LEFT.replace(None));
+    poll()
+}
+
 /// Whether the poll may go on. `true` where there is no budget.
 pub fn has_remaining() -> bool {
     LEFT.get() != Some(0)
@@ -76,8 +82,7 @@ impl<F: Future> Future for Unconstrained<F> {
     type Output = F::Output;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
-        let _restore = Restore(LEFT.replace(None));
-        self.0.as_mut().poll(cx)
+        without(|| self.0.as_mut().poll(cx))
     }
 }
 

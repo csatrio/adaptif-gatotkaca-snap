@@ -407,6 +407,10 @@ impl Executor {
         Some(Driver(self))
     }
 
+    pub(crate) fn is_driver(&self) -> bool {
+        lock(&self.run).driver.as_ref().is_some_and(|driver| driver.id() == thread::current().id())
+    }
+
     fn unpark_driver(&self) {
         let driver = lock(&self.run).driver.clone();
         if let Some(driver) = driver {

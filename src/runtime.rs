@@ -76,11 +76,24 @@ impl SnapRuntime {
         self.shut_down(timeout)
     }
 
+    /// Shuts the runtime down without a grace period, as dropping it does, and then waits up to `timeout` until the polls and blocking calls
+    /// that were running have returned, so that no code of a task runs any more. On a worker of a runtime, which might wait for itself, it
+    /// does not wait.
+    pub fn stop_and_wait(&self, timeout: Option<Duration>) {
+        let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
+        self.shut_down(Some(Duration::ZERO));
+        if context::worker().is_none_or(|worker| worker.may_block) {
+            self.handle.executor.drain(deadline);
+        }
+    }
+
     fn shut_down(&self, timeout: Option<Duration>) -> ShutdownResult {
         let executor: &Arc<Executor> = &self.handle.executor;
         if !executor.close() {
             return ShutdownResult::AlreadyShutDown;
         }
+        // For the destructors of the futures that are dropped here: they may look for their runtime.
+        let _current = context::enter(self.handle.clone());
         // A timeout too large for the clock is no limit.
         let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
         executor.reactor.refuse_registrations();

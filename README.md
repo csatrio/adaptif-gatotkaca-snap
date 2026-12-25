@@ -6,8 +6,8 @@ We strive for correctness and robustness while giving snappy fast compile times.
 
 ## Status
 
-The runtime works and passes the behaviour tests of its interface on macOS. On Windows and Linux it is compiled, not yet run. Next is a
-light tokio shim, with `gatotkaca-web` as the acceptance test.
+The runtime works and passes the behaviour tests of its interface on macOS. On Windows and Linux it is compiled, not yet run. A light
+tokio shim lets `gatotkaca-web`, the acceptance test, run on it.
 
 ```rust
 use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
@@ -36,7 +36,7 @@ assert_eq!(runtime.block_on(task)?, 42);
   blocking calls.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
 - **Both thread pools:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
-- **No unsafe code**, except in the crates made for it, `task/` and `io/`.
+- **No unsafe code**, except in the crates made for it, `task/` and `io/`, and in the files of tokio in `tokio-shim/`.
 
 ## Workspace
 
@@ -45,6 +45,7 @@ assert_eq!(runtime.block_on(task)?, 42);
 | `adaptif-gatotkaca-snap` | `.` | the library |
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, standard library only |
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
+| `tokio` (not published) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` needs, on snap |
 | `adaptif-gatotkaca-snap-io` | `io/` | sockets, timers and signals, adapted from async-io and async-net |
 
 ## Development

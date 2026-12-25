@@ -16,7 +16,7 @@ default:
 fmt: fmt-rust fmt-shell
 
 # Format check, lint and dependency rule. Writes no source.
-check: check-rust check-contracts check-shell
+check: check-rust check-contracts check-shim check-shell
 
 # Tests.
 test: test-rust
@@ -24,22 +24,41 @@ test: test-rust
 # The done gate: run before declaring work finished.
 verify: check test
 
+# Everything but the shim, which nothing of snap needs.
 build:
-    cargo build -q --workspace
+    cargo build -q
 
 fmt-rust:
     cargo fmt --all
 
 check-rust:
     cargo fmt --all -- --check -l
-    cargo clippy -q --workspace --all-targets --message-format=short -- -D warnings
+    cargo clippy -q --workspace --all-features --all-targets --message-format=short -- -D warnings
 
 # The contracts crate has no dependency of any kind: its tree is its own line.
 check-contracts:
     test "$(cargo tree -q -p adaptif-gatotkaca-snap-contracts --edges normal,build,dev --target all --prefix none | wc -l)" -eq 1
 
 test-rust:
-    cargo test -q --workspace
+    cargo test -q --workspace --all-features
+
+# The shim with each of its features alone.
+check-shim:
+    for feature in io-util net rt rt-multi-thread sync time; do \
+        cargo clippy -q -p tokio --features "$feature" --message-format=short -- -D warnings; \
+    done
+
+# That the files copied from tokio still are tokio's. Needs its sources: `just test-tokio` fetches them.
+check-vendored:
+    python3 -I tokio-shim/scripts/vendor.py check
+
+# tokio's own tests, on the shim.
+test-tokio *arguments:
+    scripts/test_tokio.sh {{ arguments }}
+
+# The tests of gatotkaca-web, on the shim. The arguments are cargo test's.
+test-web *arguments:
+    scripts/test_web.sh {{ arguments }}
 
 # Every test binary over and over, all at once, for what fails once in a thousand runs.
 stress seconds="45":
@@ -56,7 +75,7 @@ test-parity:
 # Lint for the systems this one cannot run. Needs their targets in the stable toolchain.
 check-cross:
     for target in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu x86_64-unknown-freebsd; do \
-        cargo +stable clippy -q --workspace --all-targets --target "$target" --target-dir "target/cross-$target" -- -D warnings & \
+        cargo +stable clippy -q --workspace --all-features --all-targets --target "$target" --target-dir "target/cross-$target" -- -D warnings & \
         pids="${pids:-} $!"; \
     done; for pid in $pids; do wait "$pid"; done
 

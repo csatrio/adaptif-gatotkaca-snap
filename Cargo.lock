@@ -148,6 +148,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio"
+version = "1.55.0+snap.1"
+dependencies = [
+ "adaptif-gatotkaca-runtime",
+ "adaptif-gatotkaca-snap",
+ "adaptif-gatotkaca-snap-io",
+ "bytes",
+ "pin-project-lite",
+]
+
+[[package]]
 name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

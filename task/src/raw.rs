@@ -107,6 +107,8 @@ impl Header {
 
     /// Stores the waker of whoever awaits the task. Only the join handle calls it, one call at a time.
     fn register(&self, waker: &Waker) {
+        // Before anything is changed: it is the awaiter's code, and may panic.
+        let new = waker.clone();
         // The update of a state that is being notified changes nothing: wake at once instead.
         if self.update(|state| (state & NOTIFYING == 0).then_some(state | REGISTERING)).is_err() {
             waker.wake_by_ref();
@@ -114,7 +116,7 @@ impl Header {
         }
         // The old waker is dropped at the end, after the flags are settled: its destructor may run anything.
         // SAFETY: this thread set `REGISTERING`, and nobody was notifying: the cell is its own.
-        let _old = unsafe { (*self.awaiter.get()).replace(waker.clone()) };
+        let _old = unsafe { (*self.awaiter.get()).replace(new) };
         let mut state = self.state.load(Ordering::Acquire);
         // The waker just stored, if a notification came meanwhile: it is ours to deliver.
         let mut missed = None;
@@ -138,7 +140,9 @@ impl Header {
 
 /// Wakes, and goes on if that panics: a task must reach its next state whatever its awaiter does.
 fn wake(waker: Waker) {
-    let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
+    // In two steps: if waking took the waker along and panicked, a waker whose destructor panics too would abort the process.
+    let _ = catch_unwind(AssertUnwindSafe(|| waker.wake_by_ref()));
+    let _ = catch_unwind(AssertUnwindSafe(|| drop(waker)));
 }
 
 /// The waker of a task is a pointer to its header. A `static`, so every waker of every task has the same vtable address and

@@ -8,8 +8,8 @@ seconds="${1:-45}"
 dir=target/repeat
 rm -rf "$dir"
 mkdir -p "$dir"
-cargo test -q --workspace --no-run
-cargo test --workspace --no-run --message-format=json 2>/dev/null |
+cargo test -q --workspace --all-features --no-run
+cargo test --workspace --all-features --no-run --message-format=json 2>/dev/null |
     jq -r 'select(.executable != null and .profile.test) | "\(.target.name) \(.executable)"' | sort -u >"$dir/binaries"
 
 repeat() {

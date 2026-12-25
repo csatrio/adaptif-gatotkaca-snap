@@ -6,12 +6,13 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::task::{Context, Poll, Wake, Waker};
+use std::task::{Context, Poll, RawWaker, RawWakerVTable, Wake, Waker};
 use std::thread;
 
 use adaptif_gatotkaca_snap_task::{JoinError, JoinHandle, Runnable, Schedule, spawn, spawn_here, spawn_local};
@@ -479,6 +480,58 @@ fn a_panic_in_the_destructor_changes_nothing() {
     drop(runnable);
     assert!(is_cancelled(&poll_once(&mut handle)));
     assert_eq!(setup.counts.get(), [0, 1, 0, 0, 1]);
+}
+
+/// A waker that panics where it is told to.
+struct Panics {
+    on_wake: bool,
+    on_drop: bool,
+}
+
+impl Wake for Panics {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        assert!(!self.on_wake, "on wake");
+    }
+}
+
+impl Drop for Panics {
+    fn drop(&mut self) {
+        assert!(!self.on_drop, "on drop");
+    }
+}
+
+#[test]
+fn an_awaiter_that_panics_when_woken_and_when_dropped_does_not_abort() {
+    let (_setup, runnable, mut handle) = Setup::new(End::Ready);
+    let waker = Waker::from(Arc::new(Panics { on_wake: true, on_drop: true }));
+    assert!(Pin::new(&mut handle).poll(&mut Context::from_waker(&waker)).is_pending());
+    // The task has the last one now.
+    drop(waker);
+    runnable.run();
+    assert!(poll_once(&mut handle).is_ready());
+}
+
+#[test]
+fn an_awaiter_whose_waker_cannot_be_cloned_leaves_the_task_as_it_was() {
+    fn vtable() -> &'static RawWakerVTable {
+        static VTABLE: RawWakerVTable = RawWakerVTable::new(|_| panic!("on clone"), |_| {}, |_| {}, |_| {});
+        &VTABLE
+    }
+    let (_setup, runnable, mut handle) = Setup::new(End::Ready);
+    let wakes = Arc::new(Wakes(AtomicUsize::new(0)));
+    assert!(Pin::new(&mut handle).poll(&mut Context::from_waker(&Waker::from(wakes.clone()))).is_pending());
+    // SAFETY: the functions of the table touch no data.
+    let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), vtable())) };
+    let polled = catch_unwind(AssertUnwindSafe(|| Pin::new(&mut handle).poll(&mut Context::from_waker(&waker)).is_pending()));
+    assert!(polled.is_err());
+    // The one from before is still there, and is woken.
+    runnable.run();
+    assert_eq!(wakes.0.load(SeqCst), 1);
+    assert!(poll_once(&mut handle).is_ready());
 }
 
 #[test]

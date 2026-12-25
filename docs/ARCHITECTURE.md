@@ -32,6 +32,8 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
   whenever it is woken, and is told when its future is gone.
 - `io/`: the reactor that `snap-admin` runs, adapted from async-io on `polling`: `Async` sockets, timers, signals, and the interface's
   readiness. It starts no thread.
+- `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. `io` and most of `time` are tokio's files; `sync` is written on std's locks;
+  `runtime`, `task`, `net` and `Sleep` are thin over snap. Nothing depends on it, and `cargo build` leaves it out.
 - `contracts/`: `RuntimeConfig`, `JoinError`, `TaskHandle`, `Spawn`.
 
 `web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.

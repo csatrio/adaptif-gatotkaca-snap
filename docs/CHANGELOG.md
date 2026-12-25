@@ -15,7 +15,16 @@ What each tag changed, newest first.
 - The crate `io`: the reactor, sockets, timers, signals and readiness on one admin thread, adapted from `async-io` and `async-net`.
 - The interface `adaptif-gatotkaca-runtime` 0.6.0: `SnapRuntime`, `SnapHandle`, `SnapFs`, `SnapNet`, timers, signals, task-locals. No TLS.
 - `just stress`: every test binary over and over, all at once.
+- `tokio-shim/`: the part of tokio 1.55's API that `gatotkaca-web` needs, on snap. `just test-tokio` runs tokio's own tests on it, `just
+  test-web` those of `gatotkaca-web`; both fail if the real tokio is in the build.
+- `SnapRuntime::stop_and_wait`, `SnapHandle::{reactor, is_driven_here}`, `budget::without`.
 - `web-tests/`, `just test-parity`: the same cases on async-net and on snap. `just check-cross`: Windows, Linux and FreeBSD.
+
+### Fixed
+- `task`: an awaiter whose waker panics when woken and again when dropped aborted the process; one whose waker panics when cloned lost
+  its wake-up. Both found by tokio's tests.
+- A future dropped by the shutdown finds its runtime (`SnapHandle::try_current`).
+- The future of `block_on` has a budget on a runtime with a pool too.
 
 ## Retired decisions
 

@@ -43,11 +43,10 @@ pub(crate) fn block_on<F: Future>(executor: &Arc<Executor>, future: F) -> F::Out
     let mut cx = Context::from_waker(&waker);
     let mut driver = executor.drive();
     loop {
-        if woken.woken.swap(false, Ordering::AcqRel) {
-            let polled = if driver.is_some() { budget::with_full(|| future.as_mut().poll(&mut cx)) } else { future.as_mut().poll(&mut cx) };
-            if let Poll::Ready(output) = polled {
-                return output;
-            }
+        if woken.woken.swap(false, Ordering::AcqRel)
+            && let Poll::Ready(output) = budget::with_full(|| future.as_mut().poll(&mut cx))
+        {
+            return output;
         }
         if let Some(driver) = &driver {
             driver.run_some();

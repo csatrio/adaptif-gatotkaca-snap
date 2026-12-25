@@ -36,7 +36,7 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 | E4 | Fairness: every 64 tasks a runner takes from the global queue | `Runner::runnable` | drop: one queue is already in order |
 | E5 | After 200 tasks a runner yields once, so the future passed to `run` gets polled | `State::run` | same idea, in current-thread mode, after 61 tasks as in tokio |
 | E6 | At most one sleeping runner is notified at a time; one that finds work notifies the next | `State::notify`, `Ticker` | change: a wake takes a free seat, if there is one |
-| E7 | No cooperative budget. A task that is always ready holds its thread | no budget in the crate | change: 128 units per poll. **verified**: `a_busy_task_lets_others_run_when_its_budget_is_used_up` |
+| E7 | No cooperative budget. A task that is always ready holds its thread | no budget in the crate | change: 128 units per poll, for the future of `block_on` too. **verified**: `a_busy_task_lets_others_run_when_its_budget_is_used_up` |
 | E8 | Dropping the executor wakes every task and empties the queue, so their futures are dropped | `Drop for Executor` | same, as the forced part of shutdown. **verified**: `shutdown_aborts_what_is_stuck_and_drops_every_future` |
 | E9 | `LocalExecutor` runs `!Send` futures on the thread that owns it | `LocalExecutor` | change: the interface wants numbered local threads. Current-thread mode keeps the smol shape. **verified**: `pinned_tasks_stay_on_the_thread_of_their_index` |
 | E10 | The global executor's threads catch panics and carry on | `spawn.rs` | same: caught per task. **verified**: `a_panic_is_the_output` |
@@ -56,6 +56,7 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 | K8 | A task woken while running is scheduled again after the poll. Several wakes make one run | `state.rs` | same. **verified**: `wakes_before_the_poll_make_one_runnable` |
 | K9 | A `!Send` task panics if it is polled or dropped on another thread than its own | `runnable.rs` `Checked` | same, as the safety net behind the local threads. **verified**: `a_local_future_is_not_touched_by_another_thread` |
 | K10 | Tasks can carry metadata, build without std, and use `portable-atomic` | `runnable.rs`, `header.rs` | drop: nothing here needs them |
+| K11 | A panic while a cancelled future is dropped is that of the thread that drops it | `RawTask::run` | change: it is contained, and the task counts as cancelled. tokio reports it as a panic of the task. **verified**: `a_panic_in_the_destructor_changes_nothing` |
 
 ## `block_on`
 
@@ -66,7 +67,7 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 
 ## Reactor and timers (`async-io`)
 
-**Networking follows smol to the letter** (user, 2026-12-26). This covers R1 to R8, R11 and N1 to N13. The runtime interface sits on top
+**Networking follows smol to the letter, without its bugs** (user, 2026-12-26). This covers R1 to R8, R11 and N1 to N13. The runtime interface sits on top
 without changing what is underneath: it asks that a source stays ready until the caller clears it, which is one flag per direction above
 smol's futures. Which thread polls (T1, T5) is a separate decision: the one admin thread.
 
@@ -103,11 +104,11 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 | F2 | `File` reads ahead through `Unblock`. Written data can be lost if the file is dropped without a flush | `async-fs` `File` | change: a finished write has reached the OS. **verified**: `tests/interface.rs` `cursor_io` |
 | N1 | TCP connect is non-blocking: wait until writable, then read the socket error | `Async::<TcpStream>::connect` | same (user, 2026-12-26) on unix and Windows. Other systems, where std can only block, are gated by `cfg` and use the blocking pool. **verified**: `io/tests/net.rs` `tcp_connect`, `a_connect_may_be_dropped_while_it_waits`; `smol_parity` against async-net. On Windows only compiled |
 | N2 | Address literals are parsed directly; names are resolved on the blocking pool | `async-net/src/addr.rs` | same. **verified**: `tests/interface.rs` `resolve_finds_addresses` |
-| N3 | With several addresses, connect and bind try them in order and return the last error; with none, `InvalidInput` | `async-net/src/tcp.rs`, `udp.rs` | same, in the shim. The interface takes one address |
+| N3 | With several addresses, connect and bind try them in order and return the last error; with none, `InvalidInput` | `async-net/src/tcp.rs`, `udp.rs` | same, in the shim. The interface takes one address. **verified**: `tokio-shim/tests/shim.rs` `a_connection_carries_bytes_both_ways_and_ends`, `a_socket_says_what_it_cannot_do` |
 | N4 | Binding is std's own bind, with std's backlog, then the socket is set non-blocking and registered | `Async::<TcpListener>::bind` | same. Only when the caller sets the interface's `reuse_port` or `backlog`, which smol does not have, is the socket built by hand. **verified**: `io/tests/net.rs` `listening_with_options`; `smol_parity` |
 | N5 | Accept is tried first, then waits; the accepted stream is set non-blocking and registered | `Async::<TcpListener>::accept` | same. **verified**: `io/tests/net.rs` `accept_may_be_dropped` |
 | N6 | A stream tries the operation, and on `WouldBlock` waits on a readiness future that it keeps, then tries again. Every clone of a stream has its own, so several can wait | `async-net` `poll_read`, `poll_write` | same. **verified**: `smol_parity` `clones_wait_on_their_own`, `writing_to_a_peer_that_is_gone` |
-| N7 | Flush calls std's flush. Close shuts down the write side at once, and its error is returned | `poll_flush`, `poll_close` | same. **verified**: `smol_parity` `closing_and_writing_after_it` |
+| N7 | Flush calls std's flush. Close shuts down the write side at once, and its error is returned: on macOS a second close is one, where tokio hides it | `poll_flush`, `poll_close` | same. **verified**: `smol_parity` `closing_and_writing_after_it` |
 | N8 | Datagram send and receive are tried first, then wait. Connecting a datagram socket is one direct call | `Async::<UdpSocket>`, `Async::<UnixDatagram>` | same. **verified**: `io/tests/net.rs` `udp_send_recv`, `uds_datagrams` |
 | N9 | A Unix connect waits until writable, then asks for the peer's address to learn whether it worked. On Linux a listener with a full queue therefore shows as "not connected" | `Async::<UnixStream>::connect` | same, quirk kept. **verified**: `smol_parity` `unix_connects_that_fail`, on macOS |
 | N10 | New sockets are close-on-exec, and on macOS and most BSDs set not to raise `SIGPIPE` | `connect` | same. **verified**: `smol_parity` `the_flags_of_the_sockets` |
@@ -117,7 +118,7 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 | S1 | `signal-hook-registry` runs a handler that writes the signal number to a socket pair. An earlier handler is still called | `async-signal/src/pipe.rs` | change: our own handler, no crate. It replaces the earlier one. **verified**: `io/tests/signals.rs` |
 | S2 | On Windows, a console handler feeds a channel | `windows_registry` | same idea |
 | C1 | Children are reaped through process handles (Windows, Linux with pidfd), else through SIGCHLD | `async-process/src/reaper` | drop: not in the interface |
-| N14 | If asking the poller again fails for one source, the round ends there, and the tasks that were about to be woken are forgotten: they hang | `ReactorLock::react`, the `?` in the event loop | **change, waits on the user**: everybody is woken and the error is kept for the end of the round. Seen by reading; it takes a failing `epoll_ctl` or `kevent` |
+| N14 | If asking the poller again fails for one source, the round ends there, and the tasks that were about to be woken are forgotten: they hang | `ReactorLock::react`, the `?` in the event loop | **change** (user, 2026-12-26): everybody is woken and the error is kept for the end of the round. Seen by reading; it takes a failing `epoll_ctl` or `kevent` |
 
 ## Locks and channels
 
@@ -127,7 +128,7 @@ The interface has none. Only the shim has some, and it follows **tokio's** behav
 |---|---|---|---|
 | L1 | `Mutex` is fair on average: a waiter starved for 0.5 ms forces a fair turn | `async-lock/src/mutex.rs` | drop: the target needs no async mutex |
 | L2 | `RwLock` prefers writers | `async-lock/src/rwlock.rs` | drop, as L1 |
-| L3 | Channels have many senders and many receivers, and close when either side is gone | `async-channel` | change: tokio's `mpsc` and `oneshot`, in the shim |
+| L3 | Channels have many senders and many receivers, and close when either side is gone | `async-channel` | change: tokio's `mpsc` and `oneshot`, in the shim. **verified**: `just test-tokio` |
 
 ## Rows that change what a smol user would see
 

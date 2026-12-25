@@ -63,7 +63,9 @@ pub(crate) fn current() -> Option<SnapHandle> {
 
 /// Makes `handle` the current one until the guard is dropped.
 pub(crate) fn enter(handle: SnapHandle) -> EnterGuard {
-    EnterGuard { before: CURRENT.with(|current| current.replace(Some(handle))), _thread: std::marker::PhantomData }
+    // Without the thread-local, in the destructor of another one, there is nothing to set: a runtime may be dropped there.
+    let before = CURRENT.try_with(|current| current.replace(Some(handle))).ok().flatten();
+    EnterGuard { before, _thread: std::marker::PhantomData }
 }
 
 /// Puts the runtime handle back that was current before. From [`SnapHandle::enter`].

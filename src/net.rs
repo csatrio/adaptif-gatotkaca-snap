@@ -155,6 +155,12 @@ pub type TcpListener = Listener<std::net::TcpListener>;
 #[cfg(unix)]
 pub type UnixListener = Listener<std::os::unix::net::UnixListener>;
 
+impl<T: Socket> From<Async<T>> for Listener<T> {
+    fn from(socket: Async<T>) -> Self {
+        Self(socket)
+    }
+}
+
 impl GatotkacaListener for TcpListener {
     type Stream = TcpStream;
     type Addr = SocketAddr;
@@ -260,6 +266,17 @@ impl<T: Socket> Stream<T> {
     /// The socket itself, for calls that do not wait.
     pub fn get_ref(&self) -> &T {
         self.read.socket.get_ref()
+    }
+
+    /// The socket itself, out of the reactor. It stays non-blocking.
+    ///
+    /// # Errors
+    ///
+    /// If somebody still holds a clone of [`socket`](Self::socket).
+    pub fn into_socket(self) -> io::Result<T> {
+        let Self { read, write } = self;
+        drop(write);
+        Arc::into_inner(read.socket).map(Async::into_inner).ok_or_else(|| io::Error::other("the socket is in use elsewhere"))
     }
 
     /// The socket with its place in the reactor.

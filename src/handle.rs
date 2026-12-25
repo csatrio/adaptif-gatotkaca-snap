@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use adaptif_gatotkaca_snap_contracts::task::{JoinError, TaskHandle};
+use adaptif_gatotkaca_snap_io::Reactor;
 use adaptif_gatotkaca_snap_task as task;
 
 use crate::cancellation::CancellationToken;
@@ -32,6 +33,11 @@ impl SnapHandle {
     /// Makes this runtime the [current](Self::try_current) one of the thread until the guard is dropped.
     pub fn enter(&self) -> EnterGuard {
         context::enter(self.clone())
+    }
+
+    /// What watches this runtime's sockets and timers: for sockets made with [`Async`](adaptif_gatotkaca_snap_io::Async) directly.
+    pub fn reactor(&self) -> &Arc<Reactor> {
+        &self.executor.reactor
     }
 
     /// A number of its own for each runtime of the process.
@@ -104,6 +110,11 @@ impl SnapHandle {
     /// The index of the worker this thread is, `None` outside the workers of this runtime.
     pub fn current_worker(&self) -> Option<usize> {
         context::worker().filter(|worker| worker.runtime == self.runtime_id()).map(|worker| worker.index)
+    }
+
+    /// Whether this thread is the one in `block_on` that runs the tasks of a [current-thread](Self::is_current_thread) runtime.
+    pub fn is_driven_here(&self) -> bool {
+        self.executor.is_driver()
     }
 
     /// Runs `work`, which may block, on this thread. A thread that runs tasks lets another one take its place first, if it can.

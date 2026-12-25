@@ -8,6 +8,9 @@ Parts of this software are adapted from the smol project, <https://github.com/sm
 - `io/` is adapted from async-io 2.7.0 (<https://github.com/smol-rs/async-io>) and async-net 2.0.0
   (<https://github.com/smol-rs/async-net>), by Stjepan Glavina and contributors: the reactor, the sockets and their readiness.
 
+- `tokio-shim/src/io/` and `tokio-shim/src/time/` hold files of tokio 1.55.0 (<https://github.com/tokio-rs/tokio>), Copyright (c) Tokio
+  Contributors, under the MIT license in `tokio-shim/LICENSE-MIT-TOKIO`. `tokio-shim/scripts/vendor.py` lists them.
+
 ===============================================================================
 
 Permission is hereby granted, free of charge, to any

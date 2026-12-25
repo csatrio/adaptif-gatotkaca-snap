@@ -11,7 +11,7 @@ the choice would change a user decision, ask the user. Correct a document that l
 
 `adaptif-gatotkaca-snap` is a Rust **library**: a desktop-oriented mock runtime for Gatotkaca products. Its goals, in
 order of what shapes the code: compile as fast as possible, use as few dependencies as possible (the standard library
-first), and stay correct and robust. `just` runs the checks. The runtime is not implemented yet.
+first), and stay correct and robust. `just` runs the checks.
 
 ## Taking a request
 
@@ -46,6 +46,7 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `contracts/`: shared structs and traits. Rules: `contracts/AGENTS.md`.
 - `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
 - `io/`: the reactor, sockets, timers and signals. Rules: `io/AGENTS.md`.
+- `tokio-shim/`: the part of tokio's API that `gatotkaca-web` needs, on snap. Rules: `tokio-shim/AGENTS.md`.
 - `web-tests/`: tests against other projects, a workspace of its own.
 - `PARITY.md`: how smol operates and what snap does, row by row.
 - `Cargo.toml`: workspace, every dependency version, lint levels.
@@ -72,6 +73,8 @@ The manifests take these from crates.io, not from the local clones.
 | What fails once in a thousand runs, before a phase ends | `just stress` |
 | Unsafe code of `task/`, after a change to it | `just miri` |
 | `io/` against the real async-net, after a change to it | `just test-parity` |
+| `tokio-shim/` against tokio's own tests and files, after a change to it | `just test-tokio`, `just check-vendored` |
+| The tests of `gatotkaca-web` on the shim (rule 11) | `just test-web` |
 | Windows, Linux and FreeBSD, before a phase ends | `just check-cross` |
 | **Done gate, before saying work is done** | `just verify` |
 
@@ -123,3 +126,5 @@ User decisions (2026-12-26) unless marked otherwise.
     does not need, unless the user asks.
 12. **Networking follows smol to the letter**: the behaviour of `async-io` and `async-net`, quirks included. Only what the
     runtime interface demands may sit on top. A difference needs the user's decision, recorded in `docs/QA.md`.
+13. **Port the features, not the bugs** (user, 2026-12-26), networking included. A bug found in the original is fixed here, gets
+    its row in `PARITY.md` with what goes wrong there, and is named in the report. In doubt whether it is a bug: ask.

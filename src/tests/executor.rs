@@ -605,3 +605,35 @@ fn wakes_and_aborts_from_everywhere_lose_nothing() {
         }
     });
 }
+
+#[test]
+fn a_future_dropped_by_the_shutdown_finds_its_runtime_and_nothing_runs_after_the_wait() {
+    struct Looks(std::sync::mpsc::Sender<Option<u64>>);
+    impl Drop for Looks {
+        fn drop(&mut self) {
+            let _ = self.0.send(SnapHandle::try_current().map(|handle| handle.runtime_id()));
+        }
+    }
+    for rt in [runtime(1, 1), SnapRuntime::current_thread(&config(1, 1)).expect("a runtime")] {
+        let (sent, looked) = channel();
+        let looks = Looks(sent);
+        drop(rt.handle().spawn(async move {
+            let _looks = looks;
+            std::future::pending::<()>().await;
+        }));
+        let running = Arc::new(AtomicBool::new(false));
+        let (entered, is_entered) = channel();
+        let theirs = running.clone();
+        drop(rt.handle().spawn_blocking(move || {
+            theirs.store(true, SeqCst);
+            entered.send(()).expect("the test waits");
+            thread::sleep(Duration::from_millis(30));
+            theirs.store(false, SeqCst);
+        }));
+        is_entered.recv().expect("the call runs");
+        rt.stop_and_wait(None);
+        assert!(!running.load(SeqCst));
+        assert_eq!(looked.recv(), Ok(Some(rt.handle().runtime_id())));
+        assert!(SnapHandle::try_current().is_none());
+    }
+}
