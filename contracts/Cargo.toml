@@ -1,0 +1,14 @@
+[package]
+name = "adaptif-gatotkaca-snap-contracts"
+description = "Structs and traits shared by the crates of Gatotkaca Snap. Standard library only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+# Stays empty, dev-dependencies included (contracts/AGENTS.md). `just check` enforces it.
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,106 @@
+# Precedence
+
+A request from the user in the conversation wins over this file; do what was asked and say which rule was set aside.
+This file wins over any skill. `contracts/AGENTS.md` adds that folder's rules and wins inside it.
+
+**Conflicts.** When two instructions, rules or documents disagree and the order above does not settle it, prefer the
+more specific, the newer, the one with a recorded reason, and say which you set aside and why. When they are equal, or
+the choice would change a user decision, ask the user. Correct a document that lost because it was stale.
+
+# Description
+
+`adaptif-gatotkaca-snap` is a Rust **library**: a desktop-oriented mock runtime for Gatotkaca products. Its goals, in
+order of what shapes the code: compile as fast as possible, use as few dependencies as possible (the standard library
+first), and stay correct and robust. `just` runs the checks. The runtime is not implemented yet.
+
+## Taking a request
+
+Identify the context, the goal, the constraints and the acceptance criteria. Do not invent requirements; ask when
+ambiguity changes the implementation.
+
+## Docs
+
+Index: `docs/README.md`. `docs/` holds `ARCHITECTURE.md` (as built, now), `GOTCHAS.md`, `QA.md` (decisions that hold,
+with reasons), `TODO.md`, `CHANGELOG.md` (changes, tags and retired decisions) and `NOTES.md`. They cover the library and
+anything that spans crates. `docs/contracts/` holds the same six for the `contracts` crate alone. Update the document in
+the same change as the code. Decision ids are never reused.
+
+### Plans
+
+Work that needs a user decision, changes a public interface or has several phases gets a plan in
+`temporary_planning/<topic>.md` (untracked): status, user decisions, your decisions with reasons, what the code shows,
+design, phases with their tests, risks. Wait for the user's go when it holds their decisions.
+
+## Troubleshooting
+
+| Problem | Read |
+|---|---|
+| A crash, hang or surprise | `docs/GOTCHAS.md`; for contracts, `docs/contracts/GOTCHAS.md` |
+| What is pending | `docs/TODO.md`; for contracts, `docs/contracts/TODO.md` |
+| Why something is the way it is | `docs/QA.md`; for contracts, `docs/contracts/QA.md` |
+| How to use a runtime trait | `adaptif-gatotkaca-runtime`'s `AGENTS.md` (`~/rust-dev/adaptif-gatotkaca-runtime`) |
+
+## Layout
+
+- `src/`: the library, `adaptif-gatotkaca-snap`. `README.md` says what it offers; this file how to develop it.
+- `contracts/`: shared structs and traits. Rules: `contracts/AGENTS.md`.
+- `Cargo.toml`: workspace, every dependency version, lint levels.
+- `scripts/format_hook.sh`, `Justfile`: the formatter for one file, and the recipes.
+- `docs/`: see "Docs". `temporary_planning/`: plans, untracked.
+
+## References
+
+- smol crates, as local clones: `~/rust-dev/smol` (its `AGENTS.md` indexes them and their dependencies). Read only.
+- Runtime interface: `~/rust-dev/adaptif-gatotkaca-runtime`. Thread pool: `~/rust-dev/adaptif-gatotkaca-threadpool`.
+
+The manifests take these from crates.io, not from the local clones.
+
+## Commands
+
+| Task | Command |
+|---|---|
+| List the recipes | `just --list` |
+| Build | `just build` |
+| Format everything | `just fmt` |
+| Format one file | `just format-file <file>` |
+| Format check, lint, contracts dependency rule | `just check` |
+| Tests | `just test` |
+| **Done gate, before saying work is done** | `just verify` |
+
+## Skills
+
+Guidance pages live in the gatotkaca skills academy, a separate checkout; nothing is copied here. A page is applied in
+the session by reading it. Find the academy with `git config --get gatotkaca.academy` (or `$GATOTKACA_ACADEMY`), then
+`<academy>/scripts/guide.sh skills .` lists which page fits which change, and `<academy>/scripts/router.sh <words>`
+finds sections for a task. Before porting code from another project, read `<academy>/general/modernization/porting.md`.
+This file and the nested one decide the rules; a page never outranks them.
+
+## Tools
+
+`rg` and `fd` to search, `jq` and `yq` for one field of a manifest, `git --no-pager diff --stat` before a whole diff,
+`just` for every workflow, `shellcheck` and `shfmt` on shell scripts.
+
+## Formatting and lint
+
+After editing a file run `just format-file <file>`; do not hand-format. Configuration: `rustfmt.toml`, `[workspace.lints]`
+in `Cargo.toml`, `.editorconfig`. Change a rule there, with the reason as a comment.
+
+## Rules
+
+User decisions (2026-12-26) unless marked otherwise.
+
+1. **Fewest dependencies, fastest compile.** Use the standard library where it can do the job. Every new dependency,
+   feature, proc macro or build script needs its reason in `docs/QA.md` (`docs/contracts/QA.md` for contracts),
+   dev-dependencies included. Turn off default features that are not used.
+2. **smol components first.** Where a dependency is justified and a smol-rs crate does the job, use it.
+3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`; the blocking thread pool is
+   `adaptif-gatotkaca-threadpool`.
+4. **No unsafe code** unless justified, and then only in a crate made for that purpose (for example I/O). Every existing
+   crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
+   `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.
+5. **No `unwrap`** without a strong justification, written as `#[allow(clippy::unwrap_used, reason = "...")]`.
+   `expect` is held to the same rule (setup choice, not the user's words).
+6. **Versions are declared once**, in `[workspace.dependencies]`.
+7. **MSRV is 1.89**, the runtime interface's.
+8. Run `just verify` before saying work is done, and report its real result.
+9. Commit, tag and push only when asked. Add the `docs/CHANGELOG.md` entry before any tag.

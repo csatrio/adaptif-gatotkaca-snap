@@ -1,0 +1,54 @@
+# Gatotkaca Snap
+
+Gatotkaca Snap is optimized for the fastest compile time possible, with as little dependency as possible. This runtime is
+geared towards desktop applications, and serves as a very fast development mock runtime for any Gatotkaca lineup product.
+We strive for correctness and robustness while giving snappy fast compile times.
+
+## Status
+
+Early setup. The workspace and the contracts crate exist; the runtime itself is not implemented yet.
+
+## Design
+
+- **Few dependencies.** The Rust standard library comes first.
+- **smol components** wherever one applies.
+- **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
+- **Blocking thread pool:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
+- **No unsafe code**, except in a crate made for it, where it is justified.
+
+## Workspace
+
+| Crate | Folder | Holds |
+|---|---|---|
+| `adaptif-gatotkaca-snap` | `.` | the library |
+| `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, standard library only |
+
+## Development
+
+Needs Rust (the version in `rust-toolchain.toml`), `just`, `shellcheck` and `shfmt`.
+
+```sh
+just verify   # format check, lints, dependency rule, tests
+```
+
+Rules for working in this repository: [AGENTS.md](AGENTS.md).
+
+## Credits
+
+Snap's runtime is inspired by the [smol](https://github.com/smol-rs) runtime, and smol's components are used here with
+great joy and admiration. Thank you to the smol team: <https://github.com/smol-rs>.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <https://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or <https://opensource.org/licenses/MIT>)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in this work by you, as defined in the Apache-2.0 license, shall
+be dual licensed as above, without any additional terms or conditions.
+
+Copyright © 2026 [PT Adaptif Sinergi Dinamis](https://adaptif.co.id/).

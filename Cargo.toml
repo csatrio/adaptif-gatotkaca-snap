@@ -1,0 +1,39 @@
+[workspace]
+members = ["contracts"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+authors = ["PT Adaptif Sinergi Dinamis"]
+license = "MIT OR Apache-2.0"
+
+# Every version is declared here, once. A member takes it with `workspace = true`.
+[workspace.dependencies]
+adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.1.0" }
+
+[workspace.lints.rust]
+# Unsafe code lives only in a crate made for it, with its own `[lints]` table (AGENTS.md, "Rules").
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[package]
+name = "adaptif-gatotkaca-snap"
+description = "A desktop-oriented mock runtime for Gatotkaca products, built for short compile times"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+adaptif-gatotkaca-snap-contracts.workspace = true
+
+[lints]
+workspace = true
