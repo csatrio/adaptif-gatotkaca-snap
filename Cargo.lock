@@ -26,6 +26,13 @@ name = "adaptif-gatotkaca-snap-contracts"
 version = "0.1.0"
 
 [[package]]
+name = "adaptif-gatotkaca-snap-task"
+version = "0.1.0"
+dependencies = [
+ "adaptif-gatotkaca-snap-contracts",
+]
+
+[[package]]
 name = "adaptif-gatotkaca-threadpool"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -47,7 +47,7 @@ impl Spawn for Inline {
     {
         match poll_once(future) {
             Poll::Ready(output) => Done(Some(Ok(output))),
-            Poll::Pending => Done(Some(Err(JoinError::Cancelled))),
+            Poll::Pending => Done(Some(Err(JoinError::cancelled()))),
         }
     }
 }
@@ -59,11 +59,22 @@ fn generic_code_spawns_and_joins() {
         assert!(handle.is_finished());
         poll_once(handle)
     }
-    assert_eq!(double(&Inline), Poll::Ready(Ok(42)));
+    assert!(matches!(double(&Inline), Poll::Ready(Ok(42))));
 }
 
 #[test]
 fn join_errors_say_what_happened() {
-    assert_eq!(JoinError::Cancelled.to_string(), "task was cancelled");
-    assert_eq!(JoinError::Panicked.to_string(), "task panicked");
+    fn shared<T: Send + Sync + 'static>(error: T) -> T {
+        error
+    }
+    let cancelled = shared(JoinError::cancelled());
+    assert!(cancelled.is_cancelled() && !cancelled.is_panic());
+    assert_eq!(cancelled.to_string(), "task was cancelled");
+    assert!(cancelled.try_into_panic().is_err());
+
+    let panicked = JoinError::panicked(Box::new("why"));
+    assert!(panicked.is_panic() && !panicked.is_cancelled());
+    assert_eq!(panicked.to_string(), "task panicked");
+    let payload = panicked.try_into_panic().map(|payload| payload.downcast_ref::<&str>().copied());
+    assert!(matches!(payload, Ok(Some("why"))));
 }

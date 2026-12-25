@@ -1,6 +1,6 @@
 # contracts: architecture
 
-Structs and traits shared by snap's crates, standard library only. Nothing implements them yet outside the tests.
+Structs and traits shared by snap's crates, standard library only. `task/` implements `TaskHandle`.
 
 - `config`: `RuntimeConfig`.
 - `task`: `Spawn`, `TaskHandle`, `JoinError`.
