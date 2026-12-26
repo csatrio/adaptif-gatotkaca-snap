@@ -4,6 +4,9 @@ What each tag changed, newest first.
 
 ## [Unreleased]
 
+### Added
+- `SnapHandle` implements `contracts::task::Spawn`.
+
 ### Changed
 - The tests run on Linux.
 

@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use adaptif_gatotkaca_snap_contracts::task::{JoinError, TaskHandle};
+use adaptif_gatotkaca_snap_contracts::task::{JoinError, Spawn, TaskHandle};
 use adaptif_gatotkaca_snap_io::Reactor;
 use adaptif_gatotkaca_snap_task as task;
 
@@ -188,6 +188,20 @@ impl<T> TaskHandle for JoinHandle<T> {
 
     fn is_finished(&self) -> bool {
         self.0.is_finished()
+    }
+}
+
+/// The contract of snap's own crates for an executor of `Send` futures.
+impl Spawn for SnapHandle {
+    type JoinHandle<T: Send + 'static> = JoinHandle<T>;
+
+    fn spawn<F>(&self, future: F) -> JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        // The inherent method: a path to a type finds it before a trait's.
+        SnapHandle::spawn(self, future)
     }
 }
 

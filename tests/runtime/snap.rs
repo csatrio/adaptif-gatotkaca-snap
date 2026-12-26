@@ -15,11 +15,32 @@ use adaptif_gatotkaca_runtime::net::{
 };
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer};
+use adaptif_gatotkaca_snap::contracts::task::{Spawn, TaskHandle};
 use adaptif_gatotkaca_snap::net::TcpStream;
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapNet, SnapRuntime};
 
 fn config(workers: usize) -> RuntimeConfig {
     RuntimeConfig { worker_threads: NonZeroUsize::new(workers), max_blocking_threads: NonZeroUsize::new(4) }
+}
+
+/// Sees nothing of the executor but the contract.
+fn spawn_answer<S: Spawn>(executor: &S) -> S::JoinHandle<u32> {
+    executor.spawn(async { 21 * 2 })
+}
+
+fn spawn_and_abort<S: Spawn>(executor: &S) -> S::JoinHandle<()> {
+    let handle = executor.spawn(std::future::pending::<()>());
+    assert!(!handle.is_finished());
+    handle.abort();
+    handle
+}
+
+#[test]
+fn generic_code_spawns_through_the_contract() {
+    let rt = SnapRuntime::new(&RuntimeConfig::default()).unwrap();
+    let handle = rt.handle();
+    assert_eq!(rt.block_on(spawn_answer(&handle)).unwrap(), 42);
+    assert!(rt.block_on(spawn_and_abort(&handle)).unwrap_err().is_cancelled());
 }
 
 /// Two ends of one TCP connection.
