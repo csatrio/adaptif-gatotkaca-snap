@@ -101,6 +101,12 @@ check-cross:
         pids="${pids:-} $!"; \
     done; for pid in $pids; do wait "$pid"; done
 
+# Rule 7: the libraries build with the oldest Rust the runtime interface supports. Not part of `verify`, which needs one toolchain
+# (docs/QA.md, R36). Needs that one: `rustup toolchain install 1.89.0 --profile minimal`.
+check-msrv:
+    grep -qx 'rust-version = "1.89"' Cargo.toml || { echo "FAIL  check-msrv builds with 1.89.0, and Cargo.toml declares another rust-version"; exit 1; }
+    cargo +1.89.0 check -q --workspace --all-features --target-dir target/msrv
+
 # Snap against the real tokio and smol: speed, then build times. About seven minutes, on a machine that does nothing else.
 bench rounds="5":
     python3 -I web-tests/bench/run.py speed {{ rounds }}
