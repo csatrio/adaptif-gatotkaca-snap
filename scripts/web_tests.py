@@ -9,6 +9,8 @@ names to the file instead of comparing. A run fails if a test fails, if one of t
 
 The test binaries are started side by side, in two groups: first those that contain tokio, on a machine that does nothing else, then the
 others. The second group cannot depend on the runtime; its long tests take minutes, so with <times> they run only the first time.
+
+The tests of LEFT_OUT are in no list and in no comparison of their system, whether they pass or fail, and every run says so.
 """
 import json
 import os
@@ -23,6 +25,16 @@ import time
 LIMIT = {"normal": 300, "long": 1200}
 SELECT = {"normal": ["--workspace"], "long": ["--release", "--lib", "-p", "gatotkaca-web-tests", "-p", "gatotkaca-web-tus"]}
 DIRECT = "gatotkaca-web-tests"
+# By `sys.platform`, the exact name of each test that is left out there, with its reason. No patterns. The operator's decision: docs/QA.md, R80.
+LEFT_OUT = {
+    "linux": {
+        "gatotkaca-web-tests http12_socket::clients::curl_is_answered_whatever_it_asks": "curl 8.5.0 stops a 1 MB header at 131072 bytes",
+        "gatotkaca-web-tests http12_socket::clients::nc_gets_a_whole_response_after_its_last_line": "OpenBSD nc does not half-close without -N",
+        "gatotkaca-web-tus disk::tests::removed::a_lost_upload_is_not_removed_while_the_disk_with_its_data_is_not_mounted": (
+            "flaky: file times are coarse; it looks like a bug of gatotkaca-web"
+        ),
+    },
+}.get(sys.platform, {})
 
 
 def cargo(*arguments):
@@ -82,8 +94,6 @@ class Running:
         wrong = None
         try:
             code = self.process.wait(max(0.1, self.start + limit - time.monotonic()))
-            if code != 0:
-                wrong = f"{self.name} ended with {code}"
         except subprocess.TimeoutExpired:
             os.killpg(self.process.pid, signal.SIGKILL)
             self.process.wait()
@@ -101,7 +111,15 @@ class Running:
             for line in self.names.read_text(errors="replace").splitlines():
                 # `ok <name>`, `failed <name>`, `ignored: <reason> <name>`: a name has no spaces.
                 results[f"{self.name} {line.split()[-1]}"] = re.split(r"[ :]", line)[0]
+        if not wrong and code != 0 and not self.only_left_out_failed(code, results):
+            wrong = f"{self.name} ended with {code}"
         return results, wrong
+
+    def only_left_out_failed(self, code, results):
+        """Whether the binary ran to its end and failed for tests of LEFT_OUT alone: 101 is libtest's code, and its summary counts the failures."""
+        failed = [name for name, result in results.items() if result == "failed"]
+        summary = re.findall(r"^test result: FAILED\. \d+ passed; (\d+) failed;", self.output.read_text(errors="replace"), re.MULTILINE)
+        return code == 101 and summary[-1:] == [str(len(failed))] and all(name in LEFT_OUT for name in failed)
 
 
 def run(group, limit, logs):
@@ -124,6 +142,7 @@ def main():
         sys.exit(f"FAIL  {names.name} is not of gatotkaca-web {commit[:7]}: run `just web-baseline normal` and `just web-baseline long`")
     # Of another commit nothing holds any more.
     known = lines[1:] if lines[:1] == [header] else []
+    known = [line for line in known if line.split(" ", 1)[1] not in LEFT_OUT]
     expected = {line.split(" ", 1)[1] for line in known if line.startswith(mode + " ")}
 
     select, whole = SELECT[mode], action != "direct"
@@ -156,14 +175,16 @@ def main():
             second, more, _ = run(groups[1], LIMIT[mode], folder)
             wrong += more
         results.update(second)
-        passed = {name for name, result in results.items() if result == "ok"}
-        wrong += [f"failed: {name}" for name, result in sorted(results.items()) if result == "failed"]
+        passed = {name for name, result in results.items() if result == "ok" and name not in LEFT_OUT}
+        wrong += [f"failed: {name}" for name, result in sorted(results.items()) if result == "failed" and name not in LEFT_OUT]
         if action != "record":
             wrong += [f"passes on tokio and did not here: {name}" for name in sorted(expected - passed) if results.get(name) != "failed"]
             wrong += [f"not in the list: {name}" for name in sorted(passed - expected)]
         total = f"{len(passed)} passed" + (f" of {len(expected)}" if action != "record" else "")
         total += "" if again or not second else f" ({len(second)} of them in run 1, they have no tokio)"
         print(f"{mode} run {number}: {total}, {time.monotonic() - start:.0f} s; of those on tokio {slowest[1]} took longest, {slowest[0]:.1f} s", flush=True)
+        for name, reason in LEFT_OUT.items():
+            print(f"  left out (docs/QA.md, R80): {name} [{results.get(name, 'did not run')}]: {reason}", flush=True)
         for line in wrong[:40]:
             print(f"  FAIL  {line}", flush=True)
         failed += bool(wrong)

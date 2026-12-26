@@ -13,6 +13,8 @@ What each tag changed, newest first.
 
 ### Changed
 - The tests run on Linux.
+- The names of `gatotkaca-web`'s tests that pass on the real tokio are kept for each system.
+- On Linux, three tests of `gatotkaca-web` that fail or are flaky on the real tokio are left out by name, and every run says so (`docs/QA.md`, R80).
 - `docs/QA.md` records that there is no TLS (R33) and that receives zero the spare capacity (R34).
 - `just check-cross` lints macOS too.
 - `just test-parity`, `just test-tokio` and `just check-vendored` pass on Linux. Of tokio's tests that exist only there, two are left out:

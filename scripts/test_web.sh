@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the tests of gatotkaca-web on snap: its current commit is exported to target/web/source, and `tokio` replaced with `tokio-shim/`.
 # That repository is only read.
-#   scripts/test_web.sh normal|long [times]    all of them, compared by name with web-tests/gatotkaca-web.names (scripts/web_tests.py)
+#   scripts/test_web.sh normal|long [times]    all of them, compared by name with web-tests/gatotkaca-web.<system>.names (scripts/web_tests.py)
 #   scripts/test_web.sh direct normal|long [times]   those of its crate `tests`, their servers on snap's own interface (web-tests/engine)
 #   scripts/test_web.sh cargo <arguments of cargo test>
 #   scripts/test_web.sh baseline normal|long   writes that list, on the real tokio
@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.."
 web="${GATOTKACA_WEB:-$HOME/rust-dev/gatotkaca-web}"
 root="$PWD"
 dir="$root/target/web"
-names="$root/web-tests/gatotkaca-web.names"
+# one list for each system, since tests exist on one only (docs/QA.md, R35)
+names="$root/web-tests/gatotkaca-web.$(uname -s | tr '[:upper:]' '[:lower:]').names"
 commit="$(git -C "$web" rev-parse HEAD)"
 
 # Exports the commit to target/web/$1, if it is not there.
