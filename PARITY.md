@@ -117,7 +117,7 @@ smol's futures. Which thread polls is in T1 and T5.
 | N12 | `UdpSocket::peek_from` does not wait: it returns `WouldBlock`, unlike every other call | `async-net/src/udp.rs` | drop: neither the interface nor the shim's scope has it |
 | N13 | A waiting socket waits forever, since nothing shuts down (T6) | `reactor.rs` | change: after the runtime's shutdown a wait returns an error, as the interface requires. **verified**: `io/tests/reactor/net.rs` `stopping_ends_every_wait` |
 | S1 | `signal-hook-registry` runs a handler that writes the signal number to a socket pair. An earlier handler is still called | `async-signal/src/pipe.rs` | change: our own handler, no crate. It replaces the earlier one. **verified**: `io/tests/signals.rs` |
-| S2 | On Windows, a console handler feeds a channel | `windows_registry` | same idea |
+| S2 | On Windows, a console handler feeds a channel | `windows_registry` | same idea. **verified**: `io/tests/signals_windows.rs`, for Ctrl-C. The event of a console that closes ends the process, so no test covers it |
 | C1 | Children are reaped through process handles (Windows, Linux with pidfd), else through SIGCHLD | `async-process/src/reaper` | drop: not in the interface |
 | N14 | If asking the poller again fails for one source, the round ends there, and the tasks that were about to be woken are forgotten: they hang | `ReactorLock::react`, the `?` in the event loop | **change** (user, 2026-12-26): everybody is woken and the error is kept for the end of the round. Seen by reading; it takes a failing `epoll_ctl` or `kevent` |
 

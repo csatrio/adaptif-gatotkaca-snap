@@ -6,6 +6,7 @@ What each tag changed, newest first.
 
 ### Added
 - `io`, on Windows: `recv_cut` and `recv_from_cut`, which receive a UDP datagram and cut one that is longer than the buffer.
+- A test that Ctrl-C reaches a listener on Windows.
 
 ### Fixed
 - On Windows, a receive of a UDP datagram longer than the spare capacity of the buffer gave an error and lost what fitted. It is cut, as the
