@@ -17,6 +17,7 @@ fmt: fmt-rust fmt-shell
 
 # Format check, lint and dependency rule. Writes no source.
 check: check-rust check-contracts check-tests check-shim check-shell
+    @if [ -e .github/workflows ]; then echo 'AGENTS.md rule 14: no CI workflow in this repository' >&2; exit 1; fi
 
 # Tests.
 test: test-rust

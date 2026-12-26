@@ -7,7 +7,6 @@ What each tag changed, newest first.
 ### Added
 - `SnapHandle` implements `contracts::task::Spawn`.
 - `just check-msrv`: the libraries build with Rust 1.89.
-- A CI workflow: the gate on Linux and macOS, the tests on Windows, the MSRV, Miri.
 
 ### Fixed
 - A cancellation token no longer clones the waker of a waiting task under its lock.
@@ -62,4 +61,4 @@ The first release: `adaptif-gatotkaca-snap`, with its crates `-contracts`, `-tas
 
 ## Retired decisions
 
-None yet.
+- Retired: R37 (a GitHub Actions workflow), by the user's decision of 2026-12-27; the workflow was removed.

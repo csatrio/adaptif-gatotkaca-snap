@@ -139,3 +139,6 @@ User decisions (2026-12-26) unless marked otherwise.
     runtime interface demands may sit on top. A difference needs the user's decision, recorded in `docs/QA.md`.
 13. **Port the features, not the bugs** (user, 2026-12-26), networking included. A bug found in the original is fixed here, gets
     its row in `PARITY.md` with what goes wrong there, and is named in the report. In doubt whether it is a bug: ask.
+14. **No CI workflow.** GitHub Actions is strictly forbidden in this repository, and so is the configuration of any other
+    hosted CI (user, 2026-12-27): no `.github/workflows/`, no file that makes a service build or test a push. The gates are
+    the `just` recipes, run on our own machines.
