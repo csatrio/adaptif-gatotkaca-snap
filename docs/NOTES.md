@@ -81,3 +81,24 @@ incremental: snap 0.84 s, tokio 2.22, smol 0.98; in release mode 2.46, 7.04 and 
 
 The tests of the workspace, 223, before and after they were put together (R31), medians of 5: a clean build 4.13 s, then 4.00; a run with nothing
 changed 2.10, then 1.76; build and run after a change to `io` 2.90, then 2.48. What is left of the run is mostly tests that wait for real timers.
+
+## The Windows machine, 2026-12-27
+
+`DESKTOP-590KGLM`: Windows 11 Home 10.0.26300, AMD Ryzen 5 7520U, 4 cores and 8 logical processors, 14 GB. Rust 1.100.1 for
+`x86_64-pc-windows-msvc`, the pinned toolchain, since the machine has the Visual Studio Build Tools 2026 (MSVC 14.52, Windows SDK 10.0.26100)
+from that day on (R60). `just verify` does not run there: its scripts are for unix.
+
+`cargo test --workspace --all-features`, ten times in a row, 201 tests each time, none ignored; 12 to 16 s a run with everything built:
+
+| Test binary | Tests |
+|---|---|
+| `adaptif-gatotkaca-snap`, unit tests | 34 |
+| `tests/runtime` | 93 |
+| `contracts/tests/spawn.rs` | 2 |
+| `io/tests/reactor` | 21 |
+| `io/tests/signals.rs`, unix only | 0 |
+| `io/tests/signals_windows.rs` | 1 |
+| `task/tests/task.rs` | 26 |
+| `tokio-shim`, unit tests | 11 |
+| `tokio-shim/tests/shim.rs` | 12 |
+| `adaptif-gatotkaca-snap`, doc test | 1 |
