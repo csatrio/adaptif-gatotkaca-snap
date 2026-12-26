@@ -1,0 +1,72 @@
+# The gate, on the systems this repository names. docs/QA.md, R37.
+name: ci
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: just verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: shellcheck, shfmt, jq (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y shellcheck shfmt jq
+      - name: shellcheck, shfmt, jq (macOS)
+        if: runner.os == 'macOS'
+        run: brew install shellcheck shfmt jq
+      - name: just
+        run: cargo install just --locked --version 1.21.0
+      - run: just verify
+
+  windows:
+    name: clippy and tests (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: sources as they are, without CRLF
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo clippy -q --workspace --all-features --all-targets --message-format=short -- -D warnings
+      - run: cargo test -q --workspace --all-features
+
+  msrv:
+    name: just check-msrv
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install 1.89.0 --profile minimal
+      - name: just
+        run: cargo install just --locked --version 1.21.0
+      - run: just check-msrv
+
+  miri:
+    name: just miri
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install nightly --profile minimal --component miri
+      - name: just
+        run: cargo install just --locked --version 1.21.0
+      - run: just miri

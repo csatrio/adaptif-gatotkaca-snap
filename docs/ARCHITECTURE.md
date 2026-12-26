@@ -61,3 +61,5 @@ times with tokio and smol.
 
 Build and test: `just build`, `just test`, `just miri`, `just check-cross`, `just stress`. `tests/runtime/interface.rs` holds
 the interface crate's own behaviour tests, `tests/runtime/snap.rs` what snap promises beyond them.
+`.github/workflows/ci.yml` runs `just verify` on Linux and macOS, the tests on Windows, `just check-msrv` and `just miri`, for a push to
+`main` or `feature/**` and for a pull request.
