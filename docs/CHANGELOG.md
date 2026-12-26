@@ -13,6 +13,7 @@ What each tag changed, newest first.
 ### Changed
 - The tests run on Linux.
 - `docs/QA.md` records that there is no TLS (R33) and that receives zero the spare capacity (R34).
+- `just check-cross` lints macOS too.
 
 ## [0.1.0] - 2026-12-26
 

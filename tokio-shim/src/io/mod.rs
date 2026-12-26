@@ -37,6 +37,8 @@ pub(crate) mod seek;
 mod split;
 #[cfg(feature = "io-util")]
 #[rustfmt::skip]
+// Clippy of Rust 1.101 reports it in tokio's `read_int.rs` and `write_int.rs`, which stay as they are.
+#[allow(clippy::redundant_field_names)]
 pub(crate) mod util;
 
 #[cfg(feature = "io-util")]

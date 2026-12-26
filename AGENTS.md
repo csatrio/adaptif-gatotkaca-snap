@@ -84,7 +84,7 @@ The manifests take these from crates.io, not from the local clones.
 | Some of its tests, to look into a failure | `just test-web-some <arguments of cargo test>` |
 | After a new commit of `gatotkaca-web`: what passes on the real tokio | `just web-baseline`, `just web-baseline long` |
 | Speed and build times against the real tokio and smol, on an idle machine | `just bench` |
-| Windows, Linux and FreeBSD, before a phase ends | `just check-cross` |
+| Windows, Linux, FreeBSD and macOS, before a phase ends | `just check-cross` |
 | **Done gate, before saying work is done** | `just verify` |
 
 ## Skills

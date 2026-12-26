@@ -64,7 +64,7 @@ fn a_reservation_given_up_after_it_was_granted_ends_the_wait_of_a_closed_receive
     assert_eq!(wakes.0.load(SeqCst), 1);
     receiver.close();
     let wakes = Arc::<Wakes>::default();
-    let mut end = Box::pin(receiver.recv());
+    let mut end = pin!(receiver.recv());
     assert!(poll_with(end.as_mut(), &wakes).is_pending(), "the permit may still be used");
     drop(waiting);
     assert_eq!(wakes.0.load(SeqCst), 1);
@@ -93,7 +93,7 @@ fn permits_go_out_in_the_order_they_are_asked_for() {
     let semaphore = Arc::new(Semaphore::new(1));
     let wakes = Arc::<Wakes>::default();
     let mut large = Box::pin(semaphore.clone().acquire_many_owned(3));
-    let mut small = Box::pin(semaphore.clone().acquire_owned());
+    let mut small = pin!(semaphore.clone().acquire_owned());
     assert!(poll_with(large.as_mut(), &wakes).is_pending());
     assert!(poll_with(small.as_mut(), &wakes).is_pending(), "there is one permit, and the first in line wants it");
     assert!(semaphore.clone().try_acquire_owned().is_err());

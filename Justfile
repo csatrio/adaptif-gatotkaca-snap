@@ -96,7 +96,7 @@ test-parity:
 
 # Lint for the systems this one cannot run. Needs their targets in the stable toolchain.
 check-cross:
-    for target in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu x86_64-unknown-freebsd; do \
+    for target in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu x86_64-unknown-freebsd aarch64-apple-darwin; do \
         cargo +stable clippy -q --workspace --all-features --all-targets --target "$target" --target-dir "target/cross-$target" -- -D warnings & \
         pids="${pids:-} $!"; \
     done; for pid in $pids; do wait "$pid"; done
