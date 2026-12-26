@@ -81,3 +81,15 @@ incremental: snap 0.84 s, tokio 2.22, smol 0.98; in release mode 2.46, 7.04 and 
 
 The tests of the workspace, 223, before and after they were put together (R31), medians of 5: a clean build 4.13 s, then 4.00; a run with nothing
 changed 2.10, then 1.76; build and run after a change to `io` 2.90, then 2.48. What is left of the run is mostly tests that wait for real timers.
+
+## The Linux machine, 2026-12-27
+
+| | |
+|---|---|
+| Kernel | Linux 7.0.0-56-generic |
+| CPU | AMD EPYC 9754 128-Core Processor, 8 cores (2 threads per core, 4 cores per socket, 1 socket) |
+| Memory | 15 GiB, and 13 GiB of swap |
+| Rust | rustc 1.100.1 (20ddd0171 2026-11-25); nightly for Miri: rustc 1.103.0-nightly (6f5af70d5 2026-12-25), without the `miri` component |
+| just, jq, python3, shellcheck, shfmt | 1.21.0, 1.7, 3.12.3, 0.9.0, 3.8.0 |
+| sccache, mold | 0.23.0, not installed |
+| Installed by this work | the toolchains 1.100.1 and nightly, which `rustup` fetched when they were first called |

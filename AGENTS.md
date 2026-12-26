@@ -59,6 +59,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 ## References
 
 - smol crates, as local clones: `~/rust-dev/smol` (its `AGENTS.md` indexes them and their dependencies). Read only.
+  Where there is no clone, the sources that cargo unpacked serve: `~/.cargo/registry/src/*/async-io-2.7.0` and the like, after
+  `cargo fetch --manifest-path web-tests/Cargo.toml`.
 - Runtime interface: `~/rust-dev/adaptif-gatotkaca-runtime`. Thread pool: `~/rust-dev/adaptif-gatotkaca-threadpool`.
 
 The manifests take these from crates.io, not from the local clones.

@@ -4,7 +4,8 @@ What each tag changed, newest first.
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+- The tests run on Linux.
 
 ## [0.1.0] - 2026-12-26
 
