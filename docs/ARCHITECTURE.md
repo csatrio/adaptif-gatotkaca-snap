@@ -13,11 +13,15 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
   serves any number of them.
 - `snap-blocking`, a second `GkThreadPool`: `spawn_blocking`. More calls than threads wait in the pool's own queue.
 - One more thread for each worker index, a long job of `snap-task` started on first use: futures that are not `Send`.
-- A current-thread runtime has no workers: the thread in `block_on` runs the queue.
+- A current-thread runtime has no worker threads: the thread in `block_on` runs the queue, and `worker_count()` is 1. Tasks pinned by
+  `spawn_local` or `spawn_local_on` still run on a thread of their worker index, not on the one in `block_on`.
 
 ## The way of a task
 
-1. Woken or spawned by a running task: next on the same thread. A second one moves the first to the worker's lane.
+1. Woken or spawned by a task that a worker polls: next on the same thread, after that poll. A second one takes that place and moves the
+   first to the worker's lane. At most three run in a row, on the budget of the poll they came from: one more, or one that finds the budget
+   used up, goes to the lane. So does a task woken during its own poll. Inside `block_in_place` the thread counts as no worker: what is woken
+   there, and what was waiting to be next, goes to the shared queue.
 2. Woken by an event that a worker saw: that worker's lane.
 3. From any other thread, or when a lane is full (512): the shared queue.
 
@@ -32,8 +36,9 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 | `queues` | a lane for each worker, the shared queue, stealing, and which worker is woken |
 | `block_on` | one future on the calling thread, and the queue of a current-thread runtime |
 | `context` | thread-locals: the current runtime, and which worker a thread is |
-| `budget` | 128 operations per poll |
+| `budget` | 128 operations per poll; tasks that run in a row share them |
 | `cancellation` | tokens |
+| `sync` | locks that ignore poisoning: nothing runs user code under them |
 | `timers`, `task_local` | sleeps, timeouts, intervals, deadlines, timed callbacks; the `task_local!` macro |
 | `fs`, `net` | `std::fs` on the blocking pool; the sockets of `io` in the shape of the interface |
 | `interface` | the interface's traits on the types of this crate, signals, the blocking pool |

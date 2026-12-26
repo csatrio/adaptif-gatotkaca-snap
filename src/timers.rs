@@ -1,4 +1,4 @@
-//! Sleeps, timeouts, intervals and timed callbacks, on the timers of the admin thread.
+//! Sleeps, timeouts, intervals and timed callbacks, on the timers of the runtime's reactor.
 
 use std::fmt;
 use std::future::{Future, poll_fn};

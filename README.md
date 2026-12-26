@@ -41,6 +41,7 @@ assert_eq!(runtime.block_on(task)?, 42);
 - **One worker for each CPU by default.** `RuntimeConfig::worker_threads` sets another number. With one, a task that blocks its thread stops
   them all.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
+- **No TLS.** `SnapNet` has no TLS acceptor; an application puts a TLS library over a `TcpStream`.
 - **Both thread pools:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
 - **No unsafe code**, except in the crates made for it, `task/` and `io/`, and in the files of tokio in `tokio-shim/`.
 

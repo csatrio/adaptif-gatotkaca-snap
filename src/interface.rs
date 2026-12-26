@@ -94,7 +94,8 @@ impl GatotkacaRuntimeHandle for SnapHandle {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        // A hint, and the workers share one queue: only the index is checked.
+        // A hint, which snap does not follow: a task runs where it is woken, or where it is stolen to
+        // (docs/ARCHITECTURE.md, "The way of a task"). Only the index is checked.
         self.executor.check_worker(i);
         Self::spawn(self, future)
     }

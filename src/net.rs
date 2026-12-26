@@ -20,7 +20,7 @@ use crate::budget;
 use crate::fs::File;
 use crate::handle::SnapHandle;
 
-/// Networking on the admin thread of a runtime.
+/// Networking of a runtime: its sockets wait in the runtime's reactor, which whoever waits polls.
 #[derive(Debug, Clone)]
 pub struct SnapNet(SnapHandle);
 

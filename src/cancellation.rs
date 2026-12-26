@@ -104,6 +104,8 @@ impl Future for Cancelled {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
         let token = self.token.clone();
+        // Before the lock: a waker's `clone` is the caller's code (`src/sync.rs`).
+        let waker = cx.waker().clone();
         let mut state = lock(&token.0.state);
         if state.cancelled {
             return Poll::Ready(());
@@ -112,7 +114,7 @@ impl Future for Cancelled {
             state.next_waiter += 1;
             state.next_waiter
         });
-        let old = state.waiters.insert(key, cx.waker().clone());
+        let old = state.waiters.insert(key, waker);
         drop(state);
         drop(old);
         Poll::Pending

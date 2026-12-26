@@ -36,7 +36,8 @@ impl SnapRuntime {
         Self::with(Flavor::Pool, workers, config)
     }
 
-    /// A runtime whose tasks run on the thread that is in [`block_on`](Self::block_on), and only during it.
+    /// A runtime whose tasks run on the thread that is in [`block_on`](Self::block_on), and only during it. It has one worker:
+    /// [`worker_threads`](RuntimeConfig::worker_threads) is not used.
     ///
     /// # Errors
     ///

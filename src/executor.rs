@@ -71,7 +71,8 @@ pub(crate) struct Executor {
     pub(crate) shutdown: CancellationToken,
     /// Polled by whoever waits, else by the admin thread.
     pub(crate) reactor: Arc<Reactor>,
-    /// Both pools start with their first job.
+    /// Both pools: built with a pool runtime, so that a refused thread is an error there;
+    /// a current-thread runtime builds each at its first use.
     task_pool: OnceLock<GkThreadPool>,
     blocking_pool: OnceLock<GkThreadPool>,
     queues: Queues,

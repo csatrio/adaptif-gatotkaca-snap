@@ -7,8 +7,12 @@ What each tag changed, newest first.
 ### Added
 - `SnapHandle` implements `contracts::task::Spawn`.
 
+### Fixed
+- A cancellation token no longer clones the waker of a waiting task under its lock.
+
 ### Changed
 - The tests run on Linux.
+- `docs/QA.md` records that there is no TLS (R33) and that receives zero the spare capacity (R34).
 
 ## [0.1.0] - 2026-12-26
 
