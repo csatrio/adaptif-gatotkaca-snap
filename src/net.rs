@@ -31,7 +31,7 @@ impl SnapNet {
     }
 
     fn register<T: Socket>(&self, socket: T) -> io::Result<Async<T>> {
-        Async::new(&self.0.executor.reactor, socket)
+        Async::new(&self.0.executor.reactors, socket)
     }
 
     /// Runs a call that blocks on the blocking pool.
@@ -41,7 +41,7 @@ impl SnapNet {
 
     #[cfg(any(unix, windows))]
     async fn connect(&self, addr: SocketAddr) -> io::Result<Async<std::net::TcpStream>> {
-        Async::<std::net::TcpStream>::connect(&self.0.executor.reactor, addr).await
+        Async::<std::net::TcpStream>::connect(&self.0.executor.reactors, addr).await
     }
 
     /// Where there is no way to connect without blocking.
@@ -71,7 +71,7 @@ impl GatotkacaNet for SnapNet {
 
     async fn bind_tcp(&self, addr: SocketAddr, options: ListenOptions) -> io::Result<TcpListener> {
         let config = ListenConfig { reuse_port: options.reuse_port, backlog: options.backlog };
-        bind_tcp(&self.0.executor.reactor, addr, config).map(Listener)
+        bind_tcp(&self.0.executor.reactors, addr, config).map(Listener)
     }
 
     async fn connect_tcp(&self, addr: SocketAddr) -> io::Result<TcpStream> {
@@ -101,7 +101,7 @@ impl GatotkacaNet for SnapNet {
 
     #[cfg(unix)]
     async fn connect_unix(&self, addr: &UnixSocketAddr) -> io::Result<UnixStream> {
-        Async::<std::os::unix::net::UnixStream>::connect(&self.0.executor.reactor, addr).await.map(Stream::new)
+        Async::<std::os::unix::net::UnixStream>::connect(&self.0.executor.reactors, addr).await.map(Stream::new)
     }
 
     #[cfg(unix)]

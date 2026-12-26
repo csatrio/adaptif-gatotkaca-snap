@@ -1,4 +1,5 @@
-//! Sleeps, timeouts, intervals and timed callbacks, on the timers of the admin thread.
+//! Sleeps, timeouts, intervals and timed callbacks, on the timers of the reactors: a timer is set in the reactor of the thread that polls
+//! it, and remembers which.
 
 use std::fmt;
 use std::future::{Future, poll_fn};
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer, GatotkacaTimerTask};
 use adaptif_gatotkaca_snap_contracts::task::TaskHandle;
-use adaptif_gatotkaca_snap_io::Reactor;
+use adaptif_gatotkaca_snap_io::{Reactors, TimerId};
 
 use crate::budget;
 use crate::handle::{JoinHandle, SnapHandle};
@@ -20,16 +21,16 @@ const LATE: Duration = Duration::from_millis(5);
 /// Completes at an instant. From [`GatotkacaTimer::sleep`].
 #[must_use = "futures do nothing unless polled"]
 pub struct Sleep {
-    reactor: Arc<Reactor>,
+    reactors: Arc<Reactors>,
     /// `None`: so far away that the clock cannot tell it. It never completes.
     when: Option<Instant>,
     /// The timer that is set, and whom it wakes.
-    set: Option<(Instant, u64, Waker)>,
+    set: Option<(Instant, TimerId, Waker)>,
 }
 
 impl Sleep {
     pub(crate) fn new(handle: &SnapHandle, when: Option<Instant>) -> Self {
-        Self { reactor: handle.executor.reactor.clone(), when, set: None }
+        Self { reactors: handle.executor.reactors.clone(), when, set: None }
     }
 
     /// Completes at `when` instead. `None`: never.
@@ -43,7 +44,7 @@ impl Sleep {
             && let Some(waker) = self.unset()
             && let Some(when) = when
         {
-            match self.reactor.insert_timer(when, &waker) {
+            match self.reactors.insert_timer(when, &waker) {
                 Ok(id) => self.set = Some((when, id, waker)),
                 // Shut down: the next poll says so.
                 Err(_) => waker.wake(),
@@ -63,7 +64,7 @@ impl Sleep {
 
     fn unset(&mut self) -> Option<Waker> {
         let (when, id, waker) = self.set.take()?;
-        self.reactor.remove_timer(when, id);
+        self.reactors.remove_timer(when, id);
         Some(waker)
     }
 
@@ -78,7 +79,7 @@ impl Sleep {
             return Poll::Pending;
         }
         self.unset();
-        match self.reactor.insert_timer(when, cx.waker()) {
+        match self.reactors.insert_timer(when, cx.waker()) {
             Ok(id) => self.set = Some((when, id, cx.waker().clone())),
             // Nothing would ever wake the task: say so instead of hanging.
             Err(_) => panic!("a timer was polled after its runtime was shut down"),

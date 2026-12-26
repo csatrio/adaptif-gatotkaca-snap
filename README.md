@@ -37,8 +37,8 @@ assert_eq!(runtime.block_on(task)?, 42);
 - **smol's code, adapted onto the standard library.** [PARITY.md](PARITY.md) lists how smol works and what snap does. The only smol crate
   is `polling`.
 - **Threads:** worker threads for async tasks, where one thread serves any number of waiting tasks and steals from the others when it has
-  none; a pool for blocking calls. A thread that waits polls for I/O, timers and signals itself, as in smol, and one more steps in when
-  all are busy.
+  none; a pool for blocking calls. Each worker has a reactor of its own, sockets, timers and all, and sleeps in its poller: an event
+  wakes the one thread that runs its task, and an idle runtime wakes nobody.
 - **One worker for each CPU by default.** `RuntimeConfig::worker_threads` sets another number. With one, a task that blocks its thread stops
   them all.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).

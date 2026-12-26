@@ -13,21 +13,31 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Reactor, Socket, bind_tcp};
+use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Reactors, Socket, bind_tcp};
 
 const TEXT: &[u8] = b"Lorem ipsum dolor sit amet, consectetur adipiscing elit.";
 /// The longest a test waits. Only a failure takes it.
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// The reactor of the tests that do not stop it.
-fn reactor() -> &'static Arc<Reactor> {
-    static REACTOR: OnceLock<Arc<Reactor>> = OnceLock::new();
-    REACTOR.get_or_init(|| {
-        let reactor = Reactor::new().expect("a poller");
-        let running = reactor.clone();
-        thread::spawn(move || running.run());
-        reactor
-    })
+/// The reactors of the tests that do not stop them: two, so that a socket is in either.
+fn reactor() -> &'static Arc<Reactors> {
+    static REACTORS: OnceLock<Arc<Reactors>> = OnceLock::new();
+    REACTORS.get_or_init(|| running(2))
+}
+
+/// Reactors with a thread in each that sleeps there, as the workers of a runtime do, until they are stopped and woken.
+fn running(count: usize) -> Arc<Reactors> {
+    let reactors = Reactors::new(count).expect("pollers");
+    for index in 0..count {
+        let reactors = reactors.clone();
+        thread::spawn(move || {
+            reactors.enter(index);
+            while !reactors.is_stopped() {
+                reactors.sleep(index, None);
+            }
+        });
+    }
+    reactors
 }
 
 struct Parked(thread::Thread, AtomicBool);
@@ -250,14 +260,22 @@ fn shutdown() -> io::Result<()> {
 
 #[cfg(unix)]
 #[test]
-fn a_socket_can_be_registered_once_and_the_attempt_does_no_harm() -> io::Result<()> {
-    use adaptif_gatotkaca_runtime::readiness::GatotkacaReadiness;
+fn a_socket_can_be_in_a_poller_once_and_the_attempt_does_no_harm() -> io::Result<()> {
+    use adaptif_gatotkaca_runtime::readiness::{GatotkacaReadiness, GatotkacaRegistration};
     use adaptif_gatotkaca_snap_io::Readiness;
     use std::os::fd::AsRawFd;
-    let (listener, addr) = listener()?;
-    // SAFETY: the descriptor stays open for the whole call, and a registration it might give is dropped at once.
-    assert!(unsafe { Readiness::new(reactor().clone()).register(listener.get_ref().as_raw_fd()) }.is_err());
-    let client = block_on(Async::<TcpStream>::connect(reactor(), addr))?;
+    // One reactor, so that both land in the same poller.
+    let reactors = running(1);
+    let listener = bind_tcp(&reactors, ([127, 0, 0, 1], 0).into(), ListenConfig::default())?;
+    let addr = listener.get_ref().local_addr()?;
+    // The listener is in the poller from its first wait on.
+    assert!(std::pin::pin!(listener.readable()).poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    // SAFETY: the descriptor stays open until after the registration is dropped, at the end of this statement.
+    let second = unsafe { Readiness::new(reactors.clone()).register(listener.get_ref().as_raw_fd()) }?;
+    // A poller is asked at the first wait, and that is where it refuses.
+    assert!(block_on(second.readable()).is_err());
+    drop(second);
+    let client = block_on(Async::<TcpStream>::connect(&reactors, addr))?;
     block_on(write_all(&client, TEXT))?;
     client.get_ref().shutdown(Shutdown::Write)?;
     let server = block_on(listener.accept())?.0;
@@ -465,9 +483,7 @@ fn closed_sockets_leave_nothing_behind() -> io::Result<()> {
 /// N13: whoever waits gets an error when the reactor is stopped, and so does whoever comes later.
 #[test]
 fn stopping_ends_every_wait() -> io::Result<()> {
-    let reactor = Reactor::new()?;
-    let running = reactor.clone();
-    let run = thread::spawn(move || running.run());
+    let reactor = running(2);
     let (first, _second) = {
         let listener = bind_tcp(&reactor, ([127, 0, 0, 1], 0).into(), ListenConfig::default())?;
         let addr = listener.get_ref().local_addr()?;
@@ -481,7 +497,6 @@ fn stopping_ends_every_wait() -> io::Result<()> {
     });
     thread::sleep(Duration::from_millis(20));
     reactor.stop();
-    run.join().expect("no panic");
     assert!(waiting.join().expect("no panic").is_err());
     assert!(block_on(read(&first, &mut [0; 8])).is_err());
     assert!(reactor.insert_timer(Instant::now(), Waker::noop()).is_err());

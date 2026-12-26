@@ -46,7 +46,7 @@ impl TcpStream {
     /// Panics outside a runtime.
     #[track_caller]
     pub fn from_std(stream: std::net::TcpStream) -> io::Result<Self> {
-        Async::new(crate::current().reactor(), stream).map(|stream| Self(net::Stream::new(stream)))
+        Async::new(crate::current().reactors(), stream).map(|stream| Self(net::Stream::new(stream)))
     }
 
     /// The connection as std's. It stays non-blocking.
@@ -214,7 +214,7 @@ impl TcpSocket {
         if reuse_addr != cfg!(unix) {
             return Err(io::Error::new(io::ErrorKind::Unsupported, "SO_REUSEADDR is on for every listener on unix, and off elsewhere"));
         }
-        let listener = bind_tcp(crate::current().reactor(), addr, ListenConfig { reuse_port, backlog: Some(backlog) })?;
+        let listener = bind_tcp(crate::current().reactors(), addr, ListenConfig { reuse_port, backlog: Some(backlog) })?;
         Ok(TcpListener(listener.into()))
     }
 }

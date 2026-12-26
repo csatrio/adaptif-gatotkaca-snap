@@ -1,6 +1,6 @@
 [package]
 name = "adaptif-gatotkaca-snap-io"
-description = "The reactor of Gatotkaca Snap: sockets, timers and signals on one thread. Adapted from async-io, on `polling`."
+description = "The reactors of Gatotkaca Snap: sockets, timers and signals, one poller for each worker thread. Adapted from async-io, on `polling`."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -33,6 +33,8 @@ windows-sys.workspace = true
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"
+# `--cfg snap_sentry` builds the sentry of `watch/` where nested pollers would be used: for its tests on a system that has both.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(snap_sentry)'] }
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"

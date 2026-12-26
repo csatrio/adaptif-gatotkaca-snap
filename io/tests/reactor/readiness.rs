@@ -14,16 +14,26 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::readiness::{GatotkacaReadiness, GatotkacaRegistration};
-use adaptif_gatotkaca_snap_io::{Reactor, Readiness, Registration};
+use adaptif_gatotkaca_snap_io::{Reactors, Readiness, Registration};
 
-fn reactor() -> &'static Arc<Reactor> {
-    static REACTOR: OnceLock<Arc<Reactor>> = OnceLock::new();
-    REACTOR.get_or_init(|| {
-        let reactor = Reactor::new().expect("a poller");
-        let running = reactor.clone();
-        thread::spawn(move || running.run());
-        reactor
-    })
+fn reactor() -> &'static Arc<Reactors> {
+    static REACTORS: OnceLock<Arc<Reactors>> = OnceLock::new();
+    REACTORS.get_or_init(|| running(2))
+}
+
+/// Reactors with a thread in each that sleeps there, as the workers of a runtime do, until they are stopped and woken.
+fn running(count: usize) -> Arc<Reactors> {
+    let reactors = Reactors::new(count).expect("pollers");
+    for index in 0..count {
+        let reactors = reactors.clone();
+        thread::spawn(move || {
+            reactors.enter(index);
+            while !reactors.is_stopped() {
+                reactors.sleep(index, None);
+            }
+        });
+    }
+    reactors
 }
 
 struct Unpark(thread::Thread, AtomicBool);
@@ -213,7 +223,7 @@ fn pipes_can_be_registered() {
 
 #[test]
 fn registering_fails_once_the_shutdown_began() {
-    let reactor = Reactor::new().expect("a poller");
+    let reactor = Reactors::new(1).expect("a poller");
     let (reader, _writer) = pair();
     reactor.refuse_registrations();
     // SAFETY: the socket is open for the whole call, which gives nothing back.

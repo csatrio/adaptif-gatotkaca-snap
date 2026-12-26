@@ -117,8 +117,9 @@ User decisions (2026-12-26) unless marked otherwise.
    (`polling`). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `task/`, `io/` or `pool/`, which are published on their own.
 3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: n worker threads of the runtime's own for async
    tasks, with a work-stealing scheduler, and one pool for blocking calls, both on `pool/`, a copy of the queues of
-   `adaptif-gatotkaca-threadpool` (user, 2026-12-26: `docs/QA.md`, R39, R41). As in smol, a thread that waits polls for I/O, timers and
-   signals itself, and one admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
+   `adaptif-gatotkaca-threadpool` (user, 2026-12-26: `docs/QA.md`, R39, R41). Each worker has a reactor of its own and sleeps in its
+   poller, so an event wakes one thread; no thread polls for the others, and nothing ticks while the runtime is idle (user,
+   2026-12-26: `PARITY.md`, T1, T5, T7; `docs/QA.md`, R49 to R58).
 4. **No unsafe code** unless justified, and then only in a crate made for that purpose: `task/` (adapted from
    `async-task`), `io/`, `pool/` (copied from `adaptif-gatotkaca-threadpool`), and the vendored files of `tokio-shim/`. Every other crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
    `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.

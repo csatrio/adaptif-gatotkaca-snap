@@ -3,7 +3,7 @@
 use std::future::Future;
 use std::io;
 use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,19 +14,16 @@ use crate::block_on::block_on;
 use crate::context;
 use crate::executor::{Executor, Flavor};
 use crate::handle::SnapHandle;
-use crate::sync::lock;
 
 /// The Gatotkaca Snap runtime. Dropping it shuts it down without waiting.
 #[derive(Debug)]
 pub struct SnapRuntime {
     handle: SnapHandle,
-    /// The thread that waits for I/O, timers and signals when no other does. `None` once it was joined.
-    admin: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
 impl SnapRuntime {
-    /// A runtime whose tasks run on a pool of threads, started with the first task. By default there is one worker for each
-    /// CPU; [`worker_threads`](RuntimeConfig::worker_threads) sets another number.
+    /// A runtime whose tasks run on worker threads, started with it, each with a reactor of its own. By default there is one worker
+    /// for each CPU; [`worker_threads`](RuntimeConfig::worker_threads) sets another number.
     ///
     /// # Errors
     ///
@@ -36,7 +33,8 @@ impl SnapRuntime {
         Self::with(Flavor::Pool, workers, config)
     }
 
-    /// A runtime whose tasks run on the thread that is in [`block_on`](Self::block_on), and only during it.
+    /// A runtime whose tasks run on the thread that is in [`block_on`](Self::block_on), and only during it. So do its sockets and
+    /// timers: nothing looks at them while no thread is in `block_on`.
     ///
     /// # Errors
     ///
@@ -47,9 +45,7 @@ impl SnapRuntime {
 
     fn with(flavor: Flavor, workers: usize, config: &RuntimeConfig) -> io::Result<Self> {
         let executor = Executor::new(flavor, workers, config.max_blocking_threads.map(NonZeroUsize::get))?;
-        let reactor = executor.reactor.clone();
-        let admin = thread::Builder::new().name("snap-admin".into()).spawn(move || reactor.run())?;
-        Ok(Self { handle: SnapHandle::of(executor), admin: Mutex::new(Some(admin)) })
+        Ok(Self { handle: SnapHandle::of(executor) })
     }
 
     /// A handle that spawns work here from any thread.
@@ -97,17 +93,12 @@ impl SnapRuntime {
         let _current = context::enter(self.handle.clone());
         // A timeout too large for the clock is no limit.
         let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
-        executor.reactor.refuse_registrations();
+        executor.reactors.refuse_registrations();
         executor.shutdown.cancel();
         let clean = executor.drain(deadline);
         executor.stop(clean);
-        // Last, so that I/O and timers work while the tasks flush. It has nothing to wait for, so it ends at once.
-        executor.reactor.stop();
-        if let Some(admin) = lock(&self.admin).take()
-            && admin.thread().id() != thread::current().id()
-        {
-            let _ = admin.join();
-        }
+        // Last, so that I/O and timers work while the tasks flush. Whoever still waits for one gets an error.
+        executor.reactors.stop();
         if clean { ShutdownResult::Clean } else { ShutdownResult::TimedOut }
     }
 }

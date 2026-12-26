@@ -9,7 +9,7 @@ use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 
-use crate::reactor::Reactor;
+use crate::reactors::Reactors;
 use crate::source::{READ, Ready, Source, WRITE};
 use crate::sys;
 
@@ -54,20 +54,20 @@ sockets!(
     UnixDatagram
 );
 
-/// Takes its source out of the reactor when dropped.
+/// Takes its source out of its reactor when dropped.
 #[derive(Debug)]
 struct Registered {
-    reactor: Arc<Reactor>,
+    reactors: Arc<Reactors>,
     source: Arc<Source>,
 }
 
 impl Drop for Registered {
     fn drop(&mut self) {
-        self.reactor.remove_io(&self.source);
+        self.source.remove(&self.reactors);
     }
 }
 
-/// A non-blocking socket in a reactor.
+/// A non-blocking socket of a runtime's reactors. It joins one of them at its first wait: that of the thread that polls then.
 #[derive(Debug)]
 pub struct Async<T: Socket> {
     /// Declared before the socket, so dropped before it: a closed descriptor is never in the poller.
@@ -76,23 +76,25 @@ pub struct Async<T: Socket> {
 }
 
 impl<T: Socket> Async<T> {
-    /// Makes the socket non-blocking and adds it to the reactor.
+    /// Makes the socket non-blocking. No poller hears of it before its first wait, whose error it is if the poller refuses it.
     ///
     /// # Errors
     ///
-    /// The system's error, for example if the same socket is there already.
-    pub fn new(reactor: &Arc<Reactor>, io: T) -> io::Result<Self> {
+    /// The system's error, or that the reactors are stopped.
+    pub fn new(reactors: &Arc<Reactors>, io: T) -> io::Result<Self> {
         io.set_nonblocking()?;
-        Self::new_nonblocking(reactor, io)
+        Self::new_nonblocking(reactors, io)
     }
 
     /// For a socket that is non-blocking already.
-    pub(crate) fn new_nonblocking(reactor: &Arc<Reactor>, io: T) -> io::Result<Self> {
-        let raw = io.raw();
-        // SAFETY: `raw` belongs to `io`, which this value keeps open, and never replaces, until `registered` has taken the source out: that
-        // field is dropped first, also in `into_inner`. Only std's sockets are allowed, and their shared methods do not change it.
-        let source = reactor.insert_io(|key| unsafe { Source::new(raw, key) })?;
-        Ok(Self { registered: Registered { reactor: reactor.clone(), source }, io })
+    pub(crate) fn new_nonblocking(reactors: &Arc<Reactors>, io: T) -> io::Result<Self> {
+        if reactors.is_stopped() {
+            return Err(crate::Stopped.into());
+        }
+        // SAFETY: the descriptor belongs to `io`, which this value keeps open, and never replaces, until `registered` has taken the source
+        // out: that field is dropped first, also in `into_inner`. Only std's sockets are allowed, and their shared methods do not change it.
+        let source = unsafe { Source::new(io.raw()) };
+        Ok(Self { registered: Registered { reactors: reactors.clone(), source }, io })
     }
 
     /// The socket itself, for calls that do not wait.
@@ -100,7 +102,7 @@ impl<T: Socket> Async<T> {
         &self.io
     }
 
-    /// Takes the socket out of the reactor. It stays non-blocking.
+    /// Takes the socket out of its reactor. It stays non-blocking.
     pub fn into_inner(self) -> T {
         let Self { registered, io } = self;
         drop(registered);
@@ -109,22 +111,22 @@ impl<T: Socket> Async<T> {
 
     /// Completes once the socket may be readable. The future may outlive the borrow; if the socket goes first it ends with an error.
     pub fn readable(&self) -> Ready {
-        Ready::new(self.registered.reactor.clone(), self.registered.source.clone(), READ)
+        Ready::new(self.registered.reactors.clone(), self.registered.source.clone(), READ)
     }
 
     /// Completes once the socket may be writable.
     pub fn writable(&self) -> Ready {
-        Ready::new(self.registered.reactor.clone(), self.registered.source.clone(), WRITE)
+        Ready::new(self.registered.reactors.clone(), self.registered.source.clone(), WRITE)
     }
 
     /// As [`readable`](Self::readable), for a single task: only the last one to poll is kept.
     pub fn poll_readable(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.registered.source.poll_ready(&self.registered.reactor, READ, cx)
+        self.registered.source.poll_ready(&self.registered.reactors, READ, cx)
     }
 
     /// As [`writable`](Self::writable), for a single task.
     pub fn poll_writable(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.registered.source.poll_ready(&self.registered.reactor, WRITE, cx)
+        self.registered.source.poll_ready(&self.registered.reactors, WRITE, cx)
     }
 
     /// Tries `op`, and again after each time the socket may be readable, until it does not say `WouldBlock`.
@@ -192,8 +194,8 @@ impl<T: Socket> Async<T> {
                     return Poll::Ready(result);
                 }
             }
-            let Registered { reactor, source } = &self.registered;
-            let ready = waiting.get_or_insert_with(|| Ready::new(reactor.clone(), source.clone(), direction));
+            let Registered { reactors, source } = &self.registered;
+            let ready = waiting.get_or_insert_with(|| Ready::new(reactors.clone(), source.clone(), direction));
             let result = ready!(Pin::new(ready).poll(cx));
             *waiting = None;
             result?;
@@ -216,7 +218,7 @@ impl Async<TcpListener> {
     /// The error of the call, or of the reactor.
     pub async fn accept(&self) -> io::Result<(Async<TcpStream>, SocketAddr)> {
         let (stream, addr) = self.read_with(TcpListener::accept).await?;
-        Ok((Async::new(&self.registered.reactor, stream)?, addr))
+        Ok((Async::new(&self.registered.reactors, stream)?, addr))
     }
 }
 
@@ -229,6 +231,6 @@ impl Async<UnixListener> {
     /// The error of the call, or of the reactor.
     pub async fn accept(&self) -> io::Result<(Async<UnixStream>, UnixSocketAddr)> {
         let (stream, addr) = self.read_with(UnixListener::accept).await?;
-        Ok((Async::new(&self.registered.reactor, stream)?, addr))
+        Ok((Async::new(&self.registered.reactors, stream)?, addr))
     }
 }

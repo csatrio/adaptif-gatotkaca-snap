@@ -15,6 +15,13 @@ What each tag changed, newest first.
   `task`: `Slot`, one runnable without a lock.
 
 ### Changed
+- A reactor for each worker. A worker sleeps in the poller of its own reactor and runs what it sees there; a socket joins a reactor at
+  its first wait, a timer the reactor of the thread that sets it. `snap-admin` is gone: no thread polls for the others, and an idle
+  runtime wakes nobody. A reactor whose worker stays busy for 500 µs is looked at by another worker: through nested pollers on unix,
+  by a sentry on Windows. A thread of pinned tasks has a reactor of its own. A current-thread runtime is polled only inside `block_on`.
+- `io`: `Reactors` in the place of `Reactor` (`Reactor::new`, `run` and `stop` are gone), `Parker::park` only parks and
+  `park_polling` is for a runtime without workers, timers are named by a `TimerId`, and `Async::new` and `register` no longer add to a
+  poller, so what a poller refuses is the error of the first wait. `SnapHandle::reactor` is `SnapHandle::reactors`.
 - Blocking calls run on the `BlockingPool` of `pool`, no longer on a `GkThreadPool`. The job is the task itself, so a call
   allocates once instead of twice. The threads are still named `snap-blocking-N`, at most 512, and leave after 10 s idle. The task
   threads are a `GkThreadPool` as before.

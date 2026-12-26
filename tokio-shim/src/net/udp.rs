@@ -51,7 +51,7 @@ impl UdpSocket {
     /// Panics outside a runtime.
     #[track_caller]
     pub fn from_std(socket: std::net::UdpSocket) -> io::Result<Self> {
-        let socket = Async::new(crate::current().reactor(), socket)?;
+        let socket = Async::new(crate::current().reactors(), socket)?;
         // Taken for ready until an operation says no, since operations are tried first.
         Ok(Self { socket, readable: Flag(AtomicBool::new(true)), writable: Flag(AtomicBool::new(true)) })
     }

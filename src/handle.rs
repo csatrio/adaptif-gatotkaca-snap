@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use adaptif_gatotkaca_snap_contracts::task::{JoinError, TaskHandle};
-use adaptif_gatotkaca_snap_io::Reactor;
+use adaptif_gatotkaca_snap_io::Reactors;
 use adaptif_gatotkaca_snap_task as task;
 
 use crate::cancellation::CancellationToken;
@@ -35,9 +35,10 @@ impl SnapHandle {
         context::enter(self.clone())
     }
 
-    /// What watches this runtime's sockets and timers: for sockets made with [`Async`](adaptif_gatotkaca_snap_io::Async) directly.
-    pub fn reactor(&self) -> &Arc<Reactor> {
-        &self.executor.reactor
+    /// What watches this runtime's sockets and timers, one reactor for each worker: for sockets made with
+    /// [`Async`](adaptif_gatotkaca_snap_io::Async) directly.
+    pub fn reactors(&self) -> &Arc<Reactors> {
+        &self.executor.reactors
     }
 
     /// A number of its own for each runtime of the process.

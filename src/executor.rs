@@ -10,8 +10,9 @@
 //!
 //! `workers` threads of the runtime's own, `snap-worker-<i>`, started with it, each take a ready task, poll it once and take the next. A
 //! task holds a thread only while it is polled, so one thread serves any number of waiting tasks. Where ready tasks wait, and how workers
-//! sleep and wake each other, is in `queues`. A worker without a task polls the reactor while it waits, as smol's threads do: it then runs
-//! the tasks whose events it saw itself. [`Executor::sleep`] is where a worker sleeps, and `Queues::wake` where one is woken.
+//! sleep and wake each other, is in `queues`. Each worker has a reactor of its own (`adaptif-gatotkaca-snap-io`): a worker without a task
+//! sleeps in its poller, and runs the tasks whose events it sees there itself, so an event wakes one thread. [`Executor::sleep`] is where a
+//! worker sleeps, and `Queues::wake` where one is woken. While a worker runs tasks its reactor is watched for it (`io/src/watch.rs`).
 //!
 //! A task that is woken or spawned by a task does not start on another thread at once. It is the next one of the same thread, after the poll
 //! that woke it, as in tokio: what one task passes to another in several steps is then seen as a whole. If the poll wakes a second one, the
@@ -25,7 +26,7 @@
 //! # Pinned tasks
 //!
 //! Each worker index has a thread of its own for futures that are not `Send`, `snap-pinned-<i>`, started on first use, which ends with
-//! the runtime. Its tasks are only ever queued there. It polls the reactor while it waits, too.
+//! the runtime. Its tasks are only ever queued there. It has a reactor of its own, made with it, and sleeps there.
 //!
 //! # Living tasks
 //!
@@ -35,7 +36,8 @@
 //!
 //! # A runtime of the calling thread
 //!
-//! With [`Flavor::CurrentThread`] there are no workers: the thread in `block_on` runs the queue between the polls of its own future.
+//! With [`Flavor::CurrentThread`] there are no workers: the thread in `block_on` runs the queue between the polls of its own future, and
+//! sleeps in the one reactor. Nothing polls it outside `block_on`.
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
@@ -46,7 +48,7 @@ use std::task::Waker;
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
-use adaptif_gatotkaca_snap_io::{Parker, Reactor};
+use adaptif_gatotkaca_snap_io::{Parker, Reactors};
 use adaptif_gatotkaca_snap_pool::{BlockingPool, Config, Job, MAX_WORKERS};
 use adaptif_gatotkaca_snap_task::{self as task, AbortHandle, JoinHandle, Runnable, Schedule};
 
@@ -85,8 +87,8 @@ pub(crate) struct Executor {
     max_blocking: usize,
     /// Cancelled when the shutdown begins.
     pub(crate) shutdown: CancellationToken,
-    /// Polled by whoever waits, else by the admin thread.
-    pub(crate) reactor: Arc<Reactor>,
+    /// One for each worker, which sleeps in it; one in all for a runtime of the calling thread.
+    pub(crate) reactors: Arc<Reactors>,
     /// Started with a runtime that has workers, else with its first call.
     blocking_pool: OnceLock<BlockingPool<BlockingJob>>,
     queues: Queues,
@@ -141,8 +143,8 @@ struct PinnedState {
     tasks: usize,
     started: bool,
     stop: bool,
-    /// Of its thread, once that runs.
-    waker: Option<Waker>,
+    /// The reactor of its thread, once that runs: where it sleeps.
+    reactor: Option<usize>,
 }
 
 /// Every task that has not ended, in parts (module docs).
@@ -204,7 +206,8 @@ impl Executor {
         if workers > MAX_WORKERS {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("at most {MAX_WORKERS} worker threads")));
         }
-        let reactor = Reactor::new()?;
+        let lanes = if flavor == Flavor::Pool { workers } else { 0 };
+        let reactors = Reactors::new(lanes)?;
         static RUNTIMES: AtomicU64 = AtomicU64::new(1);
         let this = Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -213,10 +216,10 @@ impl Executor {
             workers,
             max_blocking: max_blocking.unwrap_or(DEFAULT_BLOCKING_THREADS),
             shutdown: CancellationToken::new(),
-            reactor: reactor.clone(),
+            reactors: reactors.clone(),
             blocking_pool: OnceLock::new(),
             // A current-thread runtime has the inject queue alone.
-            queues: Queues::new(if flavor == Flavor::Pool { workers } else { 0 }),
+            queues: Queues::new(lanes, reactors.clone()),
             lent: AtomicUsize::new(0),
             threads: Threads::default(),
             drivers: Mutex::default(),
@@ -392,9 +395,8 @@ impl Executor {
     fn run_worker(self: &Arc<Self>, index: usize) {
         let _current = context::enter(SnapHandle::of(self.clone()));
         let _worker = context::set_worker(Some(Worker { runtime: self.runtime, index, kind: Kind::Idle, may_block: false }));
-        let parker = Parker::new(&self.reactor);
-        if self.queues.take_place(index, parker.waker(), true) {
-            self.work(&parker, index, true);
+        if self.queues.take_place(index, true) {
+            self.work(index, true);
         }
     }
 
@@ -402,43 +404,47 @@ impl Executor {
     fn run_in_place_of(self: &Arc<Self>, index: usize) {
         let _current = context::enter(SnapHandle::of(self.clone()));
         let _worker = context::set_worker(Some(Worker { runtime: self.runtime, index, kind: Kind::Idle, may_block: false }));
-        let parker = Parker::new(&self.reactor);
         // Not if that thread has taken it back already, or another one like this came first.
-        if self.queues.take_place(index, parker.waker(), false) {
-            self.work(&parker, index, false);
+        if self.queues.take_place(index, false) {
+            self.work(index, false);
         }
     }
 
     /// Runs tasks as worker `index`, whose place this thread has. `own`: on the worker's own thread, which stays until the queues are
     /// closed; another one also leaves when that thread wants the place.
-    fn work(&self, parker: &Parker, index: usize, own: bool) {
+    fn work(&self, index: usize, own: bool) {
         // Since this worker last looked for events.
         let mut tasks = 0;
         while !self.queues.is_closed() && (own || !self.queues.is_wanted(index)) {
             if let Some(task) = self.queues.find() {
+                // From here until it sleeps, this thread does not see what its reactor has: somebody else is told to. Said before each
+                // task, which costs a load: the place may have slept in another thread's hands meanwhile (`block_in_place`).
+                self.reactors.busy(index);
                 context::update_worker(|worker| worker.kind = Kind::Polls);
                 if !budget::with_full(|| self.run_in_row(task)) {
                     // One of them gave the place of this thread away.
                     if !own {
                         return;
                     }
-                    self.queues.take_place(index, parker.waker(), true);
+                    self.queues.take_place(index, true);
                 }
                 context::update_worker(|worker| worker.kind = Kind::Idle);
                 tasks += 1;
                 if tasks == TASKS_BETWEEN_EVENTS {
                     tasks = 0;
-                    parker.poll();
+                    self.reactors.look(index);
                     self.share_events();
                 }
             } else {
-                self.sleep(parker);
+                self.sleep(index);
                 tasks = 0;
             }
         }
         if self.queues.is_closed() {
             // What came to this worker after the shutdown had emptied its ring.
             drop(self.queues.empty_own());
+            // Nobody has to watch its reactor for it.
+            self.reactors.rest(index);
         }
         if own {
             self.queues.leave();
@@ -454,13 +460,14 @@ impl Executor {
         }
     }
 
-    /// Until there is something to do for the worker that this thread is, which polls the reactor meanwhile. The one place where a
-    /// worker sleeps; `Queues::wake` ends it.
-    fn sleep(&self, parker: &Parker) {
+    /// Until there is something to do for worker `index`, which this thread is: in the poller of its reactor, where it sees its own
+    /// events and timers. The one place where a worker sleeps; `Queues::wake` ends it.
+    fn sleep(&self, index: usize) {
         self.queues.about_to_sleep();
-        // Looked at before each wait: who gives a reason wakes the parker after it, and a wake that came first ends the wait at once.
+        // Looked at before each wait: who gives a reason wakes the reactor after it, and a wake that came first keeps the wait from
+        // happening. What the reactor finds is in this worker's ring by the time it returns.
         while self.queues.may_sleep() {
-            parker.park(None);
+            self.reactors.sleep(index, None);
         }
         self.queues.woke_up();
         self.share_events();
@@ -554,14 +561,18 @@ impl Executor {
         }
         state.queue.push_back(task);
         let start = !std::mem::replace(&mut state.started, true);
-        let waker = state.waker.clone();
+        let reactor = state.reactor;
         drop(state);
-        if let Some(waker) = waker {
-            waker.wake();
+        if let Some(reactor) = reactor {
+            self.reactors.wake(reactor);
         }
         if start {
-            let started = self.arc().map(|this| this.start_thread(format!("snap-pinned-{index}"), move |this| this.run_pinned(index)));
-            if !matches!(started, Some(Ok(()))) {
+            // Its reactor first: without a poller there is no thread either.
+            let started = self.reactors.pinned(index).ok().and_then(|reactor| {
+                let this = self.arc()?;
+                this.start_thread(format!("snap-pinned-{index}"), move |this| this.run_pinned(index, reactor)).ok()
+            });
+            if started.is_none() {
                 // No thread: its tasks are cancelled, and the next one tries again.
                 let mut state = lock(&pinned.state);
                 state.started = false;
@@ -572,12 +583,13 @@ impl Executor {
         }
     }
 
-    fn run_pinned(self: &Arc<Self>, index: usize) {
+    /// The thread of pinned tasks number `index`, which sleeps in `reactor`.
+    fn run_pinned(self: &Arc<Self>, index: usize, reactor: usize) {
         let _current = context::enter(SnapHandle::of(self.clone()));
         let _worker = context::set_worker(Some(Worker { runtime: self.runtime, index, kind: Kind::Pinned, may_block: false }));
-        let parker = Parker::new(&self.reactor);
+        self.reactors.enter(reactor);
         let pinned = &self.pinned[index];
-        lock(&pinned.state).waker = Some(parker.waker().clone());
+        lock(&pinned.state).reactor = Some(reactor);
         let mut polls = 0_usize;
         loop {
             let mut state = lock(&pinned.state);
@@ -586,13 +598,14 @@ impl Executor {
                 budget::with_full(|| task.run());
                 polls += 1;
                 if polls.is_multiple_of(TASKS_BETWEEN_EVENTS) {
-                    parker.poll();
+                    self.reactors.look(reactor);
                 }
             } else if state.stop && state.tasks == 0 {
                 return;
             } else {
+                // Who queues a task or changes the state wakes the reactor after it.
                 drop(state);
-                parker.park(None);
+                self.reactors.sleep(reactor, None);
             }
         }
     }
@@ -663,7 +676,7 @@ impl Executor {
 
     /// As [`drain`](Self::drain), for a current-thread runtime: this thread runs the tasks, unless another one does.
     fn drain_here(&self, deadline: Option<Instant>) -> bool {
-        let parker = Parker::new(&self.reactor);
+        let parker = Parker::new(&self.reactors);
         let mut driver = None;
         loop {
             if self.live_tasks() == 0 {
@@ -679,7 +692,8 @@ impl Executor {
             if more {
                 parker.poll();
             } else if self.live_tasks() > 0 {
-                parker.park(deadline);
+                // Only the thread that runs the queue polls the reactor.
+                if driver.is_some() { parker.park_polling(deadline) } else { parker.park(deadline) }
             }
         }
     }
@@ -696,7 +710,7 @@ impl Executor {
         left.iter().for_each(AbortHandle::abort);
         drop(queued);
         for pinned in &self.pinned {
-            pinned.change(|state| state.stop = true);
+            pinned.change(&self.reactors, |state| state.stop = true);
         }
         let wait = if clean { THREADS_LEAVE } else { Duration::ZERO };
         self.join_threads(wait);
@@ -732,13 +746,13 @@ impl Executor {
 
 impl Pinned {
     /// Changes the state, and has its thread look at it.
-    fn change(&self, change: impl FnOnce(&mut PinnedState)) {
+    fn change(&self, reactors: &Reactors, change: impl FnOnce(&mut PinnedState)) {
         let mut state = lock(&self.state);
         change(&mut state);
-        let waker = state.waker.clone();
+        let reactor = state.reactor;
         drop(state);
-        if let Some(waker) = waker {
-            waker.wake();
+        if let Some(reactor) = reactor {
+            reactors.wake(reactor);
         }
     }
 }
@@ -787,7 +801,7 @@ impl Schedule for OnPinned {
 
     fn release(&self, id: u64) {
         let pinned = &self.executor.pinned[self.index];
-        pinned.change(|state| state.tasks -= 1);
+        pinned.change(&self.executor.reactors, |state| state.tasks -= 1);
         self.executor.ended(id);
     }
 }

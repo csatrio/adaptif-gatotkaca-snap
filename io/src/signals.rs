@@ -17,6 +17,7 @@ use polling::Poller;
 
 use crate::lock;
 use crate::reactor::Reactor;
+use crate::reactors::Reactors;
 use crate::slab::Slab;
 
 /// The key of the reactor's end of the socket pair. Sources count up from zero; `usize::MAX` is the poller's own.
@@ -99,7 +100,9 @@ impl SignalListener {
     /// # Errors
     ///
     /// `Unsupported` for a signal the system lacks, or the system's error.
-    pub fn new(reactor: &Arc<Reactor>, signal: Signal) -> io::Result<Self> {
+    pub fn new(reactors: &Reactors, signal: Signal) -> io::Result<Self> {
+        // The signals of a runtime are heard in its first reactor.
+        let reactor = reactors.first();
         let index = index(signal).ok_or(io::ErrorKind::Unsupported)?;
         let seen = {
             let mut hub = lock(&reactor.signals.state);
@@ -121,7 +124,7 @@ impl SignalListener {
             this.seen = count;
             return Poll::Ready(true);
         }
-        // Under the lock: `run` takes the wakers after it saw the flag.
+        // Under the lock: the wakers are taken after the flag was set.
         if this.reactor.is_stopped() {
             return Poll::Ready(false);
         }

@@ -32,7 +32,8 @@ crossbeam-utils = { version = "0.8", default-features = false }
 # epoll, kqueue and Windows' AFD: the one smol crate (docs/QA.md, R5).
 polling = "3.12.0"
 # In the tree of `polling` already, at these versions: keep them the same as its own.
-rustix = { version = "1.1.7", default-features = false, features = ["net", "std"] }
+# `time`: the timerfd of a busy reactor on Linux (docs/QA.md, R52). `polling` turns it on already.
+rustix = { version = "1.1.7", default-features = false, features = ["net", "std", "time"] }
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_Console"] }
 
 # Of `tokio-shim` alone, and in the lock file without it: the interface brings the first, `polling` the second.
@@ -43,6 +44,8 @@ pin-project-lite = "0.2.19"
 # Unsafe code lives only in a crate made for it, with its own `[lints]` table (AGENTS.md, "Rules").
 unsafe_code = "forbid"
 missing_docs = "warn"
+# `--cfg snap_sentry` builds the sentry of `io/src/watch/` where nested pollers would be used: for its tests on a system that has both.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(snap_sentry)'] }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

@@ -6,7 +6,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::net::{SocketAddr as UnixSocketAddr, UnixStream};
 use std::sync::Arc;
 
-use crate::reactor::Reactor;
+use crate::reactors::Reactors;
 use crate::socket::Async;
 
 /// What a listener asks for beyond std's defaults.
@@ -23,9 +23,9 @@ pub struct ListenConfig {
 /// # Errors
 ///
 /// The system's error, or `Unsupported` for an option it lacks.
-pub fn bind_tcp(reactor: &Arc<Reactor>, addr: SocketAddr, config: ListenConfig) -> io::Result<Async<TcpListener>> {
+pub fn bind_tcp(reactors: &Arc<Reactors>, addr: SocketAddr, config: ListenConfig) -> io::Result<Async<TcpListener>> {
     let listener = if config == ListenConfig::default() { TcpListener::bind(addr)? } else { listen(addr, config)? };
-    Async::new(reactor, listener)
+    Async::new(reactors, listener)
 }
 
 #[cfg(unix)]
@@ -62,12 +62,12 @@ impl Async<TcpStream> {
     /// # Errors
     ///
     /// The system's error, `ConnectionRefused` for example.
-    pub async fn connect(reactor: &Arc<Reactor>, addr: SocketAddr) -> io::Result<Self> {
+    pub async fn connect(reactors: &Arc<Reactors>, addr: SocketAddr) -> io::Result<Self> {
         #[cfg(unix)]
         let socket = unix::start_tcp(addr)?;
         #[cfg(windows)]
         let socket = windows::start_tcp(addr)?;
-        let stream = Self::new_nonblocking(reactor, socket)?;
+        let stream = Self::new_nonblocking(reactors, socket)?;
         stream.writable().await?;
         match stream.get_ref().take_error()? {
             None => Ok(stream),
@@ -83,8 +83,8 @@ impl Async<UnixStream> {
     /// # Errors
     ///
     /// The system's error. On Linux, `NotConnected` if the listener's queue is full.
-    pub async fn connect(reactor: &Arc<Reactor>, addr: &UnixSocketAddr) -> io::Result<Self> {
-        let stream = Self::new_nonblocking(reactor, unix::start_unix(addr)?)?;
+    pub async fn connect(reactors: &Arc<Reactors>, addr: &UnixSocketAddr) -> io::Result<Self> {
+        let stream = Self::new_nonblocking(reactors, unix::start_unix(addr)?)?;
         stream.writable().await?;
         // On Linux the socket may become writable although connecting failed: only then it has no peer.
         stream.get_ref().peer_addr()?;

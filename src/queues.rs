@@ -15,7 +15,13 @@
 //! The protocol is [`Sleepers`]', of the pool: who adds a task wakes a worker only if one sleeps and none searches, a searcher that
 //! finds something and was the last one wakes the next if there is more, and a worker asks whether there is work once more after it
 //! is counted as sleeping. The question is [`Queues::has_work`]; a ring and the inject queue are written before the fence of
-//! [`Sleepers::notify_one`], so the answer sees them. [`Queues::wake`] is the one place that wakes a worker, by its index.
+//! [`Sleepers::notify_one`], so the answer sees them. [`Queues::wake`] is the one place that wakes a worker, by its index: it wakes
+//! the reactor of that worker, in whose poller the worker sleeps.
+//!
+//! # The reactor of a worker
+//!
+//! Worker `i` owns reactor `i` of the runtime's (`adaptif-gatotkaca-snap-io`). The reactor goes with the place: the thread that takes a
+//! place enters the reactor, so that what it registers lands there, and the one that gives the place up leaves it.
 //!
 //! # The thread-local
 //!
@@ -39,10 +45,10 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst, fence};
-use std::sync::{Condvar, Mutex};
-use std::task::Waker;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
+use adaptif_gatotkaca_snap_io::Reactors;
 use adaptif_gatotkaca_snap_pool::{Owner, Pop, Sleepers, Stealer, ring};
 use adaptif_gatotkaca_snap_task::{Runnable, Slot};
 
@@ -75,6 +81,8 @@ pub(crate) struct Queues {
     inject: Inject,
     lanes: Box<[Lane]>,
     sleepers: Sleepers,
+    /// Reactor `i` is worker `i`'s: where it sleeps.
+    reactors: Arc<Reactors>,
     /// Shutting down by force: nothing is run any more.
     closed: AtomicBool,
 }
@@ -92,8 +100,6 @@ struct Lane {
     stealer: Stealer<Runnable>,
     /// Woken by the task that the worker polls: runs after it, ahead of the ring. Only a shutdown takes it away.
     next: Apart<Slot>,
-    /// Of the thread that has the place: ends its sleep.
-    waker: Mutex<Option<Waker>>,
     /// The place while no thread has it.
     home: Mutex<Option<Place>>,
     /// The place came home.
@@ -112,8 +118,6 @@ pub(crate) struct Place {
     ring: Owner<Runnable>,
     /// Counted as one that searches.
     searching: Cell<bool>,
-    /// Counted as one that sleeps: a task it gets now has to end its wait.
-    asleep: Cell<bool>,
     /// How many tasks have run ahead of the ring since the last one from there.
     in_row: Cell<usize>,
     found: Cell<usize>,
@@ -164,15 +168,14 @@ impl Inject {
 }
 
 impl Queues {
-    /// For `workers` workers, whose places wait in their lanes.
-    pub(crate) fn new(workers: usize) -> Self {
+    /// For `workers` workers, whose places wait in their lanes, and who sleep in `reactors`.
+    pub(crate) fn new(workers: usize, reactors: Arc<Reactors>) -> Self {
         let lanes = (0..workers).map(|index| {
             let (ring, stealer) = ring(RING);
             let place = Place {
                 index,
                 ring,
                 searching: Cell::new(false),
-                asleep: Cell::new(false),
                 in_row: Cell::new(0),
                 found: Cell::new(0),
                 random: Cell::new(0x9E37_79B9 ^ (index as u32 + 1)),
@@ -180,13 +183,18 @@ impl Queues {
             Lane {
                 stealer,
                 next: Apart(Slot::new()),
-                waker: Mutex::new(None),
                 home: Mutex::new(Some(place)),
                 returned: Condvar::new(),
                 wanted: AtomicBool::new(false),
             }
         });
-        Self { inject: Inject::default(), lanes: lanes.collect(), sleepers: Sleepers::new(workers), closed: AtomicBool::new(false) }
+        Self {
+            inject: Inject::default(),
+            lanes: lanes.collect(),
+            sleepers: Sleepers::new(workers),
+            reactors,
+            closed: AtomicBool::new(false),
+        }
     }
 
     pub(crate) fn is_closed(&self) -> bool {
@@ -237,8 +245,8 @@ impl Queues {
         task
     }
 
-    /// To the end of the ring of this thread. For a task whose event this worker saw while it had no task: nobody else is told, it
-    /// goes there next, and if it sleeps its wait is over. And `rescheduled`, for a task that woke itself during its poll: another
+    /// To the end of the ring of this thread. For a task whose event this worker saw while it had no task: nobody else is told, and it
+    /// goes there next: if it sleeps it is back from the poller, and finds its ring before it waits again. And `rescheduled`, for a task that woke itself during its poll: another
     /// worker is told if there is more to do than it. Gives the task back if this thread has no place.
     pub(crate) fn push_own(&self, task: Runnable, rescheduled: bool) -> Option<Runnable> {
         if self.is_closed() {
@@ -250,12 +258,10 @@ impl Queues {
             let task = task.take()?;
             let more = !place.ring.is_empty();
             place.ring.push(task);
-            // It saw the event while it waited: the wait is over.
-            Some((rescheduled && more, place.asleep.get().then_some(place.index)))
+            Some(rescheduled && more)
         });
-        if let Some((tell, asleep)) = pushed.flatten() {
+        if let Some(tell) = pushed.flatten() {
             self.pushed_to_ring(tell);
-            asleep.into_iter().for_each(|index| self.wake(index));
         }
         task
     }
@@ -392,19 +398,15 @@ impl Queues {
         }
     }
 
-    /// Ends the sleep of worker `index`, wherever it sleeps, or keeps its next one from waiting.
+    /// Ends the sleep of worker `index`, or keeps its next one from waiting: whichever thread has the place sleeps in its reactor.
     pub(crate) fn wake(&self, index: usize) {
-        // Under the lock: the place may be moving to another thread, whose waker comes then.
-        if let Some(waker) = &*lock(&self.lanes[index].waker) {
-            waker.wake_by_ref();
-        }
+        self.reactors.wake(index);
     }
 
     /// The worker that this thread is found nothing. From here on it is counted as sleeping, and a task for it ends its wait. It
     /// waits while [`may_sleep`](Self::may_sleep), and then says [`woke_up`](Self::woke_up).
     pub(crate) fn about_to_sleep(&self) {
         with_place(|place| {
-            place.asleep.set(true);
             // Nobody may search now: a task may have come that was left to this worker. It may well be this one that is woken.
             let wake = self.sleepers.sleep(place.index, place.searching.replace(false), || self.has_work());
             wake.into_iter().for_each(|index| self.wake(index));
@@ -425,10 +427,7 @@ impl Queues {
 
     /// The sleep is over. If another thread called this worker it is counted as a searcher by that.
     pub(crate) fn woke_up(&self) {
-        with_place(|place| {
-            place.asleep.set(false);
-            place.searching.set(self.sleepers.wake_up(place.index));
-        });
+        with_place(|place| place.searching.set(self.sleepers.wake_up(place.index)));
     }
 
     /// How many workers sleep.
@@ -440,8 +439,8 @@ impl Queues {
     // ===== the place of a worker =====
 
     /// Makes this thread worker `index`, if no thread is. With `wait`, for the worker's own thread, it asks whoever has the place
-    /// to give it back, and waits for that. `waker` ends the sleep of this thread.
-    pub(crate) fn take_place(&self, index: usize, waker: &Waker, wait_for_it: bool) -> bool {
+    /// to give it back, and waits for that. The reactor of the worker is this thread's from then on.
+    pub(crate) fn take_place(&self, index: usize, wait_for_it: bool) -> bool {
         let lane = &self.lanes[index];
         let mut home = lock(&lane.home);
         let place = loop {
@@ -459,10 +458,9 @@ impl Queues {
         if wait_for_it {
             lane.wanted.store(false, SeqCst);
         }
-        // Before the place can sleep here, and under the lock of `home`: whoever finds it gone finds this waker.
-        *lock(&lane.waker) = Some(waker.clone());
         drop(home);
         drop(set_place(Some(place)));
+        self.reactors.enter(index);
         true
     }
 
@@ -474,6 +472,8 @@ impl Queues {
     /// Gives the place of this thread up, for another thread to take. `false` if it has none.
     pub(crate) fn return_place(&self) -> bool {
         let Some(place) = set_place(None) else { return false };
+        // What this thread registers from now on goes to the reactors in turn: it is no worker.
+        Reactors::leave();
         let lane = &self.lanes[place.index];
         *lock(&lane.home) = Some(place);
         lane.returned.notify_all();
@@ -482,6 +482,7 @@ impl Queues {
 
     /// The worker that this thread is ends, with its place.
     pub(crate) fn leave(&self) {
+        Reactors::leave();
         drop(set_place(None));
     }
 

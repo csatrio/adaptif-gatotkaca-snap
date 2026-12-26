@@ -13,17 +13,25 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Reactor, Ready, Socket, bind_tcp};
+use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Reactors, Ready, Socket, bind_tcp};
 use futures_lite::future::{block_on, zip};
 use futures_lite::io::{AsyncReadExt, AsyncWriteExt};
 
-fn reactor() -> &'static Arc<Reactor> {
-    static REACTOR: OnceLock<Arc<Reactor>> = OnceLock::new();
-    REACTOR.get_or_init(|| {
-        let reactor = Reactor::new().unwrap();
-        let running = reactor.clone();
-        thread::spawn(move || running.run());
-        reactor
+/// Two reactors with a thread in each that sleeps there, as the workers of a runtime do.
+fn reactor() -> &'static Arc<Reactors> {
+    static REACTORS: OnceLock<Arc<Reactors>> = OnceLock::new();
+    REACTORS.get_or_init(|| {
+        let reactors = Reactors::new(2).unwrap();
+        for index in 0..2 {
+            let reactors = reactors.clone();
+            thread::spawn(move || {
+                reactors.enter(index);
+                loop {
+                    reactors.sleep(index, None);
+                }
+            });
+        }
+        reactors
     })
 }
 

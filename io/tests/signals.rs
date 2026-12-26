@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::signals::Signal;
-use adaptif_gatotkaca_snap_io::{Reactor, SignalListener};
+use adaptif_gatotkaca_snap_io::{Reactors, SignalListener};
 
 struct Unpark(thread::Thread, AtomicBool);
 
@@ -46,10 +46,31 @@ fn raise(name: &str) {
     assert!(status.expect("kill runs").success());
 }
 
-fn running() -> (Arc<Reactor>, thread::JoinHandle<()>) {
-    let reactor = Reactor::new().expect("a poller");
-    let run = reactor.clone();
-    (reactor, thread::spawn(move || run.run()))
+/// The reactors of one runtime, two of them, with a thread in each that sleeps there until they are stopped.
+struct Running(Arc<Reactors>, Vec<thread::JoinHandle<()>>);
+
+fn running() -> (Arc<Reactors>, Running) {
+    let reactors = Reactors::new(2).expect("pollers");
+    let threads = (0..2).map(|index| {
+        let reactors = reactors.clone();
+        thread::spawn(move || {
+            reactors.enter(index);
+            while !reactors.is_stopped() {
+                reactors.sleep(index, None);
+            }
+        })
+    });
+    let threads = threads.collect();
+    (reactors.clone(), Running(reactors, threads))
+}
+
+impl Running {
+    /// Stops the reactors and lets their threads end.
+    fn stop(self) {
+        self.0.stop();
+        (0..2).for_each(|index| self.0.wake(index));
+        self.1.into_iter().for_each(|thread| thread.join().expect("no panic"));
+    }
 }
 
 const SOON: Duration = Duration::from_secs(20);
@@ -84,8 +105,7 @@ fn signals_reach_every_listener_of_every_reactor() {
     assert_eq!(recv(&mut late, WHILE), None);
 
     // A stopped reactor tells its listeners, and its place goes to the next one.
-    first.stop();
-    first_run.join().expect("no panic");
+    first_run.stop();
     while recv(&mut hangups, SOON) == Some(true) {}
     assert_eq!(recv(&mut hangups, SOON), Some(false));
     drop((hangups, others, late, first));
@@ -93,11 +113,10 @@ fn signals_reach_every_listener_of_every_reactor() {
         let (reactor, run) = running();
         let mut listener = SignalListener::new(&reactor, Signal::Hangup).expect("a free place");
         assert_eq!(recv(&mut listener, Duration::ZERO), None);
-        reactor.stop();
-        run.join().expect("no panic");
+        run.stop();
     }
     raise("HUP");
     assert_eq!(recv(&mut elsewhere, SOON), Some(true));
-    second.stop();
-    second_run.join().expect("no panic");
+    drop(second);
+    second_run.stop();
 }

@@ -142,7 +142,7 @@ impl UnixListener {
     #[track_caller]
     pub fn bind_addr(addr: &SocketAddr) -> io::Result<Self> {
         let listener = std::os::unix::net::UnixListener::bind_addr(&addr.0)?;
-        Async::new(crate::current().reactor(), listener).map(|listener| Self(listener.into()))
+        Async::new(crate::current().reactors(), listener).map(|listener| Self(listener.into()))
     }
 
     /// The next connection.

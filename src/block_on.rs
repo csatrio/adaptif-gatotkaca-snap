@@ -1,4 +1,5 @@
-//! Drives one future on the calling thread, which polls the reactor while it waits, as in async-io.
+//! Drives one future on the calling thread. It waits parked: the workers' reactors hold what it waits for. On a runtime without workers it
+//! polls the one reactor while it waits, if it is the thread that runs the queue.
 
 use std::future::Future;
 use std::pin::pin;
@@ -39,7 +40,7 @@ pub(crate) fn block_on<F: Future>(executor: &Arc<Executor>, future: F) -> F::Out
     let _current = context::enter(SnapHandle::of(executor.clone()));
     let _worker = context::set_worker(None);
     let mut future = pin!(future);
-    let parker = Parker::new(&executor.reactor);
+    let parker = Parker::new(&executor.reactors);
     let woken = Arc::new(Woken { thread: parker.waker().clone(), woken: AtomicBool::new(true) });
     let waker = Waker::from(woken.clone());
     let mut cx = Context::from_waker(&waker);
@@ -54,8 +55,12 @@ pub(crate) fn block_on<F: Future>(executor: &Arc<Executor>, future: F) -> F::Out
             parker.poll();
             continue;
         }
-        // Returns at once, after a look for events, if something was woken since the last time.
-        parker.park(None);
+        if driver.is_some() {
+            // Returns at once, after a look for events, if something was woken since the last time.
+            parker.park_polling(None);
+        } else {
+            parker.park(None);
+        }
         if driver.is_none() {
             driver = executor.drive(&parker);
         }

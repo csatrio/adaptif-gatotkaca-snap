@@ -140,7 +140,7 @@ impl GatotkacaRuntimeHandle for SnapHandle {
     }
 
     fn readiness(&self) -> Readiness {
-        Readiness::new(self.executor.reactor.clone())
+        Readiness::new(self.executor.reactors.clone())
     }
 
     fn shutdown_token(&self) -> CancellationToken {
@@ -223,7 +223,7 @@ impl GatotkacaSignals for Signals {
     type Listener = Listener;
 
     fn listen(&self, signal: Signal) -> io::Result<Listener> {
-        SignalListener::new(&self.0.executor.reactor, signal).map(Listener)
+        SignalListener::new(&self.0.executor.reactors, signal).map(Listener)
     }
 
     fn ctrl_c(&self) -> impl Future<Output = io::Result<()>> + Send + 'static {

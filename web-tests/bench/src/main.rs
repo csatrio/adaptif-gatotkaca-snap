@@ -450,7 +450,13 @@ fn main() {
             let config = adaptif_gatotkaca_snap::RuntimeConfig { worker_threads: Some(workers), ..Default::default() };
             let runtime = adaptif_gatotkaca_snap::SnapRuntime::new(&config).unwrap();
             let snap = snap::Snap(runtime.handle());
-            runtime.block_on(snap.clone().spawn(measure(snap, case)))
+            let results = runtime.block_on(snap.clone().spawn(measure(snap, case)));
+            if std::env::var_os("SNAP_STATS").is_some() {
+                let handle = runtime.handle();
+                let reactors = handle.reactors();
+                eprintln!("wake-ups of the reactors' threads: {:?}", (0..reactors.len()).map(|index| reactors.wake_ups_of(index)).collect::<Vec<_>>());
+            }
+            results
         }
         "tokio" => {
             let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(workers.get()).enable_all().build().unwrap();
