@@ -17,6 +17,30 @@ pub use crossbeam_utils::Backoff;
 /// Keeps a value on cache lines of its own, so that a write to it does not slow the readers of its neighbours.
 pub use crossbeam_utils::CachePadded;
 
+/// Whether time passes. loom has no clock, so its stand-in says no.
+pub const HAS_CLOCK: bool = true;
+
+thread_local! {
+    /// On a worker thread of a blocking pool, the address of its pool (0 elsewhere).
+    static WORKER_POOL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Mark the calling thread as a worker of the pool at address `pool`.
+pub fn set_worker_pool(pool: usize) {
+    WORKER_POOL.with(|w| w.set(pool));
+}
+
+/// The address of the pool the calling thread is a worker of, or 0. Compared, never dereferenced.
+pub fn worker_pool() -> usize {
+    WORKER_POOL.with(std::cell::Cell::get)
+}
+
+/// Whether the thread of `handle` has finished.
+#[inline]
+pub fn is_finished(handle: &thread::JoinHandle<()>) -> bool {
+    handle.is_finished()
+}
+
 /// Parks the thread that created it (`std::thread::park`, a futex on Linux).
 #[derive(Debug)]
 pub struct Parker(thread::Thread);

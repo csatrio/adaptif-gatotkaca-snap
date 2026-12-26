@@ -13,6 +13,26 @@ pub use loom::{
 };
 use std::sync::PoisonError;
 
+/// loom has no clock: in the models, with a zero `keep_alive`, a worker asks to leave once per park.
+pub const HAS_CLOCK: bool = false;
+
+loom::thread_local! {
+    static WORKER_POOL: std::cell::Cell<usize> = std::cell::Cell::new(0);
+}
+
+pub fn set_worker_pool(pool: usize) {
+    WORKER_POOL.with(|w| w.set(pool));
+}
+
+pub fn worker_pool() -> usize {
+    WORKER_POOL.with(std::cell::Cell::get)
+}
+
+/// loom's `JoinHandle` cannot tell: the models keep every handle until the shutdown.
+pub fn is_finished(_handle: &thread::JoinHandle<()>) -> bool {
+    false
+}
+
 /// Stands in for `crossbeam_utils::CachePadded`, which `pool/src/sync.rs` gives. The padding means nothing to a model.
 #[derive(Debug, Default)]
 #[repr(align(128))]

@@ -11,7 +11,10 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 - `snap-task`, a `GkThreadPool`: polls tasks. `workers` long jobs of it, one for each CPU by default, started with the first task, each take a task, poll
   it once and take the next. A task woken by a running one is next on the same thread. A task that waits holds no thread, so one thread
   serves any number of them.
-- `snap-blocking`, a second `GkThreadPool`: `spawn_blocking`. More calls than threads wait in the pool's own queue.
+- `snap-blocking`, the `BlockingPool` of `pool/`: `spawn_blocking`. A blocking call is a task, and the task itself is the pool's job: it
+  goes into the lane that the calling thread has in the pool, and a thread of the pool runs it. One thread at first, one more whenever a
+  job is taken while no other thread is idle, up to the limit (512), and gone again after 10 s idle. More calls than threads wait in the
+  lanes. At the shutdown the queued mandatory calls run, and the others are dropped, which cancels them.
 - One more thread for each worker index, a long job of `snap-task` started on first use: futures that are not `Send`.
 - A current-thread runtime has no workers: the thread in `block_on` runs the queue.
 
@@ -50,7 +53,9 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 - `contracts/`: `RuntimeConfig`, `JoinError`, `TaskHandle`, `Spawn`.
 - `pool/`: lock-free queues, copied from `adaptif-gatotkaca-threadpool`: a ring that grows, with an `Owner` (push, pop the oldest) and
   `Stealer`s (take half at once into their own ring), a table of rings with a lane for each producer, the state word of idle workers
-  and a bitmap. One dependency, `crossbeam-utils`. **Not used yet**: the scheduler and the blocking pool will be built on it (`docs/QA.md`, R33).
+  and a bitmap; and on these the `BlockingPool`: threads that grow and shrink over the lanes, woken by tokio's protocol, with jobs of
+  the caller's own type (`Job`). One dependency, `crossbeam-utils`. The library's blocking pool is this one (`docs/QA.md`, R39); the
+  scheduler will be built on the ring (R33).
 
 `pool-loom/` is a workspace of its own for the loom models of `pool/` (`just loom`). `web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
 `just test-web` runs the suite of `gatotkaca-web` on the shim; `just test-web-direct` puts `web-tests/engine/` in the place of the engine its

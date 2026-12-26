@@ -10,6 +10,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "in a model, a missing value is the failure")]
 
 mod bitmap;
+mod blocking;
 mod handshake;
 mod lanes;
 mod ring;
@@ -23,9 +24,14 @@ use std::sync::{
 /// run with two, and all of these together take ten seconds with three), and that there was more than one schedule. Nothing from
 /// the environment ends the run early. `LOOM_SCHEDULES=1` with `--nocapture` prints how many schedules each model had.
 fn model(f: impl Fn() + Sync + Send + 'static) {
+    model_with(3, f);
+}
+
+/// As [`model`], with at most `preemptions`.
+fn model_with(preemptions: usize, f: impl Fn() + Sync + Send + 'static) {
     let mut builder = loom::model::Builder::new();
     if builder.preemption_bound.is_none() {
-        builder.preemption_bound = Some(3);
+        builder.preemption_bound = Some(preemptions);
     }
     builder.max_permutations = None;
     builder.max_duration = None;

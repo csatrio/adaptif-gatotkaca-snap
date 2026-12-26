@@ -91,12 +91,13 @@ miri:
     MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-many-seeds=0..8" cargo +nightly miri test -q -p adaptif-gatotkaca-snap-task --test task --target-dir target/miri
     MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-many-seeds=0..8" cargo +nightly miri test -q -p adaptif-gatotkaca-snap-pool --test pool --target-dir target/miri
 
-# The loom models of `pool/`, in `pool-loom/`, a workspace of its own. Not part of `verify`. About ten seconds once built: a run
-# that passes the deadline is a wait that never ends, or a model that grew too large.
+# The loom models of `pool/`, in `pool-loom/`, a workspace of its own. Not part of `verify`. About a minute once built, most of it
+# the models of the blocking pool's worker loop: a run that passes the deadline is a wait that never ends, or a model that grew
+# too large.
 loom:
     cd pool-loom && cargo clippy -q --all-targets --target-dir ../target/pool-loom --message-format=short -- -D warnings
     cd pool-loom && cargo test -q --target-dir ../target/pool-loom --no-run
-    cd pool-loom && timeout 180 cargo test -q --target-dir ../target/pool-loom
+    cd pool-loom && timeout 300 cargo test -q --target-dir ../target/pool-loom
 
 # The same cases on smol's async-net and on `io` (PARITY.md).
 test-parity:

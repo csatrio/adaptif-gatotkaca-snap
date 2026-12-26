@@ -3,9 +3,10 @@ adaptif-gatotkaca-snap-pool
 This crate is copied, with changes, from adaptif-gatotkaca-threadpool 0.4.0
 (<https://github.com/csatrio/adaptif-gatotkaca-threadpool>), by PT Adaptif Sinergi Dinamis, licensed under "MIT OR Apache-2.0":
 the ring queue (`src/ring.rs`, `src/lanes.rs`, from its `src/blocking/queue.rs`), the state word of idle workers (`src/idle.rs`),
-the bitmap (`src/bitmap.rs`, from its `src/blocking/slots.rs`) and the primitives (`src/sync.rs`).
+the bitmap and the workers' slots (`src/bitmap.rs`, `src/slots.rs`, from its `src/blocking/slots.rs`), the primitives (`src/sync.rs`), and
+the blocking pool (`src/blocking.rs`, from its `src/blocking/pool.rs`; `src/handle.rs`, from its `src/blocking/mod.rs`).
 
-The wake protocol (`src/idle.rs`) and the ring queue (`src/ring.rs`), with the owner's pop and the batch steal that this crate
+The wake protocol (`src/idle.rs`, `src/blocking.rs`) and the ring queue (`src/ring.rs`), with the owner's pop and the batch steal that this crate
 adds to it, are inspired by Tokio's multi-thread scheduler. Tokio's MIT license notice follows.
 
 ===============================================================================

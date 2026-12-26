@@ -1,5 +1,11 @@
 //! Runs tasks on the task pool and blocking calls on the blocking pool.
 //!
+//! # Blocking calls
+//!
+//! A blocking call is a task whose one poll is the call. Its schedule gives the task itself to the blocking pool
+//! (`adaptif-gatotkaca-snap-pool`), through the lane of the calling thread: a call allocates once, for its task. A task that the pool
+//! drops unrun, at its shutdown, is cancelled by that.
+//!
 //! # Workers
 //!
 //! `workers` threads of the task pool, started with the first task, each take a ready task, poll it once and take the next. A task holds a
@@ -33,6 +39,7 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_snap_io::{Parker, Reactor};
+use adaptif_gatotkaca_snap_pool::{BlockingPool, Config, Job};
 use adaptif_gatotkaca_snap_task::{self as task, AbortHandle, JoinHandle, Runnable, Schedule};
 use adaptif_gatotkaca_threadpool::GkThreadPool;
 
@@ -45,6 +52,8 @@ use crate::sync::{lock, wait_until};
 
 /// How many threads may be inside `block_in_place` beyond the workers, and the default limit of the blocking pool, as in tokio.
 const DEFAULT_BLOCKING_THREADS: usize = 512;
+/// How long an idle thread of the blocking pool stays, beyond the first.
+const BLOCKING_KEEP_ALIVE: Duration = Duration::from_secs(10);
 /// How long a clean shutdown waits for the threads, which have nothing left to do.
 const THREADS_LEAVE: Duration = Duration::from_secs(1);
 /// Tasks a current-thread runtime runs before it looks at the future of `block_on` again. smol's number is 200, tokio's 61.
@@ -73,7 +82,7 @@ pub(crate) struct Executor {
     pub(crate) reactor: Arc<Reactor>,
     /// Both pools start with their first job.
     task_pool: OnceLock<GkThreadPool>,
-    blocking_pool: OnceLock<GkThreadPool>,
+    blocking_pool: OnceLock<BlockingPool<BlockingJob>>,
     queues: Queues,
     /// The workers have been started.
     started: AtomicBool,
@@ -164,12 +173,17 @@ impl Executor {
         GkThreadPool::builder().core_threads(1).max_threads(most).thread_name("snap-task").build()
     }
 
-    fn build_blocking_pool(&self) -> io::Result<GkThreadPool> {
-        GkThreadPool::builder().core_threads(1).max_threads(self.max_blocking).thread_name("snap-blocking").build()
+    fn build_blocking_pool(&self) -> io::Result<BlockingPool<BlockingJob>> {
+        BlockingPool::start(Config {
+            core_threads: 1,
+            max_threads: self.max_blocking,
+            keep_alive: Some(BLOCKING_KEEP_ALIVE),
+            thread_name: "snap-blocking".into(),
+        })
     }
 
     /// The pool in `cell`, started if this is its first use. `None` if the system refuses the thread, or the runtime has ended.
-    fn pool<'a>(&self, cell: &'a OnceLock<GkThreadPool>, build: fn(&Self) -> io::Result<GkThreadPool>) -> Option<&'a GkThreadPool> {
+    fn pool<'a, P>(&self, cell: &'a OnceLock<P>, build: fn(&Self) -> io::Result<P>) -> Option<&'a P> {
         if cell.get().is_none() {
             // Of two threads here at once one drops its pool again, unused.
             let _ = cell.set(build(self).ok()?);
@@ -563,8 +577,12 @@ impl Executor {
             pinned.change(|state| state.stop = true);
         }
         let wait = if clean { THREADS_LEAVE } else { Duration::ZERO };
-        for pool in [&self.task_pool, &self.blocking_pool].into_iter().filter_map(OnceLock::get) {
+        if let Some(pool) = self.task_pool.get() {
             pool.shutdown_timeout(wait);
+        }
+        // Its queued mandatory jobs run, the others are dropped, which cancels their tasks; so is a job that comes later.
+        if let Some(pool) = self.blocking_pool.get() {
+            pool.shutdown(Some(wait));
         }
     }
 }
@@ -647,18 +665,32 @@ struct OnBlocking {
 impl Schedule for OnBlocking {
     fn schedule(&self, task: Runnable) {
         let executor = &self.executor;
-        // Without a pool, or once it is shut down, the closure is dropped, and the task with it is cancelled.
+        // Without a pool the task is dropped here, and once the pool is shut down it drops the job: either way the task is cancelled.
         let Some(pool) = executor.pool(&executor.blocking_pool, Executor::build_blocking_pool) else { return };
-        let handle = SnapHandle::of(executor.clone());
-        let call = move || {
-            let _current = context::enter(handle);
-            task.run();
-        };
-        drop(if self.mandatory { pool.spawn_mandatory(call) } else { pool.spawn(call) });
+        pool.spawn(BlockingJob { task, handle: SnapHandle::of(executor.clone()), mandatory: self.mandatory });
     }
 
     fn release(&self, id: u64) {
         self.executor.ended(id);
+    }
+}
+
+/// A blocking call on its way to a thread of the blocking pool: the task itself. Dropped unrun, it cancels the task.
+struct BlockingJob {
+    task: Runnable,
+    /// The runtime the call belongs to: the current one of the thread while it runs.
+    handle: SnapHandle,
+    mandatory: bool,
+}
+
+impl Job for BlockingJob {
+    fn run(self) {
+        let _current = context::enter(self.handle);
+        self.task.run();
+    }
+
+    fn is_mandatory(&self) -> bool {
+        self.mandatory
     }
 }
 

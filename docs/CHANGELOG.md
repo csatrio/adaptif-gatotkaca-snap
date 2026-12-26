@@ -9,6 +9,13 @@ What each tag changed, newest first.
   the state word of idle workers and a bitmap, copied from `adaptif-gatotkaca-threadpool` 0.4.0. Its one dependency is `crossbeam-utils`,
   as there. Nothing uses it yet.
 - `pool-loom/` and `just loom`: loom models of those queues. `just miri` runs the tests of `pool` too.
+- `pool`: `BlockingPool`, the blocking pool of `adaptif-gatotkaca-threadpool` 0.4.0 copied onto those queues, with jobs of the
+  caller's own type; its loom models of the worker loop are in `pool-loom/`.
+
+### Changed
+- Blocking calls run on the `BlockingPool` of `pool`, no longer on a `GkThreadPool`. The job is the task itself, so a call
+  allocates once instead of twice. The threads are still named `snap-blocking-N`, at most 512, and leave after 10 s idle. The task
+  threads are a `GkThreadPool` as before.
 
 ## [0.1.0] - 2026-12-26
 

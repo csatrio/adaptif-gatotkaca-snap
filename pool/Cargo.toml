@@ -1,6 +1,6 @@
 [package]
 name = "adaptif-gatotkaca-snap-pool"
-description = "The lock-free queues of Gatotkaca Snap: a growing ring with one owner and many thieves, a table of lanes, the state word of idle workers. Adapted from adaptif-gatotkaca-threadpool."
+description = "The lock-free queues of Gatotkaca Snap and its blocking pool: a growing ring with one owner and many thieves, a table of lanes, the state word of idle workers, threads that grow and shrink. Adapted from adaptif-gatotkaca-threadpool."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

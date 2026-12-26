@@ -19,6 +19,7 @@ dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap-contracts",
  "adaptif-gatotkaca-snap-io",
+ "adaptif-gatotkaca-snap-pool",
  "adaptif-gatotkaca-snap-task",
  "adaptif-gatotkaca-threadpool",
 ]

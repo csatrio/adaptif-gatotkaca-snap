@@ -19,6 +19,7 @@ dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap-contracts",
  "adaptif-gatotkaca-snap-io",
+ "adaptif-gatotkaca-snap-pool",
  "adaptif-gatotkaca-snap-task",
  "adaptif-gatotkaca-threadpool",
 ]
@@ -35,6 +36,13 @@ dependencies = [
  "polling",
  "rustix",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "adaptif-gatotkaca-snap-pool"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-utils",
 ]
 
 [[package]]

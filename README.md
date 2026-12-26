@@ -41,7 +41,9 @@ assert_eq!(runtime.block_on(task)?, 42);
 - **One worker for each CPU by default.** `RuntimeConfig::worker_threads` sets another number. With one, a task that blocks its thread stops
   them all.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
-- **Both thread pools:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
+- **Thread pools:** blocking calls run on the pool of `pool/`, a copy of
+  [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool)'s with the task itself as its job; the task
+  threads are a pool of that crate.
 - **No unsafe code**, except in the crates made for it, `task/`, `io/` and `pool/`, and in the files of tokio in `tokio-shim/`.
 
 ## Workspace
@@ -53,7 +55,7 @@ assert_eq!(runtime.block_on(task)?, 42);
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
 | `tokio` (not published) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` needs, on snap |
 | `adaptif-gatotkaca-snap-io` | `io/` | sockets, timers and signals, adapted from async-io and async-net |
-| `adaptif-gatotkaca-snap-pool` | `pool/` | lock-free queues, copied from adaptif-gatotkaca-threadpool; not used yet |
+| `adaptif-gatotkaca-snap-pool` | `pool/` | lock-free queues and the blocking pool on them, copied from adaptif-gatotkaca-threadpool |
 
 ## Development
 

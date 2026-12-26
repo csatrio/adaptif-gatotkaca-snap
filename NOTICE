@@ -11,7 +11,7 @@ Parts of this software are adapted from the smol project, <https://github.com/sm
   workers take tasks from each other, and `adaptif-gatotkaca-threadpool` in how they are woken.
 
 - `pool/` is copied, with changes, from adaptif-gatotkaca-threadpool 0.4.0 (<https://github.com/csatrio/adaptif-gatotkaca-threadpool>), by
-  PT Adaptif Sinergi Dinamis, under "MIT OR Apache-2.0": the ring, the lane table, the state word of idle workers and the bitmap. Its
+  PT Adaptif Sinergi Dinamis, under "MIT OR Apache-2.0": the ring, the lane table, the state word of idle workers, the bitmap and the blocking pool on them. Its
   wake protocol and its ring are inspired by Tokio's multi-thread scheduler, as are the owner's pop and the batch steal added here;
   Tokio's MIT license notice is the last part of this file.
 
