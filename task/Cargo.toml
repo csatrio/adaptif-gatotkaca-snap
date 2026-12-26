@@ -7,6 +7,11 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 
+# Its tests are in `tests/`. Without these cargo builds and starts two empty runs for it (`just check-tests` sees that they stay empty).
+[lib]
+test = false
+doctest = false
+
 [dependencies]
 adaptif-gatotkaca-snap-contracts.workspace = true
 

@@ -1,5 +1,5 @@
 //! The behaviour tests of `adaptif-gatotkaca-runtime` 0.6.0 (`src/tests.rs`), run against snap. Left out: readiness, which is tested in
-//! `io/tests/readiness.rs`, and TLS, which snap does not have.
+//! `io/tests/reactor/readiness.rs`, and TLS, which snap does not have.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "in a test, a missing value is the failure")]
 
 use std::future::Future;

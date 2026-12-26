@@ -16,7 +16,7 @@ default:
 fmt: fmt-rust fmt-shell
 
 # Format check, lint and dependency rule. Writes no source.
-check: check-rust check-contracts check-shim check-shell
+check: check-rust check-contracts check-tests check-shim check-shell
 
 # Tests.
 test: test-rust
@@ -38,6 +38,15 @@ check-rust:
 # The contracts crate has no dependency of any kind: its tree is its own line.
 check-contracts:
     test "$(cargo tree -q -p adaptif-gatotkaca-snap-contracts --edges normal,build,dev --target all --prefix none | wc -l)" -eq 1
+
+# That no test is left out in silence: `contracts`, `io` and `task` have `test = false`, so a test or an example in their sources would not
+# run, and a file beside a `main.rs` in `tests/` is only a test if that names it.
+check-tests:
+    @found="$(grep -rnE '#\[test\]|cfg\(test\)|^ *//[/!] *```' contracts/src io/src task/src || true)"; \
+    [[ -z "$found" ]] || { echo "FAIL  tests of these crates go in tests/:"; echo "$found"; exit 1; }
+    @for main in tests/*/main.rs */tests/*/main.rs; do for file in "${main%main.rs}"*.rs; do name="$(basename "$file" .rs)"; \
+        [[ "$name" == main ]] || grep -qx "mod $name;" "$main" || { echo "FAIL  $main does not name $file"; exit 1; }; \
+    done; done
 
 test-rust:
     cargo test -q --workspace --all-features

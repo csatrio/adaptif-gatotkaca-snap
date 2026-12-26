@@ -54,5 +54,5 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 tests bring, so their servers use `SnapRuntime`, `SnapNet` and `SnapFs` and only their clients the shim. `just bench` compares speed and build
 times with tokio and smol.
 
-Build and test: `just build`, `just test`, `just miri`, `just check-cross`, `just stress`. `tests/interface.rs` holds
-the interface crate's own behaviour tests, `tests/snap.rs` what snap promises beyond them.
+Build and test: `just build`, `just test`, `just miri`, `just check-cross`, `just stress`. `tests/runtime/interface.rs` holds
+the interface crate's own behaviour tests, `tests/runtime/snap.rs` what snap promises beyond them.

@@ -34,7 +34,7 @@ fn recv(listener: &mut SignalListener, limit: Duration) -> Option<bool> {
         if left.is_zero() {
             return None;
         }
-        // The poll may have used up the token of a wake-up: see `tests/net.rs`.
+        // The poll may have used up the token of a wake-up: see `tests/reactor/net.rs`.
         if !woken.1.swap(false, Ordering::AcqRel) {
             thread::park_timeout(left);
         }

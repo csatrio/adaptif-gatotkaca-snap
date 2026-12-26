@@ -24,6 +24,7 @@ What each tag changed, newest first.
 - `web-tests/`, `just test-parity`: the same cases on async-net and on snap. `just check-cross`: Windows, Linux and FreeBSD.
 
 ### Changed
+- The tests of the library, and those of `io`, are one binary each; `just check-tests` sees that none is left out.
 - A task woken by a running task runs next on the same thread, after that poll, as in tokio.
 - Shutting down a stream twice is no error, as in tokio.
 - A thread that waits polls for I/O, timers and signals itself, as in smol; the admin thread steps in when nobody does. A round trip over TCP

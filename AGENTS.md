@@ -46,6 +46,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `contracts/`: shared structs and traits. Rules: `contracts/AGENTS.md`.
 - `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
 - `io/`: the reactor, sockets, timers and signals. Rules: `io/AGENTS.md`.
+- `tests/runtime/`, `io/tests/reactor/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
+  needs a process of its own (`io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io` and `task` have no tests in `src/`.
 - `tokio-shim/`: the part of tokio's API that `gatotkaca-web` needs, on snap. Rules: `tokio-shim/AGENTS.md`.
 - `web-tests/`: tests against other projects, a workspace of its own. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.
   `bench/`: snap against tokio and smol.

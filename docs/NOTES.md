@@ -68,3 +68,16 @@ the benchmark's own. With everything in it snap is slower, since its crates are 
 | clean release build, s | 2.40 (2.39–2.43) | 3.09 (3.08–3.11) | 2.42 (2.42–2.47) |
 | clean debug build, sccache emptied before, s | 2.54 (2.51–2.54) | 2.82 (2.82–2.82) | 2.61 (2.57–2.62) |
 | clean debug build, everything in sccache, s | 1.03 (1.02–1.04) | 0.50 (0.50–0.50) | 0.52 (0.51–0.55) |
+
+### Where the time of a build goes
+
+macOS, M3, 8 cores, 2026-12-26, without sccache. A clean debug build of 1.96 s is one chain; everything else fits beside it: `libc` with its
+build script until 0.6 s, `rustix` until 1.2 (0.68 s, the largest crate), `polling` and `io` until 1.4, snap until 1.8, the program. So a
+crate of snap's own that is split or made smaller gains little, and only what comes before `io` counts. A prototype without `polling` and `rustix`
+took 1.17 s (R30).
+
+What snap leaves for the program to compile is small. A program that spawns 200 different tasks, built again after a change, not
+incremental: snap 0.84 s, tokio 2.22, smol 0.98; in release mode 2.46, 7.04 and 3.01.
+
+The tests of the workspace, 223, before and after they were put together (R31), medians of 5: a clean build 4.13 s, then 4.00; a run with nothing
+changed 2.10, then 1.76; build and run after a change to `io` 2.90, then 2.48. What is left of the run is mostly tests that wait for real timers.

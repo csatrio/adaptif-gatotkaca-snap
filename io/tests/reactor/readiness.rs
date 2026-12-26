@@ -50,7 +50,7 @@ fn completes(wait: impl Future<Output = std::io::Result<()>>, limit: Duration) -
         if left.is_zero() {
             return false;
         }
-        // The poll may have used up the token of a wake-up: see `tests/net.rs`.
+        // The poll may have used up the token of a wake-up: see `tests/reactor/net.rs`.
         if !woken.1.swap(false, Ordering::AcqRel) {
             thread::park_timeout(left);
         }
