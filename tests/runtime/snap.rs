@@ -253,3 +253,51 @@ fn a_timer_that_is_set_to_an_earlier_time_wakes_its_task_then_and_not_before() {
     }
     assert!(deadline.as_mut().poll_expired(cx).is_ready());
 }
+
+/// What the interface says of a datagram that does not fit: it is cut to the spare capacity, its rest lost, and without spare capacity it is
+/// dropped whole. Windows reports an error where unix cuts it.
+#[test]
+fn a_datagram_longer_than_the_spare_capacity_is_cut_and_one_without_room_is_dropped() {
+    /// A buffer that has contents and no room for more.
+    fn full() -> Vec<u8> {
+        let buf = Box::<[u8]>::from(*b"kept").into_vec();
+        assert_eq!(buf.capacity(), buf.len());
+        buf
+    }
+
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let handle = rt.handle();
+    let net = SnapNet::new(&handle);
+    let any = "127.0.0.1:0".parse().unwrap();
+    let long: Vec<u8> = (0..100).collect();
+    let test = async {
+        let (sender, receiver) = (net.bind_udp(any).await.unwrap(), net.bind_udp(any).await.unwrap());
+        let (from, to) = (sender.local_addr().unwrap(), receiver.local_addr().unwrap());
+        let send = async |bytes: &[u8]| assert_eq!(sender.send_to(bytes.to_vec(), &to).await.0.unwrap(), bytes.len());
+
+        send(&long).await;
+        let (result, buf) = receiver.recv_from(Vec::with_capacity(10)).await;
+        assert_eq!((result.unwrap(), &buf[..]), ((10, from), &long[..10]));
+
+        send(&long).await;
+        send(b"abc").await;
+        let (result, buf) = receiver.recv_from(full()).await;
+        assert_eq!((result.unwrap(), &buf[..]), ((0, from), &b"kept"[..]));
+        // The next one, and not the rest of the one before.
+        let (result, buf) = receiver.recv_from(Vec::with_capacity(10)).await;
+        assert_eq!((result.unwrap(), &buf[..]), ((3, from), &b"abc"[..]));
+
+        // The same without the sender's address, which is a call of its own.
+        receiver.connect(&from).await.unwrap();
+        send(&long).await;
+        let (result, buf) = receiver.recv(Vec::with_capacity(10)).await;
+        assert_eq!((result.unwrap(), &buf[..]), (10, &long[..10]));
+        send(&long).await;
+        send(b"abc").await;
+        let (result, buf) = receiver.recv(full()).await;
+        assert_eq!((result.unwrap(), &buf[..]), (0, &b"kept"[..]));
+        let (result, buf) = receiver.recv(Vec::with_capacity(10)).await;
+        assert_eq!((result.unwrap(), &buf[..]), (3, &b"abc"[..]));
+    };
+    rt.block_on(handle.timeout(Duration::from_secs(20), test)).unwrap();
+}

@@ -22,6 +22,8 @@ pub use socket::{Async, Socket};
 pub use source::Ready;
 #[cfg(unix)]
 pub use sys::peer_credentials;
+#[cfg(windows)]
+pub use sys::{recv_cut, recv_from_cut};
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

@@ -4,7 +4,12 @@ What each tag changed, newest first.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+- `io`, on Windows: `recv_cut` and `recv_from_cut`, which receive a UDP datagram and cut one that is longer than the buffer.
+
+### Fixed
+- On Windows, a receive of a UDP datagram longer than the spare capacity of the buffer gave an error and lost what fitted. It is cut, as the
+  runtime interface says and as on unix.
 
 ## [0.1.0] - 2026-12-26
 
