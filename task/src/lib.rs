@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 pub use adaptif_gatotkaca_snap_contracts::task::JoinError;
 pub use handle::{AbortHandle, JoinHandle};
-pub use raw::Runnable;
+pub use raw::{Runnable, Slot};
 
 /// Where the runnables of a task go: the executor's side of it.
 pub trait Schedule: Send + Sync + 'static {

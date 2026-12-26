@@ -4,7 +4,8 @@
 //! type, a [`Job`]; each thread that spawns has a lane of its own into the pool.
 //!
 //! [`ring`] makes a ring of jobs as an [`Owner`], which pushes and takes the oldest job, and a [`Stealer`], with which other threads
-//! take half of the jobs at once. A work-stealing scheduler gives each of its threads one.
+//! take half of the jobs at once. A work-stealing scheduler gives each of its threads one. [`Sleepers`] is the other half of such a
+//! scheduler: which of its workers sleep, which search, and whom a new job wakes.
 //!
 //! The other modules are what the pool is built from. They are public for the tests and the loom models, and no promise: the pool
 //! beneath [`BlockingPool`] (`blocking`), a table of rings with one lane for each producer (`lanes`), the state word of idle workers
@@ -23,6 +24,7 @@ pub mod idle;
 #[doc(hidden)]
 pub mod lanes;
 mod ring;
+mod sleepers;
 #[doc(hidden)]
 pub mod slots;
 #[doc(hidden)]
@@ -31,3 +33,4 @@ pub mod sync;
 pub use blocking::{Config, Job};
 pub use handle::{BlockingPool, Stats, thread_lanes};
 pub use ring::{MAX_RING, MIN_RING, Owner, Pop, Stealer, ring};
+pub use sleepers::{MAX_WORKERS, Sleepers};

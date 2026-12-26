@@ -152,16 +152,16 @@ fn one_thread_runs_ten_thousand_tasks_that_wait_at_once() {
 
 /// `PARITY.md`, T2.
 #[test]
-fn there_is_a_worker_for_each_cpu_by_default_and_they_start_with_the_first_task() {
+fn there_is_a_worker_for_each_cpu_by_default_and_they_start_with_the_runtime() {
     in_time(|| {
         let rt = SnapRuntime::new(&RuntimeConfig::default()).expect("threads");
         let cpus = thread::available_parallelism().map_or(1, NonZeroUsize::get);
         assert_eq!(rt.handle().worker_count(), cpus);
-        rt.block_on(async {});
-        thread::sleep(Duration::from_millis(5));
-        assert_eq!(rt.handle().executor.places(), (0, 0));
-        assert!(rt.block_on(rt.handle().spawn(async {})).is_ok());
+        // Before any task: each has found nothing to do.
         eventually("all of them sleep", || rt.handle().executor.places() == (cpus, 0));
+        rt.block_on(async {});
+        assert!(rt.block_on(rt.handle().spawn(async {})).is_ok());
+        eventually("all of them sleep again", || rt.handle().executor.places() == (cpus, 0));
     });
 }
 

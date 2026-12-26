@@ -14,6 +14,7 @@ mod blocking;
 mod handshake;
 mod lanes;
 mod ring;
+mod sleepers;
 
 use std::sync::{
     Arc,

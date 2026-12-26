@@ -36,14 +36,15 @@ assert_eq!(runtime.block_on(task)?, 42);
 - **Few dependencies.** The Rust standard library comes first.
 - **smol's code, adapted onto the standard library.** [PARITY.md](PARITY.md) lists how smol works and what snap does. The only smol crate
   is `polling`.
-- **Threads:** a pool for async tasks, where one thread serves any number of waiting tasks; a pool for blocking calls. A thread that waits
-  polls for I/O, timers and signals itself, as in smol, and one more steps in when all are busy.
+- **Threads:** worker threads for async tasks, where one thread serves any number of waiting tasks and steals from the others when it has
+  none; a pool for blocking calls. A thread that waits polls for I/O, timers and signals itself, as in smol, and one more steps in when
+  all are busy.
 - **One worker for each CPU by default.** `RuntimeConfig::worker_threads` sets another number. With one, a task that blocks its thread stops
   them all.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
-- **Thread pools:** blocking calls run on the pool of `pool/`, a copy of
-  [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool)'s with the task itself as its job; the task
-  threads are a pool of that crate.
+- **Scheduler and blocking pool:** both are built on `pool/`, a copy of the lock-free queues and the wake protocol of
+  [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool). Each worker has a ring that the others steal
+  from; blocking calls run on its pool, with the task itself as the job.
 - **No unsafe code**, except in the crates made for it, `task/`, `io/` and `pool/`, and in the files of tokio in `tokio-shim/`.
 
 ## Workspace
@@ -55,7 +56,7 @@ assert_eq!(runtime.block_on(task)?, 42);
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
 | `tokio` (not published) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` needs, on snap |
 | `adaptif-gatotkaca-snap-io` | `io/` | sockets, timers and signals, adapted from async-io and async-net |
-| `adaptif-gatotkaca-snap-pool` | `pool/` | lock-free queues and the blocking pool on them, copied from adaptif-gatotkaca-threadpool |
+| `adaptif-gatotkaca-snap-pool` | `pool/` | lock-free queues, the sleepers of the scheduler and the blocking pool, copied from adaptif-gatotkaca-threadpool |
 
 ## Development
 

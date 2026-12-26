@@ -46,7 +46,7 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `contracts/`: shared structs and traits. Rules: `contracts/AGENTS.md`.
 - `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
 - `io/`: the reactor, sockets, timers and signals. Rules: `io/AGENTS.md`.
-- `pool/`: the lock-free queues, with their unsafe code: the ring of a worker, the lanes and the idle word of a pool; and the blocking pool on them. Rules: `pool/AGENTS.md`.
+- `pool/`: the lock-free queues, with their unsafe code: the ring of a worker, the lanes and the idle word of a pool, the sleepers of the scheduler; and the blocking pool on them. Rules: `pool/AGENTS.md`.
 - `pool-loom/`: the loom models of `pool/`, a workspace of its own (`docs/QA.md`, R34).
 - `tests/runtime/`, `io/tests/reactor/`, `pool/tests/pool/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
   needs a process of its own (`io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io`, `pool` and `task` have no tests in `src/`.
@@ -115,9 +115,10 @@ User decisions (2026-12-26) unless marked otherwise.
    dev-dependencies included. Turn off default features that are not used.
 2. **Standard library first, then smol's code adapted to it.** A smol crate itself is a dependency only for polling the OS
    (`polling`). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `task/`, `io/` or `pool/`, which are published on their own.
-3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: a pool of `adaptif-gatotkaca-threadpool`
-   for async tasks (changes with phase 3 of the plan `reactor-scheduler`) and the pool of `pool/`, a copy of that crate's, for blocking calls (`docs/QA.md`, R39). As in smol, a thread that waits polls for I/O, timers and signals itself, and one
-   admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
+3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: n worker threads of the runtime's own for async
+   tasks, with a work-stealing scheduler, and one pool for blocking calls, both on `pool/`, a copy of the queues of
+   `adaptif-gatotkaca-threadpool` (user, 2026-12-26: `docs/QA.md`, R39, R41). As in smol, a thread that waits polls for I/O, timers and
+   signals itself, and one admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
 4. **No unsafe code** unless justified, and then only in a crate made for that purpose: `task/` (adapted from
    `async-task`), `io/`, `pool/` (copied from `adaptif-gatotkaca-threadpool`), and the vendored files of `tokio-shim/`. Every other crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
    `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.

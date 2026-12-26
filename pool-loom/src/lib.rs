@@ -17,6 +17,8 @@ pub mod idle;
 pub mod lanes;
 #[path = "../../pool/src/ring.rs"]
 pub mod ring;
+#[path = "../../pool/src/sleepers.rs"]
+pub mod sleepers;
 #[path = "../../pool/src/slots.rs"]
 pub mod slots;
 pub mod sync;

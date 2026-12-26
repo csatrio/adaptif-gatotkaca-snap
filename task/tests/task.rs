@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Wake, Waker};
 use std::thread;
 
-use adaptif_gatotkaca_snap_task::{JoinError, JoinHandle, Runnable, Schedule, spawn, spawn_here, spawn_local};
+use adaptif_gatotkaca_snap_task::{JoinError, JoinHandle, Runnable, Schedule, Slot, spawn, spawn_here, spawn_local};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -714,4 +714,64 @@ fn racing_wakes_aborts_and_joins_lose_no_task() {
         thread::yield_now();
     }
     assert_eq!(pool.released.load(SeqCst), rounds);
+}
+
+#[test]
+fn a_slot_keeps_one_runnable_and_cancels_it_when_dropped() {
+    let slot = Slot::new();
+    assert!(slot.take().is_none());
+    let (first, runnable, mut first_handle) = Setup::new(End::Ready);
+    assert!(slot.replace(Some(runnable)).is_none());
+    let (second, runnable, mut second_handle) = Setup::new(End::Ready);
+    // The one that was there comes back, and runs.
+    let before = slot.replace(Some(runnable)).expect("the first");
+    assert_eq!(first.counts.get(), [0, 0, 0, 0, 0]);
+    before.run();
+    assert!(matches!(poll_once(&mut first_handle), Poll::Ready(Ok(_))));
+    // The one that is left goes with the slot.
+    drop(slot);
+    assert_eq!(second.counts.get(), [0, 1, 0, 0, 1]);
+    assert!(is_cancelled(&poll_once(&mut second_handle)));
+}
+
+/// A worker fills and empties its slot while another thread takes what it finds, as a shutdown does: each task is polled or
+/// cancelled, by one of them, once.
+#[test]
+fn a_slot_gives_each_runnable_to_one_thread() {
+    let rounds = if cfg!(miri) { 50 } else { 5000 };
+    let slot = Slot::new();
+    let done = AtomicUsize::new(0);
+    let mut setups = Vec::new();
+    let (ran, taken) = thread::scope(|scope| {
+        let thief = scope.spawn(|| {
+            let mut taken = 0;
+            loop {
+                let done = done.load(SeqCst) == 1;
+                match slot.take() {
+                    Some(runnable) => {
+                        drop(runnable);
+                        taken += 1;
+                    }
+                    None if done => return taken,
+                    None => thread::yield_now(),
+                }
+            }
+        });
+        let mut ran = 0;
+        for _ in 0..rounds {
+            let (setup, runnable, handle) = Setup::new(End::Ready);
+            assert!(slot.replace(Some(runnable)).is_none());
+            if let Some(runnable) = slot.take() {
+                runnable.run();
+                ran += 1;
+            }
+            setups.push((setup, handle));
+        }
+        done.store(1, SeqCst);
+        (ran, thief.join().expect("it ends"))
+    });
+    assert_eq!(ran + taken, rounds);
+    let sum = |which: usize| setups.iter().map(|(setup, _)| setup.counts.get()[which]).sum::<usize>();
+    // Polled by the one or left unpolled by the other; each future is dropped once, and each end is told to the executor once.
+    assert_eq!((sum(0), sum(1), sum(4)), (ran, rounds, rounds));
 }

@@ -30,6 +30,12 @@ impl Bitmap {
         self.words[i / 64].fetch_and(!bit, SeqCst) & bit != 0
     }
 
+    /// Whether bit `i` is set.
+    #[inline]
+    pub fn is_set(&self, i: usize) -> bool {
+        self.words[i / 64].load(SeqCst) & (1 << (i % 64)) != 0
+    }
+
     /// Clear the lowest set bit, in one pass; its index. `None` if the pass found none (bits set
     /// meanwhile behind it are missed).
     pub fn take_lowest(&self) -> Option<usize> {

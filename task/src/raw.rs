@@ -11,9 +11,9 @@ use std::cell::UnsafeCell;
 use std::mem::ManuallyDrop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::abort;
-use std::ptr::NonNull;
+use std::ptr::{self, NonNull};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
 use crate::Schedule;
@@ -507,6 +507,52 @@ impl Drop for Runnable {
         header.state.fetch_or(CLOSED, Ordering::AcqRel);
         // SAFETY: this is the runnable of a closed task, not used again.
         unsafe { discard(self.0) };
+    }
+}
+
+/// A place for one [`Runnable`] that is filled and emptied without a lock, from any thread: the task that a worker runs next, which
+/// a shutdown on another thread can take away.
+///
+/// What is still in it when it is dropped is dropped with it, which cancels that task.
+pub struct Slot(AtomicPtr<Header>);
+
+impl Slot {
+    /// An empty slot.
+    pub const fn new() -> Self {
+        Self(AtomicPtr::new(ptr::null_mut()))
+    }
+
+    /// Puts `task` in, or nothing, and gives back what was there.
+    pub fn replace(&self, task: Option<Runnable>) -> Option<Runnable> {
+        // The slot takes the runnable's place as the owner of its reference.
+        let new = task.map_or(ptr::null_mut(), |task| ManuallyDrop::new(task).0.as_ptr());
+        let old = NonNull::new(self.0.swap(new, Ordering::SeqCst))?;
+        // SAFETY: a pointer in the slot is a runnable that was put there, of a task that counts it and is scheduled; the swap
+        // took it out, so this thread alone has it, once.
+        Some(unsafe { Runnable::from_ptr(old) })
+    }
+
+    /// Takes out what is there. An empty slot costs a load.
+    pub fn take(&self) -> Option<Runnable> {
+        if self.0.load(Ordering::SeqCst).is_null() { None } else { self.replace(None) }
+    }
+}
+
+impl Default for Slot {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        drop(self.take());
+    }
+}
+
+impl std::fmt::Debug for Slot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Slot").field("is_empty", &self.0.load(Ordering::SeqCst).is_null()).finish()
     }
 }
 

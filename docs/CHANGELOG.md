@@ -11,11 +11,23 @@ What each tag changed, newest first.
 - `pool-loom/` and `just loom`: loom models of those queues. `just miri` runs the tests of `pool` too.
 - `pool`: `BlockingPool`, the blocking pool of `adaptif-gatotkaca-threadpool` 0.4.0 copied onto those queues, with jobs of the
   caller's own type; its loom models of the worker loop are in `pool-loom/`.
+- `pool`: `Sleepers`, the wake protocol of that pool for a scheduler with threads and queues of its own, with loom models.
+  `task`: `Slot`, one runnable without a lock.
 
 ### Changed
 - Blocking calls run on the `BlockingPool` of `pool`, no longer on a `GkThreadPool`. The job is the task itself, so a call
   allocates once instead of twice. The threads are still named `snap-blocking-N`, at most 512, and leave after 10 s idle. The task
   threads are a `GkThreadPool` as before.
+- Tasks run on worker threads of the runtime's own, `snap-worker-<i>`, with a lock-free work-stealing scheduler on `pool`: a ring
+  for each worker, which grows instead of overflowing at 512, an inject queue for other threads, and the sleepers in one word and
+  a bitmap. `snap-task`, the `GkThreadPool`, is gone, and `adaptif-gatotkaca-threadpool` is a dependency without its `pool`
+  feature, for one trait.
+- The workers start with the runtime, not with the first task, and the runtime joins them at its shutdown. A system that refuses
+  one is an error of `SnapRuntime::new`.
+- `block_in_place` hands the worker's place to a thread of the blocking pool; the worker's own thread takes it back after the poll.
+- A worker looks for events every 61 tasks, not 200. The threads of local tasks are `snap-pinned-<i>`.
+- The list of living tasks is in parts with a lock each. The number of a task is unique within its runtime as before, but the
+  numbers no longer count up one by one.
 
 ## [0.1.0] - 2026-12-26
 

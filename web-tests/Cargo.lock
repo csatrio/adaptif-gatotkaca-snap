@@ -57,9 +57,6 @@ name = "adaptif-gatotkaca-threadpool"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b5f0e19606a52ac12ad93b6e89e4da282b77e4203e8569899f470f5638ab3c71"
-dependencies = [
- "crossbeam-utils",
-]
 
 [[package]]
 name = "async-channel"
