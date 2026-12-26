@@ -4,7 +4,11 @@ What each tag changed, newest first.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+- The crate `pool`: a growing ring with an owner (`push`, `pop`) and stealers that take half of the jobs at once, the lane table,
+  the state word of idle workers and a bitmap, copied from `adaptif-gatotkaca-threadpool` 0.4.0. Its one dependency is `crossbeam-utils`,
+  as there. Nothing uses it yet.
+- `pool-loom/` and `just loom`: loom models of those queues. `just miri` runs the tests of `pool` too.
 
 ## [0.1.0] - 2026-12-26
 

@@ -42,7 +42,7 @@ assert_eq!(runtime.block_on(task)?, 42);
   them all.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
 - **Both thread pools:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
-- **No unsafe code**, except in the crates made for it, `task/` and `io/`, and in the files of tokio in `tokio-shim/`.
+- **No unsafe code**, except in the crates made for it, `task/`, `io/` and `pool/`, and in the files of tokio in `tokio-shim/`.
 
 ## Workspace
 
@@ -53,6 +53,7 @@ assert_eq!(runtime.block_on(task)?, 42);
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
 | `tokio` (not published) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` needs, on snap |
 | `adaptif-gatotkaca-snap-io` | `io/` | sockets, timers and signals, adapted from async-io and async-net |
+| `adaptif-gatotkaca-snap-pool` | `pool/` | lock-free queues, copied from adaptif-gatotkaca-threadpool; not used yet |
 
 ## Development
 

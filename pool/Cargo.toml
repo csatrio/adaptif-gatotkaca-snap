@@ -1,0 +1,34 @@
+[package]
+name = "adaptif-gatotkaca-snap-pool"
+description = "The lock-free queues of Gatotkaca Snap: a growing ring with one owner and many thieves, a table of lanes, the state word of idle workers. Adapted from adaptif-gatotkaca-threadpool."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["work-stealing", "lock-free", "queue", "executor", "gatotkaca"]
+categories = ["concurrency"]
+# Rules for work on the repository, not part of the crate.
+exclude = ["AGENTS.md", "CLAUDE.md"]
+
+# Its tests are in `tests/`. Without these cargo builds and starts two empty runs for it (`just check-tests` sees that they stay empty).
+[lib]
+test = false
+doctest = false
+
+# The one dependency (docs/QA.md, R35): `CachePadded` and `Backoff`, as in the source.
+[dependencies]
+crossbeam-utils.workspace = true
+
+# Unsafe code is allowed here (AGENTS.md, rule 4), so the crate has its own table instead of the workspace's.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+unwrap_used = "deny"
+expect_used = "deny"

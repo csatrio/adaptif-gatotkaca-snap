@@ -48,11 +48,14 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. `io` and most of `time` are tokio's files; `sync` is written on std's locks;
   `runtime`, `task`, `net` and `Sleep` are thin over snap. Nothing depends on it, and `cargo build` leaves it out.
 - `contracts/`: `RuntimeConfig`, `JoinError`, `TaskHandle`, `Spawn`.
+- `pool/`: lock-free queues, copied from `adaptif-gatotkaca-threadpool`: a ring that grows, with an `Owner` (push, pop the oldest) and
+  `Stealer`s (take half at once into their own ring), a table of rings with a lane for each producer, the state word of idle workers
+  and a bitmap. One dependency, `crossbeam-utils`. **Not used yet**: the scheduler and the blocking pool will be built on it (`docs/QA.md`, R33).
 
-`web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
+`pool-loom/` is a workspace of its own for the loom models of `pool/` (`just loom`). `web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
 `just test-web` runs the suite of `gatotkaca-web` on the shim; `just test-web-direct` puts `web-tests/engine/` in the place of the engine its
 tests bring, so their servers use `SnapRuntime`, `SnapNet` and `SnapFs` and only their clients the shim. `just bench` compares speed and build
 times with tokio and smol.
 
-Build and test: `just build`, `just test`, `just miri`, `just check-cross`, `just stress`. `tests/runtime/interface.rs` holds
+Build and test: `just build`, `just test`, `just miri`, `just loom`, `just check-cross`, `just stress`. `tests/runtime/interface.rs` holds
 the interface crate's own behaviour tests, `tests/runtime/snap.rs` what snap promises beyond them.

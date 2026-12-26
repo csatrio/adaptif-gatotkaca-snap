@@ -46,8 +46,10 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `contracts/`: shared structs and traits. Rules: `contracts/AGENTS.md`.
 - `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
 - `io/`: the reactor, sockets, timers and signals. Rules: `io/AGENTS.md`.
-- `tests/runtime/`, `io/tests/reactor/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
-  needs a process of its own (`io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io` and `task` have no tests in `src/`.
+- `pool/`: the lock-free queues, with their unsafe code: the ring of a worker, the lanes and the idle word of a pool. Rules: `pool/AGENTS.md`.
+- `pool-loom/`: the loom models of `pool/`, a workspace of its own (`docs/QA.md`, R34).
+- `tests/runtime/`, `io/tests/reactor/`, `pool/tests/pool/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
+  needs a process of its own (`io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io`, `pool` and `task` have no tests in `src/`.
 - `tokio-shim/`: the part of tokio's API that `gatotkaca-web` needs, on snap. Rules: `tokio-shim/AGENTS.md`.
 - `web-tests/`: tests against other projects, a workspace of its own. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.
   `bench/`: snap against tokio and smol.
@@ -74,7 +76,8 @@ The manifests take these from crates.io, not from the local clones.
 | Format check, lint, contracts dependency rule | `just check` |
 | Tests | `just test` |
 | What fails once in a thousand runs, before a phase ends | `just stress` |
-| Unsafe code of `task/`, after a change to it | `just miri` |
+| Unsafe code of `task/` and `pool/`, after a change to either | `just miri` |
+| The loom models of `pool/`, after a change to it (not part of `just verify`) | `just loom` |
 | `io/` against the real async-net, after a change to it | `just test-parity` |
 | `tokio-shim/` against tokio's own tests and files, after a change to it | `just test-tokio`, `just check-vendored` |
 | The acceptance test: `gatotkaca-web` on the shim, by name (rule 11) | `just test-web`, `just test-web long` |
@@ -111,12 +114,12 @@ User decisions (2026-12-26) unless marked otherwise.
    feature, proc macro or build script needs its reason in `docs/QA.md` (`docs/contracts/QA.md` for contracts),
    dev-dependencies included. Turn off default features that are not used.
 2. **Standard library first, then smol's code adapted to it.** A smol crate itself is a dependency only for polling the OS
-   (`polling`). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `task/` or `io/`, which are published on their own.
+   (`polling`). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `task/`, `io/` or `pool/`, which are published on their own.
 3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: two pools of `adaptif-gatotkaca-threadpool`,
    one for async tasks and one for blocking calls. As in smol, a thread that waits polls for I/O, timers and signals itself, and one
    admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
 4. **No unsafe code** unless justified, and then only in a crate made for that purpose: `task/` (adapted from
-   `async-task`), `io/`, and the vendored files of `tokio-shim/`. Every other crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
+   `async-task`), `io/`, `pool/` (copied from `adaptif-gatotkaca-threadpool`), and the vendored files of `tokio-shim/`. Every other crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
    `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.
 5. **No `unwrap`** without a strong justification, written as `#[allow(clippy::unwrap_used, reason = "...")]`.
    `expect` is held to the same rule (setup choice, not the user's words).

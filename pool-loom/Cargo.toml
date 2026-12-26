@@ -1,0 +1,32 @@
+# The loom models of `pool/`. A workspace of its own, so that loom and its dependencies stay out of snap's lock file, and built only
+# by `just loom` (docs/QA.md, R34). No `--cfg loom`: the crate is the files of `pool/src/` over loom's types, and nothing else.
+[workspace]
+resolver = "3"
+
+[package]
+name = "snap-pool-loom"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+# The models are in `tests/models/`.
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+loom = "0.7.2"
+
+# A model runs its closure once for each interleaving: optimised, with the debug assertions kept.
+[profile.dev]
+opt-level = 3
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+unwrap_used = "deny"
+expect_used = "deny"

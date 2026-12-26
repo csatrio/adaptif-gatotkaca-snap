@@ -1,7 +1,7 @@
 [workspace]
-members = ["contracts", "io", "task", "tokio-shim"]
+members = ["contracts", "io", "pool", "task", "tokio-shim"]
 # Without the shim: nothing of snap needs it.
-default-members = [".", "contracts", "io", "task"]
+default-members = [".", "contracts", "io", "pool", "task"]
 resolver = "3"
 
 [workspace.package]
@@ -18,11 +18,16 @@ homepage = "https://adaptif.co.id/"
 adaptif-gatotkaca-snap = { path = ".", version = "0.1.0" }
 adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.1.0" }
 adaptif-gatotkaca-snap-io = { path = "io", version = "0.1.0" }
+# Not used by a member yet: the scheduler and the blocking pool take it (docs/QA.md, R33).
+adaptif-gatotkaca-snap-pool = { path = "pool", version = "0.1.0" }
 adaptif-gatotkaca-snap-task = { path = "task", version = "0.1.0" }
 # The runtime interface snap implements. It depends on `bytes`.
 adaptif-gatotkaca-runtime = "0.6.0"
 # The blocking thread pool. Its default `pool` feature brings `crossbeam-utils`.
 adaptif-gatotkaca-threadpool = "0.4.0"
+# Of `pool/`: the padding of shared words (`CachePadded`) and the pace of a wait (`Backoff`), the tested originals, as the thread pool
+# takes them (user decision, docs/QA.md, R35). Core only: without default features its `std` modules are not compiled.
+crossbeam-utils = { version = "0.8", default-features = false }
 # epoll, kqueue and Windows' AFD: the one smol crate (docs/QA.md, R5).
 polling = "3.12.0"
 # In the tree of `polling` already, at these versions: keep them the same as its own.
