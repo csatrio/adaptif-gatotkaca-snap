@@ -11,18 +11,18 @@ async-channel 2.5.0. Learned by reading; nothing was run.
 
 smol is a set of independent, process-wide parts, not one runtime object. There is no single background thread: an I/O thread, an
 executor thread, blocking threads and sometimes a process thread each start on first use, and none is ever told to stop. Any
-thread inside `block_on` also drives I/O. Snap puts I/O, timers and signals on **one** admin thread, tasks on one
-pool and blocking calls on a second pool of the same type, all owned by a runtime that can be shut down.
+thread inside `block_on` also drives I/O. In snap, too, whoever waits drives I/O, timers and signals, and one admin thread steps in when
+all are busy. Tasks run on one pool and blocking calls on a second pool of the same type, all owned by a runtime that can be shut down.
 
 ## Threads
 
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
-| T1 | Thread `async-io` starts with the first use of the reactor and runs forever. It is a fallback: it polls I/O only if nobody else has since it last looked. While any `block_on` is active it sleeps between checks, 50 µs growing to 10 ms | `async-io/src/driver.rs` `main_loop` | change: `snap-admin` always polls, and is the only thread that does. **verified**: `io/tests/net.rs` `timers_fire_in_order_and_can_be_removed` |
-| T2 | Thread `smol-1` starts with the first `smol::spawn` and runs the global executor. `SMOL_THREADS` sets the number, 1 by default | `smol/src/spawn.rs` | change: tasks run on the task pool, one seat per CPU by default. **verified**: `never_more_polls_at_once_than_workers` |
+| T1 | Thread `async-io` starts with the first use of the reactor and runs forever. It is a fallback: it polls I/O only if nobody else has since it last looked. While any `block_on` is active it sleeps between checks, 50 µs growing to 10 ms | `async-io/src/driver.rs` `main_loop` | same (user, 2026-12-26): `snap-admin` is the fallback, and polls only if nobody else has. Two differences. It starts with the runtime, so that a refused thread is an error there. And it sleeps at most 1 ms between checks, not 10: smol wakes another thread for every task it finds, which then polls; snap does not (E6), so the fallback has to notice sooner. **verified**: `io/tests/driver.rs` `the_thread_of_the_reactor_steps_in_when_the_others_are_busy`, `the_reactor_stops_while_other_threads_poll_it` |
+| T2 | Thread `smol-1` starts with the first `smol::spawn` and runs the global executor. `SMOL_THREADS` sets the number, 1 by default | `smol/src/spawn.rs` | same (user, 2026-12-26), but for the number: the workers start with the first task, one for each CPU by default (user, 2026-12-26: a task that blocks the only one would stop everything), and `RuntimeConfig::worker_threads` sets another. Each polls the reactor while it has no task, and runs the tasks whose events it saw. They are long jobs of the task pool. **verified**: `there_is_a_worker_for_each_cpu_by_default_and_they_start_with_the_first_task`, `never_more_polls_at_once_than_workers` |
 | T3 | Threads `blocking-N` start on demand, up to 500 (`BLOCKING_MAX_THREADS`, 1 to 10000), and exit after 500 ms idle | `blocking/src/lib.rs` | change: a `GkThreadPool` of its own, 512 threads by default, exit after 10 s idle. **verified**: `tasks_run_while_every_blocking_thread_waits_for_one` |
-| T4 | Thread `async-process` starts only if a child process exists and no task runs `driver()`. `smol::spawn`'s executor runs it, so it is normally absent | `async-process/src/lib.rs` | drop: no process support |
-| T5 | A thread in `block_on` polls the reactor itself while it waits. After 500 µs without its own wake-up it stops, wakes `async-io` and parks | `driver.rs` `block_on` | change: it only parks. One more thread hop per event. **verified**: `tests/snap.rs`: the thread in `block_on` only parks, and I/O works |
+| T4 | Thread `async-process` starts only if a child process exists and no task runs `driver()`. `smol::spawn`'s executor runs it, so it is normally absent | `async-process/src/lib.rs` | drop: no process support (confirmed by the user, 2026-12-26) |
+| T5 | A thread in `block_on` polls the reactor itself while it waits. After 500 µs without its own wake-up it stops, wakes `async-io` and parks | `driver.rs` `block_on` | same (user, 2026-12-26), the 500 µs too. Also for the workers and the threads of local tasks. **verified**: `io/tests/driver.rs` `a_waiting_thread_fires_its_timers_itself`, `a_wake_up_ends_the_wait_wherever_the_thread_waits`, `threads_that_take_turns_lose_no_timer` |
 | T6 | Nothing shuts down. Reactor, global executor and blocking pool are statics; tasks of the global executor are not dropped at exit | `reactor.rs`, `spawn.rs` | change: graceful, then forced shutdown, as the interface requires. **verified**: `shutdown_is_clean_when_the_tasks_flush`, `shutdown_aborts_what_is_stuck_and_drops_every_future` |
 | T7 | One reactor and one blocking pool per process | same | change: one of each per runtime. **verified**: `io/tests/signals.rs`: many reactors in one process |
 
@@ -31,11 +31,11 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
 | E1 | The executor has no threads. It runs while some thread polls `run`, `tick` or `try_tick` | `Executor::run` | change: pool threads run tasks. Current-thread mode keeps the smol shape inside `block_on`. **verified**: `a_current_thread_runtime_runs_tasks_only_in_block_on` |
-| E2 | One unbounded global queue. Every wake pushes to it, also from a worker | `Executor::schedule` | same: one `VecDeque`, except for a task woken by a running one, which that thread runs next (E6). **verified**: `tasks_start_in_the_order_they_were_spawned` |
-| E3 | Each runner also has a local queue of 512, and steals half of another queue when it runs dry | `Runner::runnable`, `steal` | drop: one locked queue is simpler |
-| E4 | Fairness: every 64 tasks a runner takes from the global queue | `Runner::runnable` | drop: one queue is already in order |
-| E5 | After 200 tasks a runner yields once, so the future passed to `run` gets polled | `State::run` | same idea, in current-thread mode, after 61 tasks as in tokio |
-| E6 | At most one sleeping runner is notified at a time; one that finds work notifies the next | `State::notify`, `Ticker` | change: a wake takes a free seat, if there is one. A task woken by a running one waits for the end of that poll and is next on its thread, at most three in a row and on one budget, as in tokio (user, 2026-12-26). **verified**: `a_task_woken_by_a_task_runs_next_on_its_thread`, `of_two_tasks_woken_in_one_poll_the_first_goes_to_another_thread`, `two_tasks_that_keep_waking_each_other_let_the_queue_run`, `a_woken_task_runs_on_the_budget_that_its_waker_left` |
+| E2 | One unbounded global queue. Every wake pushes to it, also from a worker | `Executor::schedule` | change: a wake on a worker goes to that worker's lane (E3), or, from a running task, next on its thread (E6). The shared queue, a `VecDeque` behind a lock, takes what comes from other threads and what a full lane does not hold. **verified**: `tasks_start_in_the_order_they_were_spawned` |
+| E3 | Each runner also has a local queue of 512, and steals half of another queue when it runs dry | `Runner::runnable`, `steal` | same: a lane of 512 for each worker, and half is stolen. A lane is a `VecDeque` behind a lock of its own, which only a thief ever contends for; smol's is lock-free. **verified**: `a_task_may_spawn_more_than_its_lane_holds` |
+| E4 | Fairness: every 64 tasks a runner takes from the global queue | `Runner::runnable` | same, every 64 tasks. **verified**: `two_tasks_that_keep_waking_each_other_let_the_queue_run` |
+| E5 | After 200 tasks a runner yields once, so the future passed to `run` gets polled | `State::run` | same: after 200 tasks a worker looks for events. In current-thread mode after 61, as in tokio |
+| E6 | At most one sleeping runner is notified at a time; one that finds work notifies the next | `State::notify`, `Ticker` | change: the protocol of `adaptif-gatotkaca-threadpool`, which is tokio's: nobody is woken while a worker searches, and the last one to find something wakes the next only if there is more. It makes a round trip over TCP a quarter shorter with 8 workers. A task woken by a running one waits for the end of that poll and is next on its thread, at most three in a row and on one budget, as in tokio (user, 2026-12-26). **verified**: `a_task_woken_by_a_task_runs_next_on_its_thread`, `of_two_tasks_woken_in_one_poll_the_first_goes_to_another_thread`, `two_tasks_that_keep_waking_each_other_let_the_queue_run`, `a_woken_task_runs_on_the_budget_that_its_waker_left` |
 | E7 | No cooperative budget. A task that is always ready holds its thread | no budget in the crate | change: 128 units per poll, for the future of `block_on` too. **verified**: `a_busy_task_lets_others_run_when_its_budget_is_used_up` |
 | E8 | Dropping the executor wakes every task and empties the queue, so their futures are dropped | `Drop for Executor` | same, as the forced part of shutdown. **verified**: `shutdown_aborts_what_is_stuck_and_drops_every_future` |
 | E9 | `LocalExecutor` runs `!Send` futures on the thread that owns it | `LocalExecutor` | change: the interface wants numbered local threads. Current-thread mode keeps the smol shape. **verified**: `pinned_tasks_stay_on_the_thread_of_their_index` |
@@ -69,7 +69,7 @@ pool and blocking calls on a second pool of the same type, all owned by a runtim
 
 **Networking follows smol to the letter, without its bugs** (user, 2026-12-26). This covers R1 to R8, R11 and N1 to N13. The runtime interface sits on top
 without changing what is underneath: it asks that a source stays ready until the caller clears it, which is one flag per direction above
-smol's futures. Which thread polls (T1, T5) is a separate decision: the one admin thread.
+smol's futures. Which thread polls is in T1 and T5.
 
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
@@ -82,7 +82,7 @@ smol's futures. Which thread polls (T1, T5) is a separate decision: the one admi
 | R7 | Dropping an `Async` deregisters first, then closes | `Drop for Async` | same. **verified**: `io/tests/net.rs` `closed_sockets_leave_nothing_behind` |
 | R8 | Source keys come from a slab and are reused | `Reactor::insert_io` | same, with a small slab of our own instead of the crate. A late event for an old key is a spurious wake-up, and the retry in R5 absorbs it |
 | R9 | Timers sit in a `BTreeMap` by instant and id. Changes go through a queue of 1000, applied at the next poll | `Reactor::timer_ops` | same map, without the queue. **verified**: `io/tests/net.rs` `timers_fire_in_order_and_can_be_removed` |
-| R10 | Every new timer wakes the poller | `insert_timer` | change: only a new earliest timer does. **verified**: the same test |
+| R10 | Every new timer wakes the poller | `insert_timer` | change: only a new earliest timer does, and only while a thread waits. **verified**: the same test, `threads_that_take_turns_lose_no_timer` |
 | R11 | A panic in a waker is caught, so the I/O thread survives | `react` | same. **verified**: the same test |
 | R12 | An interval first fires after one period. After a stall, missed ticks come in a burst | `Stream for Timer` | **change**: first tick at once, missed ticks skipped, as the interface requires. **verified**: `tests/interface.rs` `interval_ticks_at_period`, `interval_skips_missed_ticks` |
 | R13 | A duration too large to represent never fires | `Timer::after` | same. **verified**: `tests/snap.rs` `a_sleep_that_never_ends_waits_and_can_be_timed_out` |

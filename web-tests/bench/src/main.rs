@@ -343,6 +343,52 @@ async fn measure<R: Runtime>(runtime: R, case: String) -> Vec<f64> {
         "wake-64" => vec![pairs(&runtime, 64).await],
         "tcp-1" => round_trips(&runtime, 1).await[..2].to_vec(),
         "tcp-64" => round_trips(&runtime, 64).await[1..].to_vec(),
+        "tcp-busy" => {
+            // One connection, while a task on another one computes for 5 ms after each message it gets.
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (mut busy, server) = runtime.connections(1).await.unwrap().remove(0);
+            let stops = stop.clone();
+            let echoing = runtime.spawn(echo::<R>(server));
+            let computing = runtime.spawn(async move {
+                let mut buf = [7; MESSAGE];
+                while !stops.load(std::sync::atomic::Ordering::Relaxed) {
+                    write_all::<R>(&mut busy, &buf).await.unwrap();
+                    assert!(read_exact::<R>(&mut busy, &mut buf).await.unwrap());
+                    let start = Instant::now();
+                    while start.elapsed() < Duration::from_millis(5) {
+                        std::hint::spin_loop();
+                    }
+                }
+            });
+            let result = round_trips(&runtime, 1).await[..2].to_vec();
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            computing.await;
+            echoing.await;
+            result
+        }
+        "timer-busy" => {
+            // One task computes for 20 ms as soon as its timer fires. That of the other is due 3 ms later, and nothing else happens meanwhile.
+            let mut late = Vec::new();
+            for _ in 0..25 {
+                let (first, second) = (runtime.clone(), runtime.clone());
+                let computing = runtime.spawn(async move {
+                    first.sleep(Duration::from_millis(5)).await;
+                    let start = Instant::now();
+                    while start.elapsed() < Duration::from_millis(20) {
+                        std::hint::spin_loop();
+                    }
+                });
+                let time = Duration::from_millis(8);
+                let waiting = runtime.spawn(async move {
+                    let start = Instant::now();
+                    second.sleep(time).await;
+                    (start.elapsed() - time).as_nanos() as f64 / 1000.0
+                });
+                late.push(waiting.await);
+                computing.await;
+            }
+            vec![percentile(&mut late, 0.5), percentile(&mut late, 0.95)]
+        }
         "timers" => {
             // 10,000 at a time, each for 5 to 100 ms. How late, in microseconds.
             let mut late = Vec::new();

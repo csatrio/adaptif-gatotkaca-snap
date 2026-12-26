@@ -22,9 +22,11 @@ pub(crate) struct Worker {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// Has a task seat.
-    Seat,
-    /// Had one, and gave it away in `block_in_place`: leaves after this poll.
+    /// A worker, polling a task.
+    Polls,
+    /// A worker between two tasks: it looks for one, or for events.
+    Idle,
+    /// Was a worker, and gave its place away in `block_in_place`: leaves after this poll.
     Lent,
     /// The thread of local tasks, or of a current-thread runtime.
     Pinned,

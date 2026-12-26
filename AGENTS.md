@@ -110,8 +110,9 @@ User decisions (2026-12-26) unless marked otherwise.
    dev-dependencies included. Turn off default features that are not used.
 2. **Standard library first, then smol's code adapted to it.** A smol crate itself is a dependency only for polling the OS
    (`polling`). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`.
-3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: one admin thread for I/O, timers and
-   signals, and two pools of `adaptif-gatotkaca-threadpool`, one for async tasks and one for blocking calls.
+3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: two pools of `adaptif-gatotkaca-threadpool`,
+   one for async tasks and one for blocking calls. As in smol, a thread that waits polls for I/O, timers and signals itself, and one
+   admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
 4. **No unsafe code** unless justified, and then only in a crate made for that purpose: `task/` (adapted from
    `async-task`), `io/`, and the vendored files of `tokio-shim/`. Every other crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
    `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.

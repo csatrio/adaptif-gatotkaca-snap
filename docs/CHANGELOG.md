@@ -26,6 +26,10 @@ What each tag changed, newest first.
 ### Changed
 - A task woken by a running task runs next on the same thread, after that poll, as in tokio.
 - Shutting down a stream twice is no error, as in tokio.
+- A thread that waits polls for I/O, timers and signals itself, as in smol; the admin thread steps in when nobody does. A round trip over TCP
+  takes 12.8 µs instead of 17.6.
+- The workers start with the first task.
+- Each worker has a lane of tasks, and the others steal from it. The one queue behind a lock is for overflow and for other threads.
 
 ### Fixed
 - `task`: an awaiter whose waker panics when woken and again when dropped aborted the process; one whose waker panics when cloned lost

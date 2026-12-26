@@ -20,12 +20,13 @@ use crate::sync::lock;
 #[derive(Debug)]
 pub struct SnapRuntime {
     handle: SnapHandle,
-    /// The one thread that waits for I/O, timers and signals. `None` once it was joined.
+    /// The thread that waits for I/O, timers and signals when no other does. `None` once it was joined.
     admin: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
 impl SnapRuntime {
-    /// A runtime whose tasks run on a pool of threads. By default there is one worker for each CPU.
+    /// A runtime whose tasks run on a pool of threads, started with the first task. By default there is one worker for each
+    /// CPU; [`worker_threads`](RuntimeConfig::worker_threads) sets another number.
     ///
     /// # Errors
     ///

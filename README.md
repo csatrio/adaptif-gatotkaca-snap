@@ -32,8 +32,10 @@ assert_eq!(runtime.block_on(task)?, 42);
 - **Few dependencies.** The Rust standard library comes first.
 - **smol's code, adapted onto the standard library.** [PARITY.md](PARITY.md) lists how smol works and what snap does. The only smol crate
   is `polling`.
-- **Threads:** one for I/O, timers and signals; a pool for async tasks, where one thread serves any number of waiting tasks; a pool for
-  blocking calls.
+- **Threads:** a pool for async tasks, where one thread serves any number of waiting tasks; a pool for blocking calls. A thread that waits
+  polls for I/O, timers and signals itself, as in smol, and one more steps in when all are busy.
+- **One worker for each CPU by default.** `RuntimeConfig::worker_threads` sets another number. With one, a task that blocks its thread stops
+  them all.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
 - **Both thread pools:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
 - **No unsafe code**, except in the crates made for it, `task/` and `io/`, and in the files of tokio in `tokio-shim/`.

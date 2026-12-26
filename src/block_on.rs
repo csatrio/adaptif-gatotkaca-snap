@@ -1,20 +1,21 @@
-//! Drives one future on the calling thread.
+//! Drives one future on the calling thread, which polls the reactor while it waits, as in async-io.
 
 use std::future::Future;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
-use std::thread::{self, Thread};
+
+use adaptif_gatotkaca_snap_io::Parker;
 
 use crate::budget;
 use crate::context;
 use crate::executor::Executor;
 use crate::handle::SnapHandle;
 
-/// Unparks the thread, and says that it was the future that was woken: others unpark the thread too.
+/// Wakes the thread, and says that it was the future that was woken: others wake the thread too.
 struct Woken {
-    thread: Thread,
+    thread: Waker,
     woken: AtomicBool,
 }
 
@@ -25,7 +26,7 @@ impl Wake for Woken {
 
     fn wake_by_ref(self: &Arc<Self>) {
         if !self.woken.swap(true, Ordering::AcqRel) {
-            self.thread.unpark();
+            self.thread.wake_by_ref();
         }
     }
 }
@@ -38,28 +39,25 @@ pub(crate) fn block_on<F: Future>(executor: &Arc<Executor>, future: F) -> F::Out
     let _current = context::enter(SnapHandle::of(executor.clone()));
     let _worker = context::set_worker(None);
     let mut future = pin!(future);
-    let woken = Arc::new(Woken { thread: thread::current(), woken: AtomicBool::new(true) });
+    let parker = Parker::new(&executor.reactor);
+    let woken = Arc::new(Woken { thread: parker.waker().clone(), woken: AtomicBool::new(true) });
     let waker = Waker::from(woken.clone());
     let mut cx = Context::from_waker(&waker);
-    let mut driver = executor.drive();
+    let mut driver = executor.drive(&parker);
     loop {
         if woken.woken.swap(false, Ordering::AcqRel)
             && let Poll::Ready(output) = budget::with_full(|| future.as_mut().poll(&mut cx))
         {
             return output;
         }
-        if let Some(driver) = &driver {
-            driver.run_some();
-            // An unpark that comes after this look at the queue makes `park` return at once.
-            if driver.has_tasks() {
-                continue;
-            }
+        if driver.as_ref().is_some_and(|driver| driver.run_some()) {
+            parker.poll();
+            continue;
         }
-        if !woken.woken.load(Ordering::Acquire) {
-            thread::park();
-        }
+        // Returns at once, after a look for events, if something was woken since the last time.
+        parker.park(None);
         if driver.is_none() {
-            driver = executor.drive();
+            driver = executor.drive(&parker);
         }
     }
 }

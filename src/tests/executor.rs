@@ -119,7 +119,7 @@ fn a_poll_that_uses_up_the_park_token_loses_no_wake_up() {
     });
 }
 
-/// The point of the seats: tasks that wait hold no thread.
+/// The point of the workers: tasks that wait hold no thread.
 #[test]
 fn one_thread_runs_ten_thousand_tasks_that_wait_at_once() {
     in_time(|| {
@@ -146,9 +146,57 @@ fn one_thread_runs_ten_thousand_tasks_that_wait_at_once() {
             assert_eq!(output, number);
             threads.extend([before, after]);
         }
-        // One seat. The pool may hand the seat to another of its threads after a pause, never to two at a time; it has at most one
-        // spare thread, so there are few.
-        assert!(threads.len() <= 3, "{} threads for one seat", threads.len());
+        assert_eq!(threads.len(), 1);
+    });
+}
+
+/// `PARITY.md`, T2.
+#[test]
+fn there_is_a_worker_for_each_cpu_by_default_and_they_start_with_the_first_task() {
+    in_time(|| {
+        let rt = SnapRuntime::new(&RuntimeConfig::default()).expect("threads");
+        let cpus = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+        assert_eq!(rt.handle().worker_count(), cpus);
+        rt.block_on(async {});
+        thread::sleep(Duration::from_millis(5));
+        assert_eq!(rt.handle().executor.places(), (0, 0));
+        assert!(rt.block_on(rt.handle().spawn(async {})).is_ok());
+        eventually("all of them sleep", || rt.handle().executor.places() == (cpus, 0));
+    });
+}
+
+/// More than a lane holds, from a task: the rest goes through the shared queue. Then a worker that blocks must not keep them.
+#[test]
+fn a_task_may_spawn_more_than_its_lane_holds() {
+    in_time(|| {
+        for workers in [1, 4] {
+            let rt = runtime(workers, 2);
+            let handle = rt.handle();
+            let ran = Arc::new(AtomicUsize::new(0));
+            let seen = ran.clone();
+            let spawning = rt.handle().spawn(async move {
+                let tasks: Vec<_> = (0..3000)
+                    .map(|_| {
+                        let seen = seen.clone();
+                        handle.spawn(async move { seen.fetch_add(1, SeqCst) })
+                    })
+                    .collect();
+                if workers > 1 {
+                    // All but the last, which is next on this thread, are taken from it by the others.
+                    let start = Instant::now();
+                    while seen.load(SeqCst) < 2999 && start.elapsed() < PATIENCE {
+                        thread::yield_now();
+                    }
+                }
+                let before = seen.load(SeqCst);
+                for task in tasks {
+                    assert!(task.await.is_ok());
+                }
+                before
+            });
+            assert_eq!(rt.block_on(spawning).expect("it ends"), if workers > 1 { 2999 } else { 0 });
+            assert_eq!(ran.load(SeqCst), 3000);
+        }
     });
 }
 
@@ -183,7 +231,7 @@ fn tasks_start_in_the_order_they_were_spawned() {
         let rt = runtime(1, 1);
         let order = Arc::new(Mutex::new(Vec::new()));
         let gate = Gate::default();
-        // Keeps the one seat until all are queued.
+        // Keeps the one worker until all are queued.
         let (hold, held) = channel::<()>();
         let first = rt.handle().spawn(async move { held.recv().is_err() });
         let tasks: Vec<_> = (0..100)
@@ -201,7 +249,7 @@ fn tasks_start_in_the_order_they_were_spawned() {
     });
 }
 
-/// `PARITY.md`, E6: also with a free seat, so that what the task goes on to do is seen as a whole.
+/// `PARITY.md`, E6: also with a free worker, so that what the task goes on to do is seen as a whole.
 #[test]
 fn a_task_woken_by_a_task_runs_next_on_its_thread() {
     in_time(|| {
@@ -280,9 +328,11 @@ fn a_woken_task_runs_on_the_budget_that_its_waker_left() {
         for (used, expected) in [(1, ["first", "woken", "queued"]), (128, ["first", "queued", "woken"])] {
             let rt = runtime(1, 1);
             let order = Arc::new(Mutex::new(Vec::new()));
-            // Keeps the one seat until both are queued.
+            // Keeps the one worker until both are queued, and has left the shared queue before they come.
             let (hold, held) = channel::<()>();
-            let holder = rt.handle().spawn(async move { held.recv().is_err() });
+            let (runs, is_running) = channel();
+            let holder = rt.handle().spawn(async move { runs.send(()).is_ok() && held.recv().is_err() });
+            is_running.recv().expect("it runs");
             let (handle, theirs) = (rt.handle(), order.clone());
             let first = rt.handle().spawn(async move {
                 for _ in 0..used {
@@ -302,9 +352,9 @@ fn a_woken_task_runs_on_the_budget_that_its_waker_left() {
     });
 }
 
-/// With one thread to spare, one of the two keeps its seat and blocks it.
+/// With one thread to spare, one of the two keeps its place and blocks it.
 #[test]
-fn a_task_spawned_before_block_in_place_runs_also_when_the_seat_is_kept() {
+fn a_task_spawned_before_block_in_place_runs_also_when_the_place_is_kept() {
     in_time(|| {
         for _ in 0..20 {
             let rt = runtime(2, 1);
@@ -326,7 +376,7 @@ fn a_task_spawned_before_block_in_place_runs_also_when_the_seat_is_kept() {
             for task in tasks {
                 assert!(rt.block_on(task).expect("it ends"));
             }
-            eventually("the seats are given back", || rt.handle().executor.seats() == (2, 0));
+            eventually("every place is taken again, and they sleep", || rt.handle().executor.places() == (2, 0));
         }
     });
 }
@@ -391,7 +441,7 @@ fn every_worker_may_block_in_place_for_a_task_that_is_not_started() {
                     let (sender, receiver) = channel();
                     let inner = handle.spawn(async move { sender.send(7).is_ok() });
                     let got = handle.block_in_place(|| receiver.recv());
-                    // Twice in one poll: the seat is gone already.
+                    // Twice in one poll: the place is gone already.
                     handle.block_in_place(|| ());
                     assert!(inner.await.expect("it ends"));
                     got.ok()
@@ -401,8 +451,8 @@ fn every_worker_may_block_in_place_for_a_task_that_is_not_started() {
         for task in tasks {
             assert_eq!(rt.block_on(task).expect("it ends"), Some(7));
         }
-        // The seats are back, and no more of them than before.
-        eventually("the seats are given back", || rt.handle().executor.seats() == (2, 0));
+        // As many workers as before.
+        eventually("every place is taken again, and they sleep", || rt.handle().executor.places() == (2, 0));
     });
 }
 

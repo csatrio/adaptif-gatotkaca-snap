@@ -92,7 +92,7 @@ check-cross:
         pids="${pids:-} $!"; \
     done; for pid in $pids; do wait "$pid"; done
 
-# Snap against the real tokio and smol: speed, then build times. About four minutes, on a machine that does nothing else.
+# Snap against the real tokio and smol: speed, then build times. About seven minutes, on a machine that does nothing else.
 bench rounds="5":
     python3 -I web-tests/bench/run.py speed {{ rounds }}
     python3 -I web-tests/bench/run.py build {{ rounds }}

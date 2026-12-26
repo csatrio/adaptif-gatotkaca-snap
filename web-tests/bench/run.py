@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Compares snap with the real tokio and smol: `just bench`. About four minutes; let the machine do nothing else meanwhile.
+"""Compares snap with the real tokio and smol: `just bench`. About seven minutes; let the machine do nothing else meanwhile.
 
     run.py speed|build [rounds]
 
 `speed`: every case of src/main.rs, each time in a new process, the runtimes in turn. `build`: how long cargo takes for a small program on
-each, without sccache. Both print the median of the rounds and, in brackets, the least and the most.
+each, without sccache, then with one of our own whose cache is emptied first, then with that cache full. Both print the median of the rounds
+and, in brackets, the least and the most.
 """
 import os
 import pathlib
@@ -27,6 +28,8 @@ CASES = {
     "wake-64": ["one task wakes another, 64 pairs, ns"],
     "tcp-1": ["TCP round trip, 1 connection, median, µs", "TCP round trip, 1 connection, 99th percentile, µs"],
     "tcp-64": ["TCP round trip, 64 connections, 99th percentile, µs", "time per round trip, 64 connections together, µs"],
+    "tcp-busy": ["TCP round trip while a task of another connection computes, median, µs", "the same, 99th percentile, µs"],
+    "timer-busy": ["a timer while another task computes: late by, median, µs", "the same, 95th percentile, µs"],
     "timers": ["10,000 timers: late by, median, µs", "10,000 timers: late by, 99th percentile, µs"],
     "timeout": ["a timeout that does not fire, ns"],
     "blocking": ["a blocking call, there and back, µs"],
@@ -98,12 +101,30 @@ def build(rounds):
         tree = subprocess.run(["cargo", "tree", "-q", "--prefix", "none", "-e", "normal,build"], cwd=folder, env=environment, check=True, stdout=subprocess.PIPE, text=True)
         crates[runtime] = [len({line.split()[0] for line in tree.stdout.splitlines() if line.strip()}) - 1]
 
-    def cargo(runtime, *arguments):
+    def cargo(runtime, *arguments, using=environment):
         start = time.monotonic()
-        subprocess.run(["cargo", "build", "-q", "--offline", *arguments], cwd=folders[runtime], env=environment, check=True)
+        subprocess.run(["cargo", "build", "-q", "--offline", *arguments], cwd=folders[runtime], env=using, check=True)
         return time.monotonic() - start
 
+    # A server and a cache of our own: the user's cache serves other projects, and is neither used nor emptied.
+    sccache = shutil.which("sccache")
+    cache = TARGET / "sccache"
+    cached = {**environment, "RUSTC_WRAPPER": sccache or "", "SCCACHE_DIR": str(cache), "SCCACHE_SERVER_PORT": "4327"}
+
+    def server(action):
+        subprocess.run([sccache, action], env=cached, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def with_sccache(runtime, empty):
+        if empty:
+            server("--stop-server")
+            shutil.rmtree(cache, ignore_errors=True)
+            server("--start-server")
+        shutil.rmtree(folders[runtime] / "target", ignore_errors=True)
+        return cargo(runtime, using=cached)
+
     kinds = ["clean debug build, s", "debug build after a change to the program, s", "clean release build, s"]
+    if sccache:
+        kinds += ["clean debug build, sccache emptied before, s", "clean debug build, everything in sccache, s"]
     results = {kind: {runtime: [] for runtime in RUNTIMES} for kind in kinds}
     for turn in range(rounds):
         for runtime in RUNTIMES[turn % 3 :] + RUNTIMES[: turn % 3]:
@@ -113,6 +134,11 @@ def build(rounds):
             (folders[runtime] / "src" / "main.rs").touch()
             results[kinds[1]][runtime].append(cargo(runtime))
             results[kinds[2]][runtime].append(cargo(runtime, "--release"))
+            if sccache:
+                results[kinds[3]][runtime].append(with_sccache(runtime, empty=True))
+                results[kinds[4]][runtime].append(with_sccache(runtime, empty=False))
+    if sccache:
+        server("--stop-server")
     table(f"Building, {rounds} rounds", [("crates it depends on", crates), *results.items()])
 
 

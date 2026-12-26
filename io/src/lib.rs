@@ -1,9 +1,10 @@
-//! The reactor of Gatotkaca Snap: sockets, timers and signals, watched by one thread.
+//! The reactor of Gatotkaca Snap: sockets, timers and signals, watched by whichever thread has nothing else to do.
 //!
 //! Adapted from [`async-io`](https://github.com/smol-rs/async-io) and [`async-net`](https://github.com/smol-rs/async-net), whose behaviour it
-//! keeps. The differences: a [`Reactor`] is a value and not a static, one thread runs it, and it can be stopped.
+//! keeps. The differences: a [`Reactor`] is a value and not a static, and it can be stopped.
 
 mod connect;
+mod driver;
 mod reactor;
 mod readiness;
 mod signals;
@@ -13,6 +14,7 @@ mod source;
 mod sys;
 
 pub use connect::{ListenConfig, bind_tcp};
+pub use driver::Parker;
 pub use reactor::{Reactor, Stopped};
 pub use readiness::{Readiness, Registration};
 pub use signals::SignalListener;

@@ -5,18 +5,31 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 
 ## Threads
 
-- `snap-admin`, one thread for each runtime: waits for I/O, timers and signals, and wakes the tasks that wait for them.
-- `snap-task`, a `GkThreadPool`: polls tasks. Ready tasks wait in one `VecDeque`; at most `workers` threads, the seats, each take
-  a task, poll it once and take the next. A task woken by a running one is next on the same thread, ahead of the queue. A task that waits holds no thread, so one thread serves any number of them.
+- Whoever waits polls: a worker without a task, a thread of local tasks, or one in `block_on` waits for I/O, timers and signals itself, and
+  goes on with what it saw. One at a time does; the others sleep. After 500 µs without an event of its own a thread leaves it to the next.
+- `snap-admin`, one thread for each runtime: polls when nobody else does, for example while every worker computes.
+- `snap-task`, a `GkThreadPool`: polls tasks. `workers` long jobs of it, one for each CPU by default, started with the first task, each take a task, poll
+  it once and take the next. A task woken by a running one is next on the same thread. A task that waits holds no thread, so one thread
+  serves any number of them.
 - `snap-blocking`, a second `GkThreadPool`: `spawn_blocking`. More calls than threads wait in the pool's own queue.
-- One thread for each worker index, a long job of `snap-task` started on first use: futures that are not `Send`.
-- A current-thread runtime has no seats: the thread in `block_on` runs the queue.
+- One more thread for each worker index, a long job of `snap-task` started on first use: futures that are not `Send`.
+- A current-thread runtime has no workers: the thread in `block_on` runs the queue.
+
+## The way of a task
+
+1. Woken or spawned by a running task: next on the same thread. A second one moves the first to the worker's lane.
+2. Woken by an event that a worker saw: that worker's lane.
+3. From any other thread, or when a lane is full (512): the shared queue.
+
+A worker looks into its lane, the shared queue, and the lanes of the others, and takes half of what it finds there; every 64 tasks it takes
+from the shared queue as well. Each lane has a lock of its own, which two threads want at once only when one steals.
 
 ## Modules
 
 | Module | Holds |
 |---|---|
-| `executor` | the queue, the seats, pinned threads, the list of living tasks, shutdown |
+| `executor` | the workers, pinned threads, the list of living tasks, shutdown |
+| `queues` | a lane for each worker, the shared queue, stealing, and which worker is woken |
 | `block_on` | one future on the calling thread, and the queue of a current-thread runtime |
 | `context` | thread-locals: the current runtime, and which worker a thread is |
 | `budget` | 128 operations per poll |
@@ -30,7 +43,7 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 
 - `task/`: what an executor is built from. `spawn` gives a `Runnable` (one poll) and a `JoinHandle`; a `Schedule` receives the task
   whenever it is woken, and is told when its future is gone.
-- `io/`: the reactor that `snap-admin` runs, adapted from async-io on `polling`: `Async` sockets, timers, signals, and the interface's
+- `io/`: the reactor, and the `Parker` with which a thread waits and polls it, adapted from async-io on `polling`: `Async` sockets, timers, signals, and the interface's
   readiness. It starts no thread.
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. `io` and most of `time` are tokio's files; `sync` is written on std's locks;
   `runtime`, `task`, `net` and `Sleep` are thin over snap. Nothing depends on it, and `cargo build` leaves it out.
