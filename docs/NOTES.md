@@ -93,3 +93,43 @@ changed 2.10, then 1.76; build and run after a change to `io` 2.90, then 2.48. W
 | just, jq, python3, shellcheck, shfmt | 1.21.0, 1.7, 3.12.3, 0.9.0, 3.8.0 |
 | sccache, mold | 0.23.0, not installed |
 | Installed by this work | the toolchains 1.100.1 and nightly, which `rustup` fetched when they were first called |
+
+## The client programs of gatotkaca-web's tests on the Linux machine, 2026-12-27
+
+`gatotkaca-web` at `9983d88`. A test whose program is missing prints `skipped:` and passes, so on this machine it proves nothing.
+
+| Program | Looked for as | Here |
+|---|---|---|
+| `curl` | on the path, with HTTP/2 for `http12_socket/clients.rs`; `curl.rs` takes any | present, 8.5.0, with HTTP/2 |
+| `curl` with HTTP/3 (`clients/curl.rs`) | `curl`, or one of two Homebrew paths, whose version names `HTTP3` | missing: 8.5.0 has no HTTP/3 |
+| Google Chrome (`clients/chrome.rs`) | the macOS app, `/usr/bin/google-chrome`, `/usr/bin/chromium` | present, 159.0.8154.112 |
+| Firefox (`clients/firefox.rs`) | the macOS app, `/usr/bin/firefox` | missing |
+| `nc` | on the path | present, OpenBSD netcat 1.226-1ubuntu2 |
+| `h2load` | on the path | missing |
+| `node`, with `WebSocket` | on the path | present, v24.15.0, with `WebSocket` |
+| `openssl` | on the path | present, 3.0.13 |
+| `python3` | on the path | present, 3.12.3 |
+| `gzip` (`curl/downloads.rs`, which expects it where `curl` is) | on the path | present, 1.12 |
+
+Counted on the real tokio with `--show-output` (`--no-fail-fast`, `--lib`):
+
+| Run | Message | Count |
+|---|---|---|
+| normal | `skipped: no curl with HTTP/3 on this machine` | 4 |
+| normal | `skipped: h2load cannot be started: No such file or directory (os error 2)` | 1 |
+| long | `skipped: no Firefox on this machine` | 4 |
+
+### What fails on Linux on the real tokio
+
+So `web-tests/gatotkaca-web.linux.names` is not recorded. The first two failed in 3 of 3 runs of `just web-baseline normal`.
+
+| Test | Failed | Cause |
+|---|---|---|
+| `gatotkaca-web-tests http12_socket::clients::curl_is_answered_whatever_it_asks` | 3 of 3 | `curl` 8.5.0 stops sending a header of 1,000,000 bytes after 131072, also to a plain server that reads all of it |
+| `gatotkaca-web-tests http12_socket::clients::nc_gets_a_whole_response_after_its_last_line` | 3 of 3 | OpenBSD `nc` does not shut its sending side down at the end of its input without `-N`, so the server keeps the connection and `nc` does not end |
+| `gatotkaca-web-tus disk::tests::removed::a_lost_upload_is_not_removed_while_the_disk_with_its_data_is_not_mounted` | 2 of 3; 40 of 40 alone | Linux's file times are coarse: two files written one after the other had the same time in 199 of 200 tries. `Disk::has_older_data` takes data with a time `<=` that of the record for data that was there before |
+
+### The names on Linux and macOS
+
+No difference was found. The names that ran in the normal tests on Linux, failed ones included, are those of `gatotkaca-web.darwin.names`;
+the 49 documentation tests are the same, and so are the 24 long ones, which all passed.
