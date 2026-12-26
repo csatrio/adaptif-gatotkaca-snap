@@ -111,7 +111,7 @@ User decisions (2026-12-26) unless marked otherwise.
    feature, proc macro or build script needs its reason in `docs/QA.md` (`docs/contracts/QA.md` for contracts),
    dev-dependencies included. Turn off default features that are not used.
 2. **Standard library first, then smol's code adapted to it.** A smol crate itself is a dependency only for polling the OS
-   (`polling`). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`.
+   (`polling`). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `task/` or `io/`, which are published on their own.
 3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: two pools of `adaptif-gatotkaca-threadpool`,
    one for async tasks and one for blocking calls. As in smol, a thread that waits polls for I/O, timers and signals itself, and one
    admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).

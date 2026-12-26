@@ -4,6 +4,12 @@ What each tag changed, newest first.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.0] - 2026-12-26
+
+The first release: `adaptif-gatotkaca-snap`, with its crates `-contracts`, `-task` and `-io`.
+
 ### Added
 - Workspace, `contracts` crate, rules, documents and recipes.
 - License files (`MIT OR Apache-2.0`).

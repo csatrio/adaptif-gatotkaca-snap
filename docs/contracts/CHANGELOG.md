@@ -2,7 +2,7 @@
 
 ## Changes
 
-### 2026-12-26
+### 0.1.0, 2026-12-26
 - Added: the crate skeleton.
 - Changed: `JoinError` keeps the panic's payload.
 

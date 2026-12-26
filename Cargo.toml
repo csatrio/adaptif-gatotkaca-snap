@@ -10,6 +10,8 @@ edition = "2024"
 rust-version = "1.89"
 authors = ["PT Adaptif Sinergi Dinamis"]
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/csatrio/adaptif-gatotkaca-snap"
+homepage = "https://adaptif.co.id/"
 
 # Every version is declared here, once. A member takes it with `workspace = true`.
 [workspace.dependencies]
@@ -49,6 +51,12 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["runtime", "executor", "async", "smol", "gatotkaca"]
+categories = ["asynchronous", "concurrency"]
+# The other documents, the scripts and the recipes are for work on the repository.
+include = ["/src/**/*.rs", "/tests/**/*.rs", "/README.md", "/PARITY.md", "/NOTICE", "/LICENSE-*"]
 
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true

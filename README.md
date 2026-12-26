@@ -9,6 +9,10 @@ We strive for correctness and robustness while giving snappy fast compile times.
 The runtime works and passes the behaviour tests of its interface on macOS. On Windows and Linux it is compiled, not yet run. A light
 tokio shim lets `gatotkaca-web`, the acceptance test, run on it.
 
+```sh
+cargo add adaptif-gatotkaca-snap adaptif-gatotkaca-runtime
+```
+
 ```rust
 use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapRuntime};

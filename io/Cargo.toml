@@ -6,6 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["reactor", "async", "networking", "timer", "gatotkaca"]
+categories = ["asynchronous", "network-programming"]
+# Rules for work on the repository, not part of the crate.
+exclude = ["AGENTS.md", "CLAUDE.md"]
 
 # Its tests are in `tests/`. Without these cargo builds and starts two empty runs for it (`just check-tests` sees that they stay empty).
 [lib]

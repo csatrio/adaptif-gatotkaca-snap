@@ -26,7 +26,7 @@ impl From<Stopped> for io::Error {
     }
 }
 
-/// One poller and what waits for it. Whoever has the [`Turn`] polls (`driver.rs`); everything else works from any thread.
+/// One poller and what waits for it. Whoever has the `Turn` polls (`driver.rs`); everything else works from any thread.
 #[derive(Debug)]
 pub struct Reactor {
     pub(crate) poller: Poller,
