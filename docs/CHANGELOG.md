@@ -15,6 +15,8 @@ What each tag changed, newest first.
 - The tests run on Linux.
 - `docs/QA.md` records that there is no TLS (R33) and that receives zero the spare capacity (R34).
 - `just check-cross` lints macOS too.
+- `just test-parity`, `just test-tokio` and `just check-vendored` pass on Linux. Of tokio's tests that exist only there, two are left out:
+  `epollhup` (`docs/QA.md`, R50) and `abstract_socket_name`, which uses `UnixStream::into_std`.
 
 ## [0.1.0] - 2026-12-26
 

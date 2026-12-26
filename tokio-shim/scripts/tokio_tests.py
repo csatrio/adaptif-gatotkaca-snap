@@ -31,7 +31,8 @@ MISSING = [
 # The same, where another type of the shim has a method of that name.
 MISSING_IN = {
     "udp": r"\.(poll_(recv|send)(_from|_to)?|try_(recv|send)\w*|readable|broadcast)\(",
-    "uds_stream": r"\.(try_\w+|readable|writable|poll_(read|write)_ready)\(|create_pair",
+    # `into_std`: only TCP streams have it, since gatotkaca-web does not need it of a Unix stream. The one test that uses it is Linux's.
+    "uds_stream": r"\.(try_\w+|readable|writable|poll_(read|write)_ready|into_std)\(|create_pair",
 }
 # Tests by name, for any other reason.
 SKIP = {
@@ -48,6 +49,10 @@ SKIP = {
         ["join_waker_panics_on_drop_after_completion", "join_waker_panics_on_wake_then_drop"],
         "want the waker dropped, and its panic, with the handle; snap drops it, and contains the panic, when it has woken it",
     ),
+    "uds_stream": {
+        "epollhup": "wants an error of connect when the listener closes meanwhile; on Linux it succeeds and the first use fails, as async-net's "
+        "(PARITY.md, N9)"
+    },
     "task_abort": {"test_abort_task_that_panics_on_drop_returned": "snap reports the task as cancelled, not as panicked (PARITY.md, K11)"},
 }
 # Helpers of tests that are left out, which do not compile either; and the socket options at the end of `udp.rs`.

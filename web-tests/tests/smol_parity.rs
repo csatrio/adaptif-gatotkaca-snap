@@ -121,6 +121,12 @@ fn the_flags_of_the_sockets() {
     assert_eq!(flags(snap_client.0.get_ref()), flags(&smol_client));
     assert_eq!(flags(snap_server.0.get_ref()), flags(&smol_server));
     assert!(flags(&smol_client).contains("NONBLOCK") && flags(&smol_client).contains("CLOEXEC"));
+    // All there is on Linux, which has no `SO_NOSIGPIPE`.
+    if cfg!(target_os = "linux") {
+        for socket in [flags(&smol_client), flags(&smol_server)] {
+            assert_eq!(socket, "OFlags(NONBLOCK | RDWR) FdFlags(CLOEXEC) nodelay=false");
+        }
+    }
 }
 
 /// N7: closing the write side, once and twice, and writing after it.
@@ -139,6 +145,10 @@ fn closing_and_writing_after_it() {
     let end = block_on(server.read(&mut [0; 8])).unwrap();
     let snap = (first, end, kind(block_on(client.write(b"x"))), close(&client), kind(client.0.get_ref().flush()));
     assert_eq!(snap, smol);
+    // The last but one: closing twice is no error on Linux, unlike on macOS.
+    if cfg!(target_os = "linux") {
+        assert_eq!(smol, (Ok(()), 0, Err(io::ErrorKind::BrokenPipe), Ok(()), Ok(())));
+    }
 }
 
 /// N6: writing to a peer that is gone, until it shows.
@@ -235,10 +245,61 @@ fn unix_connects_that_fail() {
         }
     }
     let smol = first_failure.expect("the queue fills up");
+    // Linux refuses the connect with `EAGAIN`, which looks as if it went on; the socket has no peer then.
+    if cfg!(target_os = "linux") {
+        assert_eq!(smol, Err(io::ErrorKind::NotConnected));
+    }
     let snap = block_on(connect_or_timeout(Box::pin(Async::<UnixStream>::connect(reactor(), &addr))));
     assert_eq!(snap.map_or(Ok(()), kind), smol);
     for path in [left, file, full] {
         let _ = std::fs::remove_file(path);
+    }
+}
+
+/// N9: a Unix listener that closes while the connection waits in its queue: what connect says, then two reads and a write.
+#[test]
+fn a_unix_listener_that_closes_during_the_connect() {
+    type Seen = (Result<(), io::ErrorKind>, [Option<Result<usize, io::ErrorKind>>; 3]);
+    /// Polls `connect` once, closes the listener, and gives the end of `connect`.
+    async fn close_during<T>(listener: UnixListener, connect: impl Future<Output = io::Result<T>>) -> io::Result<T> {
+        let mut connect = Box::pin(connect);
+        assert!(futures_lite::future::poll_once(&mut connect).await.is_none(), "it waits at first");
+        drop(listener);
+        connect.await
+    }
+    fn bytes(result: Option<io::Result<usize>>) -> Option<Result<usize, io::ErrorKind>> {
+        result.map(|result| result.map_err(|error| error.kind()))
+    }
+    let path = temp("closes");
+    let smol: Seen = block_on(async {
+        let listener = UnixListener::bind(&path).unwrap();
+        let mut stream = match close_during(listener, async_net::unix::UnixStream::connect(&path)).await {
+            Ok(stream) => stream,
+            Err(error) => return (Err(error.kind()), [None; 3]),
+        };
+        let first = bytes(connect_or_timeout(Box::pin(stream.read(&mut [0; 8]))).await);
+        let second = bytes(connect_or_timeout(Box::pin(stream.read(&mut [0; 8]))).await);
+        (Ok(()), [first, second, bytes(connect_or_timeout(Box::pin(stream.write(b"x"))).await)])
+    });
+    std::fs::remove_file(&path).unwrap();
+    let snap: Seen = block_on(async {
+        let listener = UnixListener::bind(&path).unwrap();
+        let addr = UnixSocketAddr::from_pathname(&path).unwrap();
+        let mut stream = match close_during(listener, Async::<UnixStream>::connect(reactor(), &addr)).await {
+            Ok(stream) => Snap::new(stream),
+            Err(error) => return (Err(error.kind()), [None; 3]),
+        };
+        let first = bytes(connect_or_timeout(Box::pin(stream.read(&mut [0; 8]))).await);
+        let second = bytes(connect_or_timeout(Box::pin(stream.read(&mut [0; 8]))).await);
+        (Ok(()), [first, second, bytes(connect_or_timeout(Box::pin(stream.write(b"x"))).await)])
+    });
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(snap, smol);
+    // Linux resets a connection that waits in the queue of a listener that closes. Connect does not see it, the first use does. On macOS the
+    // connection outlives its listener, says the comment at tokio's `epollhup`.
+    if cfg!(target_os = "linux") {
+        let used = [Some(Err(io::ErrorKind::ConnectionReset)), Some(Ok(0)), Some(Err(io::ErrorKind::BrokenPipe))];
+        assert_eq!(smol, (Ok(()), used));
     }
 }
 
