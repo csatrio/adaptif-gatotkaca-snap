@@ -82,6 +82,82 @@ incremental: snap 0.84 s, tokio 2.22, smol 0.98; in release mode 2.46, 7.04 and 
 The tests of the workspace, 223, before and after they were put together (R31), medians of 5: a clean build 4.13 s, then 4.00; a run with nothing
 changed 2.10, then 1.76; build and run after a change to `io` 2.90, then 2.48. What is left of the run is mostly tests that wait for real timers.
 
+## Benchmark on Linux, 2026-12-27
+
+`just bench 5` on AMD Ryzen 5 4600G with Radeon Graphics (6 cores, 12 threads), 38 GiB, Linux 7.0.0-56-generic, Rust 1.100.1, release profile.
+Linker: mold 2.30.0, through the Justfile's RUSTFLAGS. sccache: 0.20.1. CPU governor: `schedutil`. Load before the run: 0.59, 1.65, 1.57. Snap at
+`68ccac7`, tokio 1.55.0, smol 2.0.2 with `SMOL_THREADS` set to the same number of threads. The median of 5 processes, with the least and the most
+in brackets. Smaller is better everywhere. These are figures of this machine; they are not to be compared with those of the M3 above. It is a
+desktop with its programs open, and not the machine of "The Linux machine" below. Its `~/.cargo/config.toml` builds dependencies without debug
+information in the dev profile, for all three alike.
+
+This is the second run, kept because the load was lower (the first began at 0.75 and ended at 4.24). It is not steadier: in both, 14 of the 32
+speed rows have a spread (most minus least, over the median) above 20 % for at least one of the three, most of them with 12 threads. The clean
+builds are within 10 %; of the build after a change, tokio's is 14 %, which is 0.03 s.
+
+One thread for tasks:
+
+| | snap | tokio | smol |
+|---|---|---|---|
+| spawn and await a task, ns | 305 (298–307) | 315 (308–318) | 175 (174–176) |
+| poll a task that is ready again, 64 tasks, ns | 88.3 (88.3–88.3) | 53.6 (53.5–57.2) | 83.5 (83.3–84.0) |
+| one task wakes another, 1 pair, ns | 102 (102–103) | 73.8 (73.2–77.7) | 117 (117–117) |
+| one task wakes another, 64 pairs, ns | 102 (102–102) | 72.0 (71.7–72.8) | 115 (115–116) |
+| TCP round trip, 1 connection, median, µs | 15.4 (15.4–15.5) | 13.7 (13.6–13.8) | 15.6 (15.6–15.7) |
+| TCP round trip, 1 connection, 99th percentile, µs | 20.7 (20.0–23.0) | 18.4 (18.3–18.8) | 20.6 (20.6–24.3) |
+| TCP round trip, 64 connections, 99th percentile, µs | 1105 (1022–1485) | 952 (934–1128) | 1141 (964–1291) |
+| time per round trip, 64 connections together, µs | 14.2 (13.9–15.0) | 13.1 (12.9–13.4) | 15.0 (13.7–15.4) |
+| TCP round trip while a task of another connection computes, median, µs | 5068 (5066–5075) | 5036 (5028–5044) | 5073 (5066–5082) |
+| the same, 99th percentile, µs | 5267 (5119–5270) | 10077 (10036–10078) | 5201 (5136–5261) |
+| a timer while another task computes: late by, median, µs | 17150 (17109–17295) | 18213 (18122–18292) | 17147 (17130–17287) |
+| the same, 95th percentile, µs | 17341 (17319–17369) | 18347 (18319–18411) | 17359 (17322–17376) |
+| 10,000 timers: late by, median, µs | 6.12 (6.11–6.13) | 1118 (1088–1163) | 6.11 (6.06–6.15) |
+| 10,000 timers: late by, 99th percentile, µs | 14.2 (11.3–15.2) | 2084 (2031–2103) | 11.3 (9.43–13.6) |
+| a timeout that does not fire, ns | 131 (129–134) | 114 (113–116) | 156 (155–157) |
+| a blocking call, there and back, µs | 8.77 (8.56–8.90) | 13.4 (7.79–19.8) | 12.9 (11.3–14.9) |
+
+12 threads:
+
+| | snap | tokio | smol |
+|---|---|---|---|
+| spawn and await a task, ns | 588 (480–788) | 384 (340–425) | 577 (303–606) |
+| poll a task that is ready again, 64 tasks, ns | 34.5 (33.5–38.0) | 16.3 (14.8–19.8) | 127 (126–128) |
+| one task wakes another, 1 pair, ns | 218 (192–244) | 134 (131–134) | 199 (169–205) |
+| one task wakes another, 64 pairs, ns | 30.5 (29.8–31.4) | 14.1 (12.8–16.1) | 127 (127–128) |
+| TCP round trip, 1 connection, median, µs | 15.7 (15.6–15.7) | 13.8 (13.8–13.9) | 34.1 (33.6–34.8) |
+| TCP round trip, 1 connection, 99th percentile, µs | 22.2 (20.2–22.3) | 18.8 (18.2–20.7) | 50.7 (48.2–53.8) |
+| TCP round trip, 64 connections, 99th percentile, µs | 913 (906–921) | 863 (853–935) | 916 (898–935) |
+| time per round trip, 64 connections together, µs | 4.44 (4.37–4.70) | 3.78 (3.38–4.20) | 4.18 (4.00–4.62) |
+| TCP round trip while a task of another connection computes, median, µs | 15.6 (15.6–15.7) | 14.0 (14.0–14.0) | 30.4 (30.0–30.4) |
+| the same, 99th percentile, µs | 27.4 (24.8–50.4) | 28.8 (25.0–33.4) | 46.5 (46.0–51.7) |
+| a timer while another task computes: late by, median, µs | 79.9 (77.4–102) | 18180 (18104–18269) | 79.7 (41.8–103) |
+| the same, 95th percentile, µs | 172 (139–365) | 18320 (18277–18418) | 166 (94.4–186) |
+| 10,000 timers: late by, median, µs | 13.8 (8.10–17.1) | 1089 (1068–1128) | 20.8 (14.8–22.6) |
+| 10,000 timers: late by, 99th percentile, µs | 2138 (1315–2417) | 2068 (1989–2155) | 112 (63.8–124) |
+| a timeout that does not fire, ns | 130 (129–131) | 135 (121–142) | 170 (157–180) |
+| a blocking call, there and back, µs | 9.20 (8.30–12.9) | 10.6 (10.1–13.4) | 10.9 (9.68–17.0) |
+
+Building a program that spawns one task:
+
+| | snap | tokio | smol |
+|---|---|---|---|
+| crates it depends on | 13.0 (13.0–13.0) | 8.00 (8.00–8.00) | 33.0 (33.0–33.0) |
+| clean debug build, s | 4.23 (4.22–4.32) | 4.21 (4.20–4.27) | 3.96 (3.94–4.29) |
+| debug build after a change to the program, s | 0.21 (0.21–0.21) | 0.21 (0.20–0.23) | 0.21 (0.21–0.22) |
+| clean release build, s | 5.00 (4.93–5.16) | 5.50 (5.47–5.57) | 4.95 (4.91–5.15) |
+| clean debug build, sccache emptied before, s | 5.04 (4.93–5.07) | 5.14 (5.08–5.42) | 4.94 (4.93–5.01) |
+| clean debug build, everything in sccache, s | 1.55 (1.52–1.62) | 0.63 (0.62–0.66) | 0.59 (0.57–0.59) |
+
+Building: snap's clean debug build has the largest median of the three, by less than the spread against tokio; its clean release build is faster
+than tokio's and level with smol's; with everything in sccache it is the slowest by far. Running: tokio is ahead of snap in polling, waking and
+the median round trip of 1 connection, with 1 thread and with 12, and snap is ahead of smol in waking with one thread and in that round trip with
+12; snap's median timer is far less late than tokio's, as smol's is, but with 12 threads the 99th percentile of 10,000 timers is as late on snap
+as on tokio, and not on smol. The order of the three is that of macOS for the number of crates, for spawning, a timeout and 64 connections with
+one thread, for polling and waking 64 pairs with all threads, and in that tokio's median timer is the latest. It is another one for polling and
+waking with one thread and for the round trip of 1 connection (the median, and with one thread the 99th percentile too), where snap was first and
+tokio is here, for the 99th percentile of the round trip while another task computes with one thread, where the three were level and tokio is far
+behind snap and smol here, and for the clean builds without sccache, where snap was ahead of tokio in debug and of smol in release.
+
 ## The Linux machine, 2026-12-27
 
 | | |
