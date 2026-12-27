@@ -8,12 +8,16 @@ What each tag changed, newest first.
 - `SnapHandle` implements `contracts::task::Spawn`.
 - `just check-msrv`: the libraries build with Rust 1.89.
 - The benchmark and build times on Linux (`docs/NOTES.md`).
+- `io`, on Windows: `recv_cut` and `recv_from_cut`, which receive a UDP datagram and cut one that is longer than the buffer.
+- A test that Ctrl-C reaches a listener on Windows.
 
 ### Fixed
 - A cancellation token no longer clones the waker of a waiting task under its lock.
 - Tests that failed now and then on a busy machine. Three did not wait for what they asserted: the order of woken tasks, the end of a task
   that nobody awaits, and the drop of an aborted task pinned to a thread. Two started their stopwatch after the timer, one of them seen to
   fail. One yielded in each of its 20,000 steps and ran past its limit of 10 s. `just stress` and `just miri` pass on Linux.
+- On Windows, a receive of a UDP datagram longer than the spare capacity of the buffer gave an error and lost what fitted. It is cut, as the
+  runtime interface says and as on unix.
 
 ### Changed
 - The tests run on Linux.
@@ -24,6 +28,7 @@ What each tag changed, newest first.
 - `just check-cross` lints macOS too.
 - `just test-parity`, `just test-tokio` and `just check-vendored` pass on Linux. Of tokio's tests that exist only there, two are left out:
   `epollhup` (`docs/QA.md`, R50) and `abstract_socket_name`, which uses `UnixStream::into_std`.
+- The tests run on Windows.
 
 ## [0.1.0] - 2026-12-26
 

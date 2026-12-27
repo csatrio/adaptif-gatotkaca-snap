@@ -209,6 +209,22 @@ fn udp_send_recv() -> io::Result<()> {
     })
 }
 
+/// The sender's address over IPv6. Over IPv4 it is in the library's `tests/runtime/snap.rs`, with datagrams that are cut.
+#[cfg(windows)]
+#[test]
+fn a_datagram_that_is_cut_has_its_sender_over_ipv6() -> io::Result<()> {
+    use adaptif_gatotkaca_snap_io::recv_from_cut;
+    let (first, second) = (UdpSocket::bind("[::1]:0")?, UdpSocket::bind("[::1]:0")?);
+    let second = Async::new(reactor(), second)?;
+    let mut buf = [0; 10];
+    assert_eq!(recv_from_cut(second.get_ref(), &mut buf).map_err(|error| error.kind()), Err(io::ErrorKind::WouldBlock));
+    first.send_to(TEXT, second.get_ref().local_addr()?)?;
+    let (count, from) = block_on(second.read_with(|socket| recv_from_cut(socket, &mut buf)))?;
+    assert_eq!((count, from), (10, first.local_addr()?));
+    assert_eq!(buf, TEXT[..10]);
+    Ok(())
+}
+
 /// Reads and writes that both wait on one socket: an event for one of them must not lose the other.
 #[test]
 fn tcp_duplex() -> io::Result<()> {

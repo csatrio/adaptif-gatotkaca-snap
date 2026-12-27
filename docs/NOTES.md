@@ -209,3 +209,32 @@ These three are left out of the list of Linux (`docs/QA.md`, R80). The first two
 
 `gatotkaca-web.linux.names` (1171 normal, 24 long; 49 of the normal ones are documentation tests) has no name that `gatotkaca-web.darwin.names`
 does not have. In the list of macOS only, and for no `cfg` of `gatotkaca-web`: the three tests above (R80).
+
+## The Windows machine, 2026-12-27
+
+`DESKTOP-590KGLM`: Windows 11 Home 10.0.26300, AMD Ryzen 5 7520U, 4 cores and 8 logical processors, 14 GB. Rust 1.100.1 for
+`x86_64-pc-windows-msvc`, the pinned toolchain, since the machine has the Visual Studio Build Tools 2026 (MSVC 14.52, Windows SDK 10.0.26100)
+from that day on (R60). `just verify` does not run there: its scripts are for unix.
+
+Tested on 2026-12-27 at commit `3cd8c3c`, the Windows work with `main` (`68ccac7`) merged in. `cargo test --workspace --all-features`
+passed ten times in a row, 202 tests each time, none ignored; 10.6 to 12.4 s a run with everything built. `io/tests/signals_windows.rs`
+alone passed twenty times in a row, and clippy passes for all targets with `-D warnings`.
+
+| Test binary | Tests |
+|---|---|
+| `adaptif-gatotkaca-snap`, unit tests | 34 |
+| `tests/runtime` | 94 |
+| `contracts/tests/spawn.rs` | 2 |
+| `io/tests/reactor` | 21 |
+| `io/tests/signals.rs`, unix only | 0 |
+| `io/tests/signals_windows.rs` | 1 |
+| `task/tests/task.rs` | 26 |
+| `tokio-shim`, unit tests | 11 |
+| `tokio-shim/tests/shim.rs` | 12 |
+| `adaptif-gatotkaca-snap`, doc test | 1 |
+
+Before the merge (`764853d`) it was 201: `generic_code_spawns_through_the_contract` of `tests/runtime` is new, and none is gone.
+
+What does not run on Windows: the tests under `cfg(unix)` (all of `io/tests/signals.rs` and `io/tests/reactor/readiness.rs`, those of
+Unix sockets, `reuse_port`, the hangup signal and a socket registered twice, and the shim's test of a datagram socket's readiness), the
+bash suites, and the suites of `gatotkaca-web`.
