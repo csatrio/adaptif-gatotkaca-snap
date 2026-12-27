@@ -6,7 +6,8 @@ We strive for correctness and robustness while giving snappy fast compile times.
 
 ## Status
 
-The runtime works and passes the behaviour tests of its interface on macOS and Linux. On Windows it is compiled, not yet run. A light
+The runtime works and passes the behaviour tests of its interface on macOS and Linux. On Windows 11
+(`x86_64-pc-windows-msvc`) the workspace's own tests pass; the suites of `gatotkaca-web` and the bash suites do not run there. A light
 tokio shim lets `gatotkaca-web`, the acceptance test, run on it.
 
 ```sh
