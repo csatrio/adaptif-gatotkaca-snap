@@ -7,6 +7,7 @@ What each tag changed, newest first.
 ### Added
 - `SnapHandle` implements `contracts::task::Spawn`.
 - `just check-msrv`: the libraries build with Rust 1.89.
+- The benchmark and build times on Linux (`docs/NOTES.md`).
 
 ### Fixed
 - A cancellation token no longer clones the waker of a waiting task under its lock.
