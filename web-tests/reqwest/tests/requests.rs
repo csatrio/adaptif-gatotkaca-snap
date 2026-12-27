@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::time::Duration;
 
+use adaptif_gatotkaca_snap::{RuntimeConfig, SnapRuntime};
 use reqwest::{Body, Client, multipart};
 use tokio::runtime::Runtime;
 
@@ -89,6 +90,19 @@ fn many_requests_at_once_and_on_kept_connections() {
             }
         }
     });
+}
+
+/// The example of `README.md`, with a server of our own.
+#[test]
+fn a_runtime_of_snap_drives_it_without_the_name_of_tokio() -> Result<(), Box<dyn std::error::Error>> {
+    let url = server();
+    let runtime = SnapRuntime::new(&RuntimeConfig::default())?;
+    let body = runtime.block_on(async {
+        let response = client().get(&url).send().await?;
+        response.error_for_status()?.text().await
+    })?;
+    assert_eq!(body, "GET / HTTP/1.1\n");
+    Ok(())
 }
 
 #[test]

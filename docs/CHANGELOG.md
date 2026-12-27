@@ -4,11 +4,16 @@ What each tag changed, newest first.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-27
+
+Nothing of 0.1.0's interface changed or went.
+
 ### Added
 - `tokio-shim` drives `reqwest`: `sync::watch`, `fs::File` for reading (feature `fs`), `TcpSocket::from_std_stream` with `connect` and the
   buffer sizes, `UnixStream::connect`. Not its features `http3` and `hickory-dns`, nor named pipes on Windows (`docs/QA.md`, R90).
 - `io`: `Async::<TcpStream>::connect_socket`, for a socket that the caller opened, and `set_tcp_option`.
 - `just test-reqwest`.
+- `README.md` says how an application uses `tokio-shim`, and runs `reqwest` on a `SnapRuntime`.
 - `SnapHandle` implements `contracts::task::Spawn`.
 - `io`, on Windows: `recv_cut` and `recv_from_cut`, which receive a UDP datagram and cut one that is longer than the buffer.
 - `just check-msrv`: the libraries build with Rust 1.89.

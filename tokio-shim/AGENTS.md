@@ -12,7 +12,8 @@ The package `tokio` of this repository: the part of tokio's API that `gatotkaca-
 - **The guard `scripts/only_the_shim.sh` stays.** It fails the run if the resolved `tokio` is not `+snap`, or if one from the registry is
   there too. Do not remove it, weaken it or go round it: run those tests with `just test-web`, `just test-web-some`, `just test-tokio` and `just test-reqwest`, never with a
   `cargo test` of your own.
-- Any other workspace that is to use the shim needs the same two steps: resolve `tokio` again, then run the guard.
+- Any other workspace that is to use the shim needs the same two steps: resolve `tokio` again, then run the guard. One
+  outside this repository patches `adaptif-gatotkaca-snap` to the same source too (`docs/QA.md`, R91).
 - Keep the version `<version of tokio>+snap.<n>`: the guard looks for the suffix. It must satisfy every requirement on `tokio` in the tree, or
   cargo drops the patch. So it does when a crate asks for a feature that the shim lacks.
 - The real tokio has two places, each with a target directory of its own: the baseline to compare with (`just web-baseline`, in a copy) and

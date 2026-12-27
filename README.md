@@ -9,7 +9,9 @@ We strive for correctness and robustness while giving snappy fast compile times.
 The runtime works and passes the behaviour tests of its interface on Linux and on Windows, and passed them on macOS at 0.1.0. On Linux it
 also passes the acceptance test, the suite of `gatotkaca-web`, but for three tests that are left out there by name (docs/QA.md, R80). On
 Windows (`x86_64-pc-windows-msvc`) the workspace's own tests run; the suites of `gatotkaca-web` do not. Since 0.1.0 macOS has been linted,
-not tested. A light tokio shim lets `gatotkaca-web` and `reqwest` run on it.
+not tested. A light [tokio shim](#crates-that-need-tokio) lets `gatotkaca-web` and `reqwest` run on it.
+
+## Use
 
 ```sh
 cargo add adaptif-gatotkaca-snap adaptif-gatotkaca-runtime
@@ -33,6 +35,62 @@ assert_eq!(runtime.block_on(task)?, 42);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+## Crates that need tokio
+
+`tokio-shim/` is a package named `tokio`: the part of tokio 1.55's API that `gatotkaca-web`, `reqwest` and their dependencies use, on snap.
+With it those crates run on snap, unchanged, and the real tokio is not in the build. It cannot be on crates.io, where that name is
+tokio's, so an application takes it from this repository, in the `Cargo.toml` at the root of its workspace:
+
+```toml
+[dependencies]
+adaptif-gatotkaca-snap = "0.1.1"
+reqwest = { version = "0.13", features = ["json"] }
+
+[patch.crates-io]
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.1.1" }
+adaptif-gatotkaca-snap = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.1.1" }
+```
+
+**Patch both, with the same tag.** The shim brings the snap of its own repository. Without the second line the build has two snaps, the shim
+does not see your runtime, and the first request panics with "there is no reactor running".
+
+Then `reqwest` runs on a `SnapRuntime`:
+
+```rust,ignore
+use adaptif_gatotkaca_snap::{RuntimeConfig, SnapRuntime};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = SnapRuntime::new(&RuntimeConfig::default())?;
+    let body = runtime.block_on(async {
+        let response = reqwest::get("https://example.com").await?;
+        response.error_for_status()?.text().await
+    })?;
+    println!("{body}");
+    Ok(())
+}
+```
+
+An application that names tokio itself keeps its `tokio = "1"`, and `tokio::runtime::Runtime` is then a runtime of snap's.
+
+**Check that the patch is used.** Cargo only warns when it is not, and builds the real tokio instead:
+
+```sh
+cargo update tokio adaptif-gatotkaca-snap    # an existing Cargo.lock still names those of crates.io
+cargo tree -i tokio                          # must show one version, which ends in +snap.2
+```
+
+If it still shows the real one, a crate asks for a feature of tokio that the shim lacks. It has `fs`, `io-util`, `net`, `rt`,
+`rt-multi-thread`, `sync` and `time`.
+
+What is missing is an error of the compiler, not a surprise at run time, with one exception, the last of these:
+
+- `macros`: no `#[tokio::main]`, `#[tokio::test]`, `select!` or `join!`. Therefore not `reqwest`'s features `http3` and `hickory-dns` either;
+  its others work.
+- `tokio::fs::File` only reads, which is what a request's body needs.
+- On Windows, opening a named pipe (`reqwest`'s `windows_named_pipe`) gives the error `Unsupported`.
+
+`reqwest` has been run on Linux; for Windows and macOS it has only been compiled.
+
 ## Design
 
 - **Few dependencies.** The Rust standard library comes first.
@@ -54,7 +112,7 @@ assert_eq!(runtime.block_on(task)?, 42);
 | `adaptif-gatotkaca-snap` | `.` | the library |
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, standard library only |
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
-| `tokio` (not published) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap |
+| `tokio` (not on crates.io) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap |
 | `adaptif-gatotkaca-snap-io` | `io/` | sockets, timers and signals, adapted from async-io and async-net |
 
 ## Development

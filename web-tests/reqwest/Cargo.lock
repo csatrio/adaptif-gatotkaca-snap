@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "adaptif-gatotkaca-snap"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap-contracts",
@@ -25,11 +25,11 @@ dependencies = [
 
 [[package]]
 name = "adaptif-gatotkaca-snap-contracts"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "adaptif-gatotkaca-snap-io"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "polling",
@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "adaptif-gatotkaca-snap-task"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "adaptif-gatotkaca-snap-contracts",
 ]
@@ -375,7 +375,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1045,7 +1045,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1176,7 +1176,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1233,7 +1233,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1404,6 +1404,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 name = "snap-reqwest-tests"
 version = "0.0.0"
 dependencies = [
+ "adaptif-gatotkaca-snap",
  "reqwest",
  "tokio",
 ]
