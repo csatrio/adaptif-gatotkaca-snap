@@ -133,3 +133,24 @@ These three are left out of the list of Linux (`docs/QA.md`, R80). The first two
 
 `gatotkaca-web.linux.names` (1171 normal, 24 long; 49 of the normal ones are documentation tests) has no name that `gatotkaca-web.darwin.names`
 does not have. In the list of macOS only, and for no `cfg` of `gatotkaca-web`: the three tests above (R80).
+
+## The Windows machine, 2026-12-27
+
+`DESKTOP-590KGLM`: Windows 11 Home 10.0.26300, AMD Ryzen 5 7520U, 4 cores and 8 logical processors, 14 GB. Rust 1.100.1 for
+`x86_64-pc-windows-msvc`, the pinned toolchain, since the machine has the Visual Studio Build Tools 2026 (MSVC 14.52, Windows SDK 10.0.26100)
+from that day on (R60). `just verify` does not run there: its scripts are for unix.
+
+`cargo test --workspace --all-features`, ten times in a row, 201 tests each time, none ignored; 12 to 16 s a run with everything built:
+
+| Test binary | Tests |
+|---|---|
+| `adaptif-gatotkaca-snap`, unit tests | 34 |
+| `tests/runtime` | 93 |
+| `contracts/tests/spawn.rs` | 2 |
+| `io/tests/reactor` | 21 |
+| `io/tests/signals.rs`, unix only | 0 |
+| `io/tests/signals_windows.rs` | 1 |
+| `task/tests/task.rs` | 26 |
+| `tokio-shim`, unit tests | 11 |
+| `tokio-shim/tests/shim.rs` | 12 |
+| `adaptif-gatotkaca-snap`, doc test | 1 |

@@ -94,3 +94,81 @@ fn peer_pid(stream: &std::os::unix::net::UnixStream) -> Option<i32> {
 fn peer_pid(_: &std::os::unix::net::UnixStream) -> Option<i32> {
     None
 }
+
+/// Receives one datagram into `buf`. A datagram longer than `buf` is cut to it, as on unix, where Windows would give an error.
+///
+/// Does not wait on a non-blocking socket.
+///
+/// # Errors
+///
+/// The system's error, `WouldBlock` if there is no datagram.
+#[cfg(windows)]
+pub fn recv_cut(socket: &std::net::UdpSocket, buf: &mut [u8]) -> std::io::Result<usize> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::recv;
+
+    let len = i32::try_from(buf.len()).unwrap_or(i32::MAX);
+    // SAFETY: a socket that the borrow keeps open, and the pointer to a live slice that is ours alone, of at least `len` bytes.
+    let received = unsafe { recv(socket.as_raw_socket() as _, buf.as_mut_ptr(), len, 0) };
+    received_or_cut(received, len)
+}
+
+/// As [`recv_cut`], with the sender.
+///
+/// # Errors
+///
+/// As [`recv_cut`], and `InvalidData` for a sender whose address is neither IPv4 nor IPv6.
+#[cfg(windows)]
+pub fn recv_from_cut(socket: &std::net::UdpSocket, buf: &mut [u8]) -> std::io::Result<(usize, std::net::SocketAddr)> {
+    use std::mem;
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddrV4, SocketAddrV6};
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_STORAGE, recvfrom};
+
+    let len = i32::try_from(buf.len()).unwrap_or(i32::MAX);
+    // SAFETY: all zeros is a valid `SOCKADDR_STORAGE`.
+    let mut from: SOCKADDR_STORAGE = unsafe { mem::zeroed() };
+    let mut from_len = mem::size_of::<SOCKADDR_STORAGE>() as i32;
+    // SAFETY: a socket that the borrow keeps open, the pointer to a live slice that is ours alone, of at least `len` bytes, and pointers to
+    // two live locals: room for an address, and the size of that room.
+    let received =
+        unsafe { recvfrom(socket.as_raw_socket() as _, buf.as_mut_ptr(), len, 0, (&raw mut from).cast::<SOCKADDR>(), &raw mut from_len) };
+    // The sender is filled in for a datagram that was cut, too.
+    let received = received_or_cut(received, len)?;
+    let from = match from.ss_family {
+        AF_INET => {
+            // SAFETY: a `SOCKADDR_STORAGE` has the size and the alignment for each kind of address, all its bytes are initialised, and any
+            // bytes are a valid `SOCKADDR_IN`.
+            let from = unsafe { (&raw const from).cast::<SOCKADDR_IN>().read() };
+            // SAFETY: every member of this union is the same four bytes, valid as an integer.
+            let ip = unsafe { from.sin_addr.S_un.S_addr };
+            SocketAddrV4::new(Ipv4Addr::from(ip.to_ne_bytes()), u16::from_be(from.sin_port)).into()
+        }
+        AF_INET6 => {
+            // SAFETY: as above, for a `SOCKADDR_IN6`.
+            let from = unsafe { (&raw const from).cast::<SOCKADDR_IN6>().read() };
+            // SAFETY: every member of these two unions covers the same bytes, valid as bytes and as an integer.
+            let (ip, scope) = unsafe { (from.sin6_addr.u.Byte, from.Anonymous.sin6_scope_id) };
+            SocketAddrV6::new(Ipv6Addr::from(ip), u16::from_be(from.sin6_port), from.sin6_flowinfo, scope).into()
+        }
+        _ => return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "a sender that is neither IPv4 nor IPv6")),
+    };
+    Ok((received, from))
+}
+
+/// The result of a receive into `len` bytes. Call it right after the receive: the error is the thread's last one.
+#[cfg(windows)]
+fn received_or_cut(received: i32, len: i32) -> std::io::Result<usize> {
+    use windows_sys::Win32::Networking::WinSock::{WSAEMSGSIZE, WSAGetLastError};
+
+    // Only `SOCKET_ERROR` is negative.
+    if let Ok(received) = usize::try_from(received) {
+        return Ok(received);
+    }
+    // SAFETY: only reads this thread's last error.
+    match unsafe { WSAGetLastError() } {
+        // The buffer is full, and the rest of the datagram is gone.
+        WSAEMSGSIZE => Ok(len as usize),
+        error => Err(std::io::Error::from_raw_os_error(error)),
+    }
+}

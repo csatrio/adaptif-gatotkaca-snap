@@ -15,6 +15,8 @@ use adaptif_gatotkaca_runtime::net::{
 #[cfg(unix)]
 use adaptif_gatotkaca_runtime::net::{GatotkacaUnixStream, UnixCredentials, UnixSocketAddr};
 use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Ready, Socket, bind_tcp};
+#[cfg(windows)]
+use adaptif_gatotkaca_snap_io::{recv_cut, recv_from_cut};
 
 use crate::budget;
 use crate::fs::File;
@@ -457,9 +459,20 @@ fn receive<R>(buf: &mut Vec<u8>, len: impl FnOnce(&R) -> usize, receive: impl Fn
     result
 }
 
+/// Receives one datagram, cut to `buf` if it is longer. Windows needs calls of our own for it.
+#[cfg(not(windows))]
+fn recv_cut(socket: &std::net::UdpSocket, buf: &mut [u8]) -> io::Result<usize> {
+    socket.recv(buf)
+}
+
+#[cfg(not(windows))]
+fn recv_from_cut(socket: &std::net::UdpSocket, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+    socket.recv_from(buf)
+}
+
 /// Both kinds have the same calls; only the addresses, and the names std gives the calls that take one, differ.
 macro_rules! datagram {
-    ($socket:ty, $addr:ty, $connect:expr, $send_to:expr) => {
+    ($socket:ty, $addr:ty, $connect:expr, $send_to:expr, $recv:expr, $recv_from:expr) => {
         impl GatotkacaDatagramSocket for Datagram<$socket> {
             type Addr = $addr;
 
@@ -482,7 +495,7 @@ macro_rules! datagram {
 
             async fn recv_from(&self, mut buf: Vec<u8>) -> (io::Result<(usize, $addr)>, Vec<u8>) {
                 proceed().await;
-                (self.0.read_with(|socket| receive(&mut buf, |(len, _)| *len, |spare| socket.recv_from(spare))).await, buf)
+                (self.0.read_with(|socket| receive(&mut buf, |(len, _)| *len, |spare| $recv_from(socket, spare))).await, buf)
             }
 
             async fn send(&self, buf: Vec<u8>) -> (io::Result<usize>, Vec<u8>) {
@@ -492,7 +505,7 @@ macro_rules! datagram {
 
             async fn recv(&self, mut buf: Vec<u8>) -> (io::Result<usize>, Vec<u8>) {
                 proceed().await;
-                (self.0.read_with(|socket| receive(&mut buf, |len| *len, |spare| socket.recv(spare))).await, buf)
+                (self.0.read_with(|socket| receive(&mut buf, |len| *len, |spare| $recv(socket, spare))).await, buf)
             }
         }
     };
@@ -502,12 +515,16 @@ datagram!(
     std::net::UdpSocket,
     SocketAddr,
     |socket: &std::net::UdpSocket, addr: &SocketAddr| socket.connect(addr),
-    |socket: &std::net::UdpSocket, buf: &[u8], addr: &SocketAddr| socket.send_to(buf, addr)
+    |socket: &std::net::UdpSocket, buf: &[u8], addr: &SocketAddr| socket.send_to(buf, addr),
+    recv_cut,
+    recv_from_cut
 );
 #[cfg(unix)]
 datagram!(
     std::os::unix::net::UnixDatagram,
     UnixSocketAddr,
     std::os::unix::net::UnixDatagram::connect_addr,
-    std::os::unix::net::UnixDatagram::send_to_addr
+    std::os::unix::net::UnixDatagram::send_to_addr,
+    std::os::unix::net::UnixDatagram::recv,
+    std::os::unix::net::UnixDatagram::recv_from
 );
