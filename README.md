@@ -6,9 +6,10 @@ We strive for correctness and robustness while giving snappy fast compile times.
 
 ## Status
 
-The runtime works and passes the behaviour tests of its interface on macOS and Linux. On Windows 11
-(`x86_64-pc-windows-msvc`) the workspace's own tests pass; the suites of `gatotkaca-web` and the bash suites do not run there. A light
-tokio shim lets `gatotkaca-web`, the acceptance test, run on it.
+The runtime works and passes the behaviour tests of its interface on Linux and on Windows, and passed them on macOS at 0.1.0. On Linux it
+also passes the acceptance test, the suite of `gatotkaca-web`, but for three tests that are left out there by name (docs/QA.md, R80). On
+Windows (`x86_64-pc-windows-msvc`) the workspace's own tests run; the suites of `gatotkaca-web` do not. Since 0.1.0 macOS has been linted,
+not tested. A light tokio shim lets `gatotkaca-web` run on it.
 
 ```sh
 cargo add adaptif-gatotkaca-snap adaptif-gatotkaca-runtime

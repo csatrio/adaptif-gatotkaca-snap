@@ -6,29 +6,28 @@ What each tag changed, newest first.
 
 ### Added
 - `SnapHandle` implements `contracts::task::Spawn`.
-- `just check-msrv`: the libraries build with Rust 1.89.
-- The benchmark and build times on Linux (`docs/NOTES.md`).
 - `io`, on Windows: `recv_cut` and `recv_from_cut`, which receive a UDP datagram and cut one that is longer than the buffer.
+- `just check-msrv`: the libraries build with Rust 1.89.
 - A test that Ctrl-C reaches a listener on Windows.
-
-### Fixed
-- A cancellation token no longer clones the waker of a waiting task under its lock.
-- Tests that failed now and then on a busy machine. Three did not wait for what they asserted: the order of woken tasks, the end of a task
-  that nobody awaits, and the drop of an aborted task pinned to a thread. Two started their stopwatch after the timer, one of them seen to
-  fail. One yielded in each of its 20,000 steps and ran past its limit of 10 s. `just stress` and `just miri` pass on Linux.
-- On Windows, a receive of a UDP datagram longer than the spare capacity of the buffer gave an error and lost what fitted. It is cut, as the
-  runtime interface says and as on unix.
+- The benchmark and build times on Linux (`docs/NOTES.md`).
 
 ### Changed
-- The tests run on Linux.
-- `gatotkaca-web`'s suite passes on snap on Linux.
+- The tests run on Linux and on Windows.
+- `just stress`, `just miri`, `just test-parity`, `just test-tokio` and `just check-vendored` pass on Linux.
+- Of tokio's tests that exist only on Linux, `just test-tokio` leaves out two: `epollhup` (`docs/QA.md`, R50) and `abstract_socket_name`,
+  which uses `UnixStream::into_std`.
+- `gatotkaca-web`'s suite passes on snap on Linux, but for three tests that fail or are flaky on the real tokio too: they are left out by
+  name, and every run says so (`docs/QA.md`, R80).
 - The names of `gatotkaca-web`'s tests that pass on the real tokio are kept for each system.
-- On Linux, three tests of `gatotkaca-web` that fail or are flaky on the real tokio are left out by name, and every run says so (`docs/QA.md`, R80).
-- `docs/QA.md` records that there is no TLS (R33) and that receives zero the spare capacity (R34).
 - `just check-cross` lints macOS too.
-- `just test-parity`, `just test-tokio` and `just check-vendored` pass on Linux. Of tokio's tests that exist only there, two are left out:
-  `epollhup` (`docs/QA.md`, R50) and `abstract_socket_name`, which uses `UnixStream::into_std`.
-- The tests run on Windows.
+- `docs/QA.md` records that there is no TLS (R33) and that receives zero the spare capacity (R34).
+
+### Fixed
+- On Windows, a receive of a UDP datagram longer than the spare capacity of the buffer gave an error and lost what fitted; it is cut, as the
+  runtime interface says and as on unix.
+- A cancellation token no longer clones the waker of a waiting task under its lock.
+- Six tests that could fail on a busy machine, since they did not wait for what they asserted, started their stopwatch after the timer, or
+  yielded in each of 20,000 steps.
 
 ## [0.1.0] - 2026-12-26
 
