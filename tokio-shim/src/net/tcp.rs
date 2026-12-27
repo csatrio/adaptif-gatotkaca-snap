@@ -3,11 +3,13 @@
 use std::fmt;
 use std::io;
 use std::net::SocketAddr;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use adaptif_gatotkaca_runtime::net::{GatotkacaListener, GatotkacaNet, GatotkacaTcpStream};
 use adaptif_gatotkaca_snap::{SnapNet, net};
 use adaptif_gatotkaca_snap_io::{Async, ListenConfig, bind_tcp};
+#[cfg(any(unix, windows))]
+use adaptif_gatotkaca_snap_io::{TcpOption, set_tcp_option};
 
 use super::addr::{ToSocketAddrs, resolve};
 
@@ -125,14 +127,22 @@ impl TcpListener {
     }
 }
 
-/// A socket that is not listening yet.
+/// A socket that is neither listening nor connected yet.
 ///
-/// std has no such thing, so this one collects its options, and [`listen`](Self::listen) opens, binds and listens: an address that is taken
-/// is an error there, where tokio's is one of [`bind`](Self::bind).
+/// std has no such thing, so one from [`new_v4`](Self::new_v4) collects its options, and [`listen`](Self::listen) opens, binds and listens:
+/// an address that is taken is an error there, where tokio's is one of [`bind`](Self::bind). One that the caller opened, from
+/// [`from_std_stream`](Self::from_std_stream), can only be given options and connected.
 #[derive(Debug)]
-pub struct TcpSocket {
-    v4: bool,
-    options: Mutex<Options>,
+pub struct TcpSocket(Kind);
+
+#[derive(Debug)]
+enum Kind {
+    New {
+        v4: bool,
+        options: Mutex<Options>,
+    },
+    #[cfg(any(unix, windows))]
+    Opened(std::net::TcpStream),
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -142,6 +152,13 @@ struct Options {
     reuse_port: bool,
 }
 
+fn unsupported<T>(why: &'static str) -> io::Result<T> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, why))
+}
+
+#[cfg(any(unix, windows))]
+const OPENED: &str = "a socket from `from_std_stream` can only be connected: bind it before";
+
 impl TcpSocket {
     /// For IPv4.
     ///
@@ -149,7 +166,7 @@ impl TcpSocket {
     ///
     /// None here.
     pub fn new_v4() -> io::Result<Self> {
-        Ok(Self { v4: true, options: Mutex::default() })
+        Ok(Self(Kind::New { v4: true, options: Mutex::default() }))
     }
 
     /// For IPv6.
@@ -158,20 +175,26 @@ impl TcpSocket {
     ///
     /// None here.
     pub fn new_v6() -> io::Result<Self> {
-        Ok(Self { v4: false, options: Mutex::default() })
+        Ok(Self(Kind::New { v4: false, options: Mutex::default() }))
     }
 
-    fn options(&self) -> std::sync::MutexGuard<'_, Options> {
-        self.options.lock().unwrap_or_else(PoisonError::into_inner)
+    /// For a socket that the caller opened, and that is not connected.
+    #[cfg(any(unix, windows))]
+    pub fn from_std_stream(std_stream: std::net::TcpStream) -> Self {
+        Self(Kind::Opened(std_stream))
     }
 
-    /// Whether to listen although old connections of the address linger.
+    /// Whether to listen, or to bind the socket, although old connections of the address linger.
     ///
     /// # Errors
     ///
-    /// None here.
+    /// The system's error.
     pub fn set_reuseaddr(&self, reuseaddr: bool) -> io::Result<()> {
-        self.options().reuse_addr = reuseaddr;
+        match &self.0 {
+            Kind::New { options, .. } => lock(options).reuse_addr = reuseaddr,
+            #[cfg(any(unix, windows))]
+            Kind::Opened(socket) => set_tcp_option(socket, TcpOption::ReuseAddress(reuseaddr))?,
+        }
         Ok(())
     }
 
@@ -179,42 +202,101 @@ impl TcpSocket {
     ///
     /// # Errors
     ///
-    /// None here.
+    /// `Unsupported` for a socket that the caller opened.
     #[cfg(unix)]
     pub fn set_reuseport(&self, reuseport: bool) -> io::Result<()> {
-        self.options().reuse_port = reuseport;
+        match &self.0 {
+            Kind::New { options, .. } => lock(options).reuse_port = reuseport,
+            Kind::Opened(_) => return unsupported(OPENED),
+        }
         Ok(())
+    }
+
+    /// The size of the system's buffer for what is sent.
+    ///
+    /// # Errors
+    ///
+    /// The system's error. `Unsupported` for a socket that the caller did not open.
+    #[cfg(any(unix, windows))]
+    pub fn set_send_buffer_size(&self, size: u32) -> io::Result<()> {
+        self.set_opened(TcpOption::SendBuffer(size))
+    }
+
+    /// The size of the system's buffer for what is received.
+    ///
+    /// # Errors
+    ///
+    /// The system's error. `Unsupported` for a socket that the caller did not open.
+    #[cfg(any(unix, windows))]
+    pub fn set_recv_buffer_size(&self, size: u32) -> io::Result<()> {
+        self.set_opened(TcpOption::ReceiveBuffer(size))
+    }
+
+    #[cfg(any(unix, windows))]
+    fn set_opened(&self, option: TcpOption) -> io::Result<()> {
+        match &self.0 {
+            Kind::New { .. } => unsupported("only a socket from `from_std_stream` has buffer sizes"),
+            Kind::Opened(socket) => set_tcp_option(socket, option),
+        }
     }
 
     /// Chooses the address.
     ///
     /// # Errors
     ///
-    /// `InvalidInput` for an address of the other family, or a second one.
+    /// `InvalidInput` for an address of the other family, or a second one. `Unsupported` for a socket that the caller opened.
     pub fn bind(&self, addr: SocketAddr) -> io::Result<()> {
-        let mut options = self.options();
-        if addr.is_ipv4() != self.v4 || options.addr.is_some() {
+        let (v4, mut options) = match &self.0 {
+            Kind::New { v4, options } => (*v4, lock(options)),
+            #[cfg(any(unix, windows))]
+            Kind::Opened(_) => return unsupported(OPENED),
+        };
+        if addr.is_ipv4() != v4 || options.addr.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         options.addr = Some(addr);
         Ok(())
     }
 
+    /// Connects a socket that the caller opened.
+    ///
+    /// # Errors
+    ///
+    /// The system's error. `Unsupported` for a socket that the caller did not open: use [`TcpStream::connect`].
+    #[cfg(any(unix, windows))]
+    pub async fn connect(self, addr: SocketAddr) -> io::Result<TcpStream> {
+        match self.0 {
+            Kind::New { .. } => unsupported("only a socket from `from_std_stream` can be connected: use `TcpStream::connect`"),
+            Kind::Opened(socket) => {
+                let stream = Async::connect_socket(crate::current().reactor(), socket, addr).await?;
+                Ok(TcpStream(net::Stream::new(stream)))
+            }
+        }
+    }
+
     /// Opens the socket and listens. `backlog` connections may wait to be accepted.
     ///
     /// # Errors
     ///
-    /// The system's error. `Unsupported` without an address, or on unix without [`set_reuseaddr`](Self::set_reuseaddr): snap's
-    /// listeners always have it there, as std's.
+    /// The system's error. `Unsupported` for a socket that the caller opened, without an address, or on unix without
+    /// [`set_reuseaddr`](Self::set_reuseaddr): snap's listeners always have it there, as std's.
     pub fn listen(self, backlog: u32) -> io::Result<TcpListener> {
-        let Options { addr, reuse_addr, reuse_port } = *self.options();
+        let Options { addr, reuse_addr, reuse_port } = match &self.0 {
+            Kind::New { options, .. } => *lock(options),
+            #[cfg(any(unix, windows))]
+            Kind::Opened(_) => return unsupported(OPENED),
+        };
         let Some(addr) = addr else {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "the socket has no address: call `bind` first"));
+            return unsupported("the socket has no address: call `bind` first");
         };
         if reuse_addr != cfg!(unix) {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "SO_REUSEADDR is on for every listener on unix, and off elsewhere"));
+            return unsupported("SO_REUSEADDR is on for every listener on unix, and off elsewhere");
         }
         let listener = bind_tcp(crate::current().reactor(), addr, ListenConfig { reuse_port, backlog: Some(backlog) })?;
         Ok(TcpListener(listener.into()))
     }
+}
+
+fn lock(options: &Mutex<Options>) -> MutexGuard<'_, Options> {
+    options.lock().unwrap_or_else(PoisonError::into_inner)
 }

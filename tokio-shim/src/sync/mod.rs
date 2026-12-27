@@ -9,6 +9,7 @@ pub mod mpsc;
 mod notify;
 pub mod oneshot;
 mod semaphore;
+pub mod watch;
 
 pub use notify::Notify;
 pub use semaphore::{AcquireError, OwnedSemaphorePermit, Semaphore, TryAcquireError};

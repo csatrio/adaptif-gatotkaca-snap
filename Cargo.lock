@@ -149,13 +149,14 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.55.0+snap.1"
+version = "1.55.0+snap.2"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap",
  "adaptif-gatotkaca-snap-io",
  "bytes",
  "pin-project-lite",
+ "rustix",
 ]
 
 [[package]]

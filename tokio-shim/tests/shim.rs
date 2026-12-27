@@ -20,7 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UdpSocket;
 use tokio::net::{TcpListener, TcpSocket, TcpStream, lookup_host};
 use tokio::runtime::{Handle, LocalRuntime, Runtime, RuntimeFlavor};
-use tokio::sync::{Notify, Semaphore, mpsc, oneshot};
+use tokio::sync::{Notify, Semaphore, mpsc, oneshot, watch};
 
 const LOCALHOST: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
 
@@ -273,5 +273,108 @@ fn a_sleep_can_be_set_again_after_it_completed() {
         assert!(start.elapsed() >= Duration::from_millis(25));
         assert!(tokio::time::timeout(Duration::from_millis(5), received).await.is_err());
         assert!(sent.send(()).is_err());
+    });
+}
+
+// ===== what reqwest needs =====
+
+#[test]
+fn a_watched_value_changes_until_the_sender_is_gone() {
+    let (sender, mut receiver) = watch::channel(0);
+    let mut late = receiver.clone();
+    let wakes = Arc::<Wakes>::default();
+    let mut wait = Box::pin(receiver.changed());
+    assert!(poll_with(wait.as_mut(), &wakes).is_pending());
+    assert_eq!((sender.send_replace(1), sender.send_replace(2)), (0, 1));
+    assert_eq!(wakes.0.load(SeqCst), 1);
+    assert!(matches!(poll_with(wait.as_mut(), &wakes), Poll::Ready(Ok(()))));
+    drop(wait);
+    assert_eq!(*receiver.borrow(), 2);
+    let mut wait = Box::pin(receiver.changed());
+    assert!(poll_with(wait.as_mut(), &wakes).is_pending(), "two values, seen as one");
+    drop(sender);
+    assert!(matches!(poll_with(wait.as_mut(), &wakes), Poll::Ready(Err(_))));
+    assert!(matches!(poll_with(pin!(late.changed()), &wakes), Poll::Ready(Ok(()))), "the last value is seen first");
+    assert!(matches!(poll_with(pin!(late.changed()), &wakes), Poll::Ready(Err(_))));
+    assert_eq!(*late.borrow(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_socket_of_the_caller_is_connected_with_its_options() {
+    Runtime::new().unwrap().block_on(async {
+        // std has no socket that is not connected.
+        let opened = || {
+            use rustix::net::{AddressFamily, SocketType, socket};
+            std::net::TcpStream::from(socket(AddressFamily::INET, SocketType::STREAM, None).unwrap())
+        };
+        let listener = listen();
+        let kept = opened();
+        let socket = TcpSocket::from_std_stream(kept.try_clone().unwrap());
+        socket.set_reuseaddr(true).unwrap();
+        socket.set_send_buffer_size(20_000).unwrap();
+        socket.set_recv_buffer_size(20_000).unwrap();
+        assert!(rustix::net::sockopt::socket_reuseaddr(&kept).unwrap());
+        for size in [rustix::net::sockopt::socket_send_buffer_size(&kept), rustix::net::sockopt::socket_recv_buffer_size(&kept)] {
+            // Linux doubles what it is given.
+            assert!([20_000, 40_000].contains(&size.unwrap()));
+        }
+        assert_eq!(socket.bind(LOCALHOST).unwrap_err().kind(), ErrorKind::Unsupported);
+        let mut stream = socket.connect(listener.local_addr().unwrap()).await.unwrap();
+        let (mut peer, _) = listener.accept().await.unwrap();
+        stream.write_all(b"ping").await.unwrap();
+        let mut buf = [0; 4];
+        peer.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, b"ping");
+
+        let closed = std::net::TcpListener::bind(LOCALHOST).unwrap().local_addr().unwrap();
+        let error = TcpSocket::from_std_stream(opened()).connect(closed).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ConnectionRefused);
+        let error = TcpSocket::new_v4().unwrap().connect(closed).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Unsupported);
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_unix_socket_is_connected_by_its_path() {
+    Runtime::new().unwrap().block_on(async {
+        let path = std::env::temp_dir().join(format!("snap-shim-{}.sock", std::process::id()));
+        let addr = std::os::unix::net::SocketAddr::from_pathname(&path).unwrap();
+        let listener = tokio::net::UnixListener::bind_addr(&addr.into()).unwrap();
+        let mut stream = tokio::net::UnixStream::connect(&path).await.unwrap();
+        listener.accept().await.unwrap().0.write_all(b"ok").await.unwrap();
+        let mut read = String::new();
+        stream.read_to_string(&mut read).await.unwrap();
+        assert_eq!(read, "ok");
+        std::fs::remove_file(path).unwrap();
+    });
+}
+
+#[cfg(feature = "fs")]
+#[test]
+fn a_file_is_read_to_its_end_also_after_a_read_was_dropped() {
+    let runtime = tokio::runtime::Builder::new_multi_thread().max_blocking_threads(1).build().unwrap();
+    runtime.block_on(async {
+        let path = std::env::temp_dir().join(format!("snap-shim-{}.file", std::process::id()));
+        let bytes: Vec<u8> = (0..100_000_u32).map(|n| (n % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        let mut file = tokio::fs::File::open(&path).await.unwrap();
+        assert_eq!(file.metadata().await.unwrap().len(), 100_000);
+        // The one blocking thread is busy, so the read cannot be done by the time of its first poll.
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let holder = tokio::task::spawn_blocking(move || held.recv());
+        let mut buf = [0; 1000];
+        assert!(poll_with(pin!(file.read(&mut buf)), &Arc::default()).is_pending());
+        drop(release);
+        assert!(holder.await.unwrap().is_err());
+        // Its bytes go to the next read, which has less room.
+        let mut read = vec![0; 300];
+        file.read_exact(&mut read).await.unwrap();
+        file.read_to_end(&mut read).await.unwrap();
+        assert!(read == bytes);
+        assert_eq!(file.read(&mut buf).await.unwrap(), 0);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(tokio::fs::File::open(&path).await.unwrap_err().kind(), ErrorKind::NotFound);
     });
 }

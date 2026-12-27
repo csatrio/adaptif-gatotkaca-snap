@@ -14,6 +14,8 @@ mod source;
 mod sys;
 
 pub use connect::{ListenConfig, bind_tcp};
+#[cfg(any(unix, windows))]
+pub use connect::{TcpOption, set_tcp_option};
 pub use driver::Parker;
 pub use reactor::{Reactor, Stopped};
 pub use readiness::{Readiness, Registration};

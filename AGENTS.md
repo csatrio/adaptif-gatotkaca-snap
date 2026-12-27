@@ -48,8 +48,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `io/`: the reactor, sockets, timers and signals. Rules: `io/AGENTS.md`.
 - `tests/runtime/`, `io/tests/reactor/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
   needs a process of its own (`io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io` and `task` have no tests in `src/`.
-- `tokio-shim/`: the part of tokio's API that `gatotkaca-web` needs, on snap. Rules: `tokio-shim/AGENTS.md`.
-- `web-tests/`: tests against other projects, a workspace of its own. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.
+- `tokio-shim/`: the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap. Rules: `tokio-shim/AGENTS.md`.
+- `web-tests/`: tests against other projects, a workspace of its own, and `reqwest/` in it another, on the shim. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.
   `bench/`: snap against tokio and smol.
 - `PARITY.md`: how smol operates and what snap does, row by row.
 - `Cargo.toml`: workspace, every dependency version, lint levels.
@@ -80,6 +80,7 @@ The manifests take these from crates.io, not from the local clones.
 | `io/` against the real async-net, after a change to it | `just test-parity` |
 | `tokio-shim/` against tokio's own tests and files, after a change to it | `just test-tokio`, `just check-vendored` |
 | The acceptance test: `gatotkaca-web` on the shim, by name (rule 11) | `just test-web`, `just test-web long` |
+| `reqwest` on the shim: that it builds, and that its requests arrive; after a change to `tokio-shim/` | `just test-reqwest` |
 | Its tests that have an engine, with their servers on snap's own interface | `just test-web-direct`, `just test-web-direct long` |
 | Some of its tests, to look into a failure | `just test-web-some <arguments of cargo test>` |
 | After a new commit of `gatotkaca-web`: what passes on the real tokio | `just web-baseline`, `just web-baseline long` |
@@ -134,7 +135,7 @@ User decisions (2026-12-26) unless marked otherwise.
 11. **The compatibility target is `gatotkaca-web`** (`~/rust-dev/gatotkaca-web`), for HTTP/1, HTTP/2 and HTTP/3, and nothing
     broader. The acceptance criterion: its whole test suite passes on this runtime (`just test-web`), unmodified. Its test
     cases may be borrowed; that repository is never edited from here. Do not add a tokio API or a feature that this target
-    does not need, unless the user asks.
+    does not need, unless the user asks. Asked for (user, 2026-12-27): what `reqwest` needs to build and run (`docs/QA.md`, R90).
 12. **Networking follows smol to the letter**: the behaviour of `async-io` and `async-net`, quirks included. Only what the
     runtime interface demands may sit on top. A difference needs the user's decision, recorded in `docs/QA.md`.
 13. **Port the features, not the bugs** (user, 2026-12-26), networking included. A bug found in the original is fixed here, gets

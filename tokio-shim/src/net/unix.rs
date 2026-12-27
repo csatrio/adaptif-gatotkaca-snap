@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::io;
+use std::path::Path;
 
 use adaptif_gatotkaca_runtime::net::{GatotkacaListener, GatotkacaNet, GatotkacaUnixStream, UnixCredentials};
 use adaptif_gatotkaca_snap::{SnapNet, net};
@@ -18,7 +19,7 @@ impl SocketAddr {
     }
 
     /// Its path, if it has one.
-    pub fn as_pathname(&self) -> Option<&std::path::Path> {
+    pub fn as_pathname(&self) -> Option<&Path> {
         self.0.as_pathname()
     }
 }
@@ -39,6 +40,18 @@ impl From<SocketAddr> for std::os::unix::net::SocketAddr {
     fn from(addr: SocketAddr) -> Self {
         addr.0
     }
+}
+
+fn address(path: &Path) -> io::Result<SocketAddr> {
+    #[cfg(target_os = "android")]
+    use std::os::android::net::SocketAddrExt;
+    #[cfg(target_os = "linux")]
+    use std::os::linux::net::SocketAddrExt;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if let Some(name) = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str()).strip_prefix(b"\0") {
+        return std::os::unix::net::SocketAddr::from_abstract_name(name).map(SocketAddr);
+    }
+    std::os::unix::net::SocketAddr::from_pathname(path).map(SocketAddr)
 }
 
 /// Who is at the other end.
@@ -68,6 +81,16 @@ pub struct UnixStream(net::UnixStream);
 super::stream_io!(UnixStream);
 
 impl UnixStream {
+    /// Connects to the listener at `path`. On Linux one that begins with a zero byte is an abstract name.
+    ///
+    /// # Errors
+    ///
+    /// The system's error.
+    pub async fn connect<P: AsRef<Path>>(path: P) -> io::Result<Self> {
+        let addr = address(path.as_ref())?;
+        Self::connect_addr(&addr).await
+    }
+
     /// Connects to `addr`.
     ///
     /// # Errors

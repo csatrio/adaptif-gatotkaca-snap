@@ -54,7 +54,7 @@ test-rust:
 
 # The shim with each of its features alone.
 check-shim:
-    for feature in io-util net rt rt-multi-thread sync time; do \
+    for feature in fs io-util net rt rt-multi-thread sync time; do \
         cargo clippy -q -p tokio --features "$feature" --message-format=short -- -D warnings; \
     done
 
@@ -78,6 +78,10 @@ test-web-direct mode="normal" times="1":
 # Some tests of gatotkaca-web on the shim. The arguments are cargo test's.
 test-web-some *arguments:
     scripts/test_web.sh cargo {{ arguments }}
+
+# reqwest on the shim: that it builds, and that its requests arrive.
+test-reqwest:
+    cd web-tests/reqwest && cargo update -q tokio && ../../scripts/only_the_shim.sh && cargo test -q --target-dir ../../target/reqwest
 
 # Records which tests of gatotkaca-web pass on the real tokio, after it has a new commit.
 web-baseline mode="normal":

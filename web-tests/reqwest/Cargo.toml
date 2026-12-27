@@ -1,0 +1,20 @@
+# reqwest on tokio-shim: that it builds, and that its requests arrive (`just test-reqwest`). A workspace of its own, since `web-tests/` holds
+# the real tokio, and only a workspace has a patch.
+[workspace]
+resolver = "3"
+
+[package]
+name = "snap-reqwest-tests"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+# All but `http3` and `hickory-dns`, which need tokio's feature `macros` (docs/QA.md, R90), and `native-tls`, which needs OpenSSL on Linux.
+reqwest = { version = "0.13.5", features = [
+    "blocking", "brotli", "cookies", "deflate", "form", "gzip", "json", "multipart", "query", "socks", "stream", "zstd",
+] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[patch.crates-io]
+tokio = { path = "../../tokio-shim" }

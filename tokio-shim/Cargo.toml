@@ -2,8 +2,8 @@
 # Named `tokio`: the crates that use tokio name it themselves, so only a `[patch.crates-io]` of this name can replace it. The version is the
 # tokio whose API it follows; what comes after `+` counts for nobody but the reader.
 name = "tokio"
-description = "The part of tokio's API that gatotkaca-web needs, on Gatotkaca Snap"
-version = "1.55.0+snap.1"
+description = "The part of tokio's API that gatotkaca-web and reqwest need, on Gatotkaca Snap"
+version = "1.55.0+snap.2"
 edition.workspace = true
 rust-version.workspace = true
 authors = ["Tokio Contributors <team@tokio.rs>", "PT Adaptif Sinergi Dinamis"]
@@ -15,9 +15,11 @@ publish = false
 # The examples in the copied files are tokio's, and use what is not here.
 doctest = false
 
-# Only the features that gatotkaca-web's tree asks for. Another one is an error of cargo's, not a surprise at run time.
+# Only the features that the trees of gatotkaca-web and reqwest ask for. With another one cargo drops the patch and takes the real tokio, with
+# no more than a warning: scripts/only_the_shim.sh finds that.
 [features]
 default = []
+fs = []
 io-util = ["dep:bytes", "dep:pin-project-lite"]
 net = []
 rt = []
@@ -37,8 +39,12 @@ pin-project-lite = { workspace = true, optional = true }
 unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"
 # In tokio's files.
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(tokio_unstable)', 'cfg(docsrs)', 'cfg(loom)', 'cfg(feature, values("test-util", "tracing", "taskdump", "fs", "process", "io-std", "signal"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(tokio_unstable)', 'cfg(docsrs)', 'cfg(loom)', 'cfg(feature, values("test-util", "tracing", "taskdump", "process", "io-std", "signal"))'] }
 
 [lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+# In the lock file already. The tests open a socket without connecting it, which std cannot.
+[target.'cfg(unix)'.dev-dependencies]
+rustix.workspace = true

@@ -9,7 +9,7 @@ We strive for correctness and robustness while giving snappy fast compile times.
 The runtime works and passes the behaviour tests of its interface on Linux and on Windows, and passed them on macOS at 0.1.0. On Linux it
 also passes the acceptance test, the suite of `gatotkaca-web`, but for three tests that are left out there by name (docs/QA.md, R80). On
 Windows (`x86_64-pc-windows-msvc`) the workspace's own tests run; the suites of `gatotkaca-web` do not. Since 0.1.0 macOS has been linted,
-not tested. A light tokio shim lets `gatotkaca-web` run on it.
+not tested. A light tokio shim lets `gatotkaca-web` and `reqwest` run on it.
 
 ```sh
 cargo add adaptif-gatotkaca-snap adaptif-gatotkaca-runtime
@@ -54,7 +54,7 @@ assert_eq!(runtime.block_on(task)?, 42);
 | `adaptif-gatotkaca-snap` | `.` | the library |
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, standard library only |
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
-| `tokio` (not published) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` needs, on snap |
+| `tokio` (not published) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap |
 | `adaptif-gatotkaca-snap-io` | `io/` | sockets, timers and signals, adapted from async-io and async-net |
 
 ## Development
