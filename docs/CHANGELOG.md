@@ -7,9 +7,9 @@ What each tag changed, newest first.
 ### Added
 - `SnapHandle` implements `contracts::task::Spawn`.
 - `just check-msrv`: the libraries build with Rust 1.89.
+- The benchmark and build times on Linux (`docs/NOTES.md`).
 - `io`, on Windows: `recv_cut` and `recv_from_cut`, which receive a UDP datagram and cut one that is longer than the buffer.
 - A test that Ctrl-C reaches a listener on Windows.
-- The benchmark and build times on Linux (`docs/NOTES.md`).
 
 ### Fixed
 - A cancellation token no longer clones the waker of a waiting task under its lock.
