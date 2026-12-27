@@ -10,6 +10,9 @@ What each tag changed, newest first.
 
 ### Fixed
 - A cancellation token no longer clones the waker of a waiting task under its lock.
+- Tests that failed now and then on a busy machine. Three did not wait for what they asserted: the order of woken tasks, the end of a task
+  that nobody awaits, and the drop of an aborted task pinned to a thread. Two started their stopwatch after the timer, one of them seen to
+  fail. One yielded in each of its 20,000 steps and ran past its limit of 10 s. `just stress` and `just miri` pass on Linux.
 
 ### Changed
 - The tests run on Linux.

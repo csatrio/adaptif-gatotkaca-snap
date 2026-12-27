@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -61,14 +61,13 @@ fn one_task_thread_serves_thousands_of_timers_and_sockets_at_once() {
     let rt = SnapRuntime::new(&config(1)).unwrap();
     let handle = rt.handle();
     let net = SnapNet::new(&handle);
-    let (polling, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    // Counts how many tasks are between two waits at one time: with one thread never more than one.
+    let threads = Arc::new(Mutex::new(HashSet::new()));
+    // The threads that ran a step, not the steps that overlap: one thread rules an overlap out in every run, while to make one likely
+    // each step had to yield, which on a busy Linux costs up to a time slice each time.
     let step = {
-        let (polling, most) = (polling.clone(), most.clone());
+        let threads = threads.clone();
         move || {
-            most.fetch_max(polling.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
-            thread::yield_now();
-            polling.fetch_sub(1, Ordering::SeqCst);
+            threads.lock().unwrap().insert(thread::current().id());
         }
     };
     let start = Instant::now();
@@ -108,7 +107,7 @@ fn one_task_thread_serves_thousands_of_timers_and_sockets_at_once() {
             timer.await.unwrap();
         }
     });
-    assert_eq!(most.load(Ordering::SeqCst), 1, "more than one task was polled at a time");
+    assert_eq!(threads.lock().unwrap().len(), 1, "more than one thread polled tasks");
     // One after the other they would take twenty minutes.
     assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
 }

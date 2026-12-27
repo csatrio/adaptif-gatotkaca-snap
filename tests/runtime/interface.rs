@@ -165,9 +165,11 @@ fn timeout_elapses_when_too_slow() {
 #[test]
 fn interval_ticks_at_period() {
     let rt = runtime();
+    // Started before the interval, whose schedule begins when it is made; the thread may be preempted right after that.
+    let start = Instant::now();
     let mut ticks = rt.handle().timer().interval(Duration::from_millis(10));
     assert_eq!(ticks.period(), Duration::from_millis(10));
-    let start = Instant::now();
+    std::thread::sleep(Duration::from_millis(5));
     rt.block_on(async {
         for _ in 0..3 {
             GatotkacaInterval::tick(&mut ticks).await;
@@ -285,8 +287,16 @@ fn join_handle_abort_cancels_task() {
 fn join_handle_reports_finished() {
     let rt = runtime();
     let handle = rt.handle();
-    let task = handle.spawn(async { 1 });
-    rt.block_on(handle.timer().sleep(Duration::from_millis(20)));
+    // Slow, as on a busy machine: no length of sleep says that a task has run.
+    let task = handle.spawn(async {
+        std::thread::sleep(Duration::from_millis(30));
+        1
+    });
+    // A task leaves the runtime's list only after its end can be seen (`docs/GOTCHAS.md`).
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while handle.live_tasks() > 0 && Instant::now() < deadline {
+        std::thread::yield_now();
+    }
     assert!(GatotkacaJoinHandle::is_finished(&task));
 }
 
@@ -405,15 +415,19 @@ fn spawn_local_abort_cancels_and_drops_future() {
     let handle = rt.handle();
     let dropped = Arc::new(AtomicBool::new(false));
     let flag = dropped.clone();
-    let task = handle.spawn_local(move || async move {
+    // Keeps the thread of the task busy, as a slow start does: no length of sleep says that the task has been polled.
+    drop(handle.spawn_local_on(0, || async { std::thread::sleep(Duration::from_millis(30)) }));
+    let (started, has_started) = std::sync::mpsc::channel();
+    let task = handle.spawn_local_on(0, move || async move {
         let _guard = DropFlag(flag);
+        started.send(()).unwrap();
         std::future::pending::<()>().await
     });
-    rt.block_on(handle.timer().sleep(Duration::from_millis(20)));
+    // Aborted before its first poll, the task would have no guard to drop.
+    has_started.recv_timeout(Duration::from_secs(5)).expect("the task is polled");
     GatotkacaJoinHandle::abort(&task);
     assert!(rt.block_on(task).unwrap_err().is_cancelled());
-    // The pinned future is dropped on its own thread, a little after the abort.
-    rt.block_on(handle.timer().sleep(Duration::from_millis(100)));
+    // Whoever awaits an aborted task is woken only once its future is gone.
     assert!(dropped.load(Ordering::SeqCst));
 }
 
@@ -1211,8 +1225,10 @@ mod deadlines {
         assert!(deadline.is_armed(), "expiry does not disarm");
         // Stays expired until re-armed.
         rt.block_on(deadline.as_mut().expired());
-        deadline.as_mut().arm(Duration::from_millis(50));
+        // Started before the timer: the timer counts from inside `arm`, and the thread may be preempted right after it.
         let again = Instant::now();
+        deadline.as_mut().arm(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(10));
         rt.block_on(deadline.as_mut().expired());
         assert!(again.elapsed() >= Duration::from_millis(50));
     }

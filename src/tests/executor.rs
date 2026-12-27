@@ -257,12 +257,22 @@ fn a_task_woken_by_a_task_runs_next_on_its_thread() {
         for _ in 0..20 {
             let gate = Gate::default();
             let done = Arc::new(AtomicBool::new(false));
-            let (passed, seen) = (gate.passed(), done.clone());
+            let (mut passed, seen) = (Box::pin(gate.passed()), done.clone());
+            // Its first poll goes on after it left its waker, as that of a preempted thread does.
+            let lingering = poll_fn(move |cx| {
+                let poll = passed.as_mut().poll(cx);
+                if poll.is_pending() {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                poll
+            });
             let woken = rt.handle().spawn(async move {
-                passed.await;
+                lingering.await;
                 (seen.load(SeqCst), thread::current().id())
             });
-            eventually("it waits", || gate.waiting() == 1);
+            // Not only that it left its waker: woken inside that poll, it would rightly stay on its own thread. A worker sleeps only after
+            // its poll has ended.
+            eventually("it waits, and no thread polls it", || gate.waiting() == 1 && rt.handle().executor.places() == (4, 0));
             let waker = rt.handle().spawn(async move {
                 gate.open();
                 thread::sleep(Duration::from_millis(2));
