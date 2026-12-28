@@ -4,6 +4,12 @@ What each tag changed, newest first.
 
 ## [Unreleased]
 
+### Changed
+- The reactor polls with `mio` 1.2.6 instead of `polling` (`docs/QA.md`, R92). Nothing of the interface changed.
+- On Linux a timer may be up to about 1 ms late, where it was some µs: `mio` counts whole milliseconds there (R93).
+- `io` calls `libc` instead of `rustix` on unix (R94).
+- Snap's build on Linux has 10 crates, itself and its members included. `polling`, `rustix` and what only they brought are gone.
+
 ## [0.1.1] - 2026-12-27
 
 Nothing of 0.1.0's interface changed or went.

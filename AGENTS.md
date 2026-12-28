@@ -85,7 +85,7 @@ The manifests take these from crates.io, not from the local clones.
 | Some of its tests, to look into a failure | `just test-web-some <arguments of cargo test>` |
 | After a new commit of `gatotkaca-web`: what passes on the real tokio | `just web-baseline`, `just web-baseline long` |
 | Speed and build times against the real tokio and smol, on an idle machine | `just bench` |
-| Windows, Linux, FreeBSD and macOS, before a phase ends | `just check-cross` |
+| That it compiles for Windows, Linux, FreeBSD and macOS, before a phase ends; how the poller behaves there is left to `mio` (R92) | `just check-cross` |
 | The MSRV of rule 7, before a phase ends | `just check-msrv` |
 | **Done gate, before saying work is done** | `just verify` |
 
@@ -114,8 +114,8 @@ User decisions (2026-12-26) unless marked otherwise.
 1. **Fewest dependencies, fastest compile.** Use the standard library where it can do the job. Every new dependency,
    feature, proc macro or build script needs its reason in `docs/QA.md` (`docs/contracts/QA.md` for contracts),
    dev-dependencies included. Turn off default features that are not used.
-2. **Standard library first, then smol's code adapted to it.** A smol crate itself is a dependency only for polling the OS
-   (`polling`). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `task/` or `io/`, which are published on their own.
+2. **Standard library first, then smol's code adapted to it.** No smol crate is a dependency. What polls the OS is
+   `mio` (user, 2026-12-29: `docs/QA.md`, R92). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `task/` or `io/`, which are published on their own.
 3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: two pools of `adaptif-gatotkaca-threadpool`,
    one for async tasks and one for blocking calls. As in smol, a thread that waits polls for I/O, timers and signals itself, and one
    admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
@@ -137,7 +137,7 @@ User decisions (2026-12-26) unless marked otherwise.
     cases may be borrowed; that repository is never edited from here. Do not add a tokio API or a feature that this target
     does not need, unless the user asks. Asked for (user, 2026-12-27): what `reqwest` needs to build and run (`docs/QA.md`, R90).
 12. **Networking follows smol to the letter**: the behaviour of `async-io` and `async-net`, quirks included. Only what the
-    runtime interface demands may sit on top. A difference needs the user's decision, recorded in `docs/QA.md`.
+    runtime interface demands may sit on top, and `mio` underneath (rule 2). A difference needs the user's decision, recorded in `docs/QA.md`.
 13. **Port the features, not the bugs** (user, 2026-12-26), networking included. A bug found in the original is fixed here, gets
     its row in `PARITY.md` with what goes wrong there, and is named in the report. In doubt whether it is a bug: ask.
 14. **No CI workflow.** GitHub Actions is strictly forbidden in this repository, and so is the configuration of any other

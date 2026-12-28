@@ -238,3 +238,23 @@ Before the merge (`764853d`) it was 201: `generic_code_spawns_through_the_contra
 What does not run on Windows: the tests under `cfg(unix)` (all of `io/tests/signals.rs` and `io/tests/reactor/readiness.rs`, those of
 Unix sockets, `reuse_port`, the hangup signal and a socket registered twice, and the shim's test of a datagram socket's readiness), the
 bash suites, and the suites of `gatotkaca-web`.
+
+## `mio` against `polling`, 2026-12-29
+
+The machine and the profile of "Benchmark on Linux", snap alone: `43fb472`, on `polling` and `rustix`, against the same tree on `mio` and `libc`
+(`docs/QA.md`, R92 to R94). The median of 5 processes, with the least and the most in brackets. The two were measured in separate runs, with the
+desktop's programs open.
+
+| | `polling` | `mio` |
+|---|---|---|
+| TCP round trip, 1 connection, 1 thread, median, µs | 15.5 (15.5–15.5) | 14.2 (14.2–14.3) |
+| TCP round trip, 1 connection, 12 threads, median, µs | 15.6 (15.6–15.8) | 14.4 (14.4–14.4) |
+| time per round trip, 64 connections together, 1 thread, µs | 14.9 (14.1–16.2) | 14.1 (14.0–14.5) |
+| time per round trip, 64 connections together, 12 threads, µs | 6.11 (4.83–9.08) | 5.30 (5.11–5.94) |
+| 10,000 timers, 1 thread: late by, median, µs | 6.66 (6.59–6.68) | 564 (560–567) |
+| 10,000 timers, 12 threads: late by, median, µs | 8.67 (7.70–18.0) | 576 (567–584) |
+| 10,000 timers, 1 thread: late by, 99th percentile, µs | 17.3 (14.7–22.6) | 1141 (1118–1240) |
+| a timer while another task computes, 12 threads: late by, median, µs | 74.7 (53.2–108) | 298 (286–326) |
+
+One connection is faster beyond the spread; with 64 the difference is within it. Timers are later, as decided (R93). The figures for timers and for
+crates in the sections above are those of `polling`. The build times were not measured again.

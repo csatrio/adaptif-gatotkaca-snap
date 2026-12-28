@@ -9,11 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 use adaptif_gatotkaca_runtime::readiness::RawSource;
-use polling::{Event, Poller};
 
-use crate::reactor::{Reactor, Stopped, interest};
+use crate::lock;
+use crate::poller::{self, Poller};
+use crate::reactor::{Reactor, Stopped};
 use crate::slab::Slab;
-use crate::{lock, sys};
+use crate::sys::Watched;
 
 pub(crate) const READ: usize = 0;
 pub(crate) const WRITE: usize = 1;
@@ -30,8 +31,8 @@ pub(crate) struct Source {
 #[derive(Debug)]
 struct State {
     directions: [Direction; 2],
-    /// Out of the reactor: `raw` may be closed.
-    removed: bool,
+    /// In the poller, from [`Source::add`] to [`Source::remove`]. Outside of that `raw` may be closed.
+    watched: Option<Watched>,
 }
 
 #[derive(Debug)]
@@ -68,16 +69,16 @@ impl Direction {
 }
 
 impl State {
-    /// Asks the poller for the directions somebody waits for. The poller forgets it with the first event.
-    fn arm(&self, source: &Source, poller: &Poller) -> io::Result<()> {
+    /// Asks the poller for the directions somebody waits for. It answers with the state of the moment, and later with each change: also with
+    /// those that come when nobody waits any more, and wake nobody.
+    fn arm(&mut self, source: &Source, poller: &Poller) -> io::Result<()> {
         let [read, write] = &self.directions;
-        // SAFETY: the source was not removed: every caller checks that under the lock this borrow comes from.
-        let borrowed = unsafe { sys::borrow(&source.raw) };
-        poller.modify(borrowed, interest(source.key, !read.is_empty(), !write.is_empty()))
+        let (readable, writable) = (!read.is_empty(), !write.is_empty());
+        self.watched.as_mut().map_or(Ok(()), |watched| poller.arm(watched, source.key, readable, writable))
     }
 
     fn check(&self, reactor: &Reactor) -> io::Result<()> {
-        if self.removed || reactor.is_stopped() { Err(Stopped.into()) } else { Ok(()) }
+        if self.watched.is_none() || reactor.is_stopped() { Err(Stopped.into()) } else { Ok(()) }
     }
 }
 
@@ -85,21 +86,22 @@ impl Source {
     /// # Safety
     /// `raw` is open and stays the same object until the source was taken out of the reactor (`Reactor::remove_io`).
     pub(crate) unsafe fn new(raw: RawSource, key: usize) -> Self {
-        let state = State { directions: [Direction::new(), Direction::new()], removed: false };
+        let state = State { directions: [Direction::new(), Direction::new()], watched: None };
         Self { raw, key, state: Mutex::new(state) }
     }
 
     pub(crate) fn add(&self, poller: &Poller) -> io::Result<()> {
+        let mut state = lock(&self.state);
         // SAFETY: `raw` is open, and it is deleted from the poller before it is closed (the contract of `new`).
-        unsafe { poller.add(self.raw, Event::none(self.key)) }
+        state.watched = Some(unsafe { poller.add(self.raw, self.key) }?);
+        Ok(())
     }
 
     /// Takes the source out of the poller. Errors are ignored: this runs in destructors.
     pub(crate) fn remove(&self, poller: &Poller) {
         let mut state = lock(&self.state);
-        if !std::mem::replace(&mut state.removed, true) {
-            // SAFETY: not removed until now, so `raw` is still open.
-            let _ = poller.delete(unsafe { sys::borrow(&self.raw) });
+        if let Some(watched) = state.watched.take() {
+            let _ = poller.delete(watched);
         }
         let mut wakers = Vec::new();
         state.directions.iter_mut().for_each(|direction| direction.drain_into(&mut wakers));
@@ -109,16 +111,16 @@ impl Source {
     }
 
     /// Notes an event of round `tick`, collects who waited for it, and asks again for a direction that others still wait for.
-    pub(crate) fn deliver(&self, poller: &Poller, tick: usize, event: Event, wakers: &mut Vec<Waker>) -> io::Result<()> {
+    pub(crate) fn deliver(&self, poller: &Poller, tick: usize, ready: poller::Ready, wakers: &mut Vec<Waker>) -> io::Result<()> {
         let mut state = lock(&self.state);
-        for (direction, ready) in [(WRITE, event.writable), (READ, event.readable)] {
+        for (direction, ready) in [(WRITE, ready.writable), (READ, ready.readable)] {
             if ready {
                 state.directions[direction].tick = tick;
                 state.directions[direction].drain_into(wakers);
             }
         }
-        // For example both were asked for, and only one came: the poller has forgotten the other.
-        if state.removed || state.directions.iter().all(Direction::is_empty) { Ok(()) } else { state.arm(self, poller) }
+        // Asks for less from now on, or again for a direction whose event was used up by those who no longer wait.
+        if state.directions.iter().all(Direction::is_empty) { Ok(()) } else { state.arm(self, poller) }
     }
 
     pub(crate) fn drain_into(&self, wakers: &mut Vec<Waker>) {

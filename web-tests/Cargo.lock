@@ -14,7 +14,7 @@ dependencies = [
 
 [[package]]
 name = "adaptif-gatotkaca-snap"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap-contracts",
@@ -25,21 +25,21 @@ dependencies = [
 
 [[package]]
 name = "adaptif-gatotkaca-snap-contracts"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "adaptif-gatotkaca-snap-io"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "adaptif-gatotkaca-runtime",
- "polling",
- "rustix",
- "windows-sys 0.101.0",
+ "libc",
+ "mio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "adaptif-gatotkaca-snap-task"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "adaptif-gatotkaca-snap-contracts",
 ]

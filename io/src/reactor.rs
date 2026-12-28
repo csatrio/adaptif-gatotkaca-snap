@@ -8,11 +8,10 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
-use polling::{Event, Events, Poller};
-
 use crate::driver::Helper;
 use crate::lock;
-use crate::signals::{SIGNAL_KEY, SignalHub};
+use crate::poller::{Poller, SIGNAL_KEY, Waiter};
+use crate::signals::SignalHub;
 use crate::slab::Slab;
 use crate::source::Source;
 
@@ -33,8 +32,8 @@ pub struct Reactor {
     /// The number of the current round of polling, raised before each wait. A waiter only believes events of a round that began after it
     /// started to wait: those of an earlier one may be stale.
     ticker: AtomicUsize,
-    /// What the poller reports. Who holds the lock is the one that polls.
-    events: Mutex<Events>,
+    /// Waits, and holds what the poller reports. Who holds the lock is the one that polls.
+    waiter: Mutex<Waiter>,
     /// A thread waits for events, or is about to: it has to be told of an earlier timer.
     waits: AtomicBool,
     /// How many [`Parker`](crate::Parker)s there are.
@@ -63,10 +62,11 @@ impl Reactor {
     ///
     /// The system's error if it gives no poller.
     pub fn new() -> io::Result<Arc<Self>> {
+        let (poller, waiter) = Poller::new()?;
         Ok(Arc::new(Self {
-            poller: Poller::new()?,
+            poller,
             ticker: AtomicUsize::new(0),
-            events: Mutex::new(Events::new()),
+            waiter: Mutex::new(waiter),
             waits: AtomicBool::new(false),
             parkers: AtomicUsize::new(0),
             helper: Helper::default(),
@@ -203,31 +203,31 @@ impl Reactor {
 
     /// Waits for the turn to poll.
     pub(crate) fn lock(&self) -> Turn<'_> {
-        Turn { reactor: self, events: lock(&self.events) }
+        Turn { reactor: self, waiter: lock(&self.waiter) }
     }
 
     /// The turn to poll, if no other thread has it.
     pub(crate) fn try_lock(&self) -> Option<Turn<'_>> {
-        let events = match self.events.try_lock() {
-            Ok(events) => events,
+        let waiter = match self.waiter.try_lock() {
+            Ok(waiter) => waiter,
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return None,
         };
-        Some(Turn { reactor: self, events })
+        Some(Turn { reactor: self, waiter })
     }
 
-    fn dispatch(&self, events: &Events, tick: usize, wakers: &mut Vec<Waker>) -> io::Result<()> {
+    fn dispatch(&self, waiter: &Waiter, tick: usize, wakers: &mut Vec<Waker>) -> io::Result<()> {
         let mut result = Ok(());
         let sources = lock(&self.sources);
-        for event in events.iter() {
-            if event.key == SIGNAL_KEY {
-                self.signals.receive(&self.poller, wakers);
+        for (key, ready) in waiter.events() {
+            if key == SIGNAL_KEY {
+                self.signals.receive(wakers);
                 continue;
             }
             // Its source may be gone, or the key belong to a new one: then this is a wake-up for nothing, and the operation is tried again.
-            let Some(source) = sources.get(event.key) else { continue };
+            let Some(source) = sources.get(key) else { continue };
             // smol returns at the first error here, and forgets whom it was about to wake (`PARITY.md`, N14).
-            if let Err(error) = source.deliver(&self.poller, tick, event, wakers) {
+            if let Err(error) = source.deliver(&self.poller, tick, ready, wakers) {
                 result = Err(error);
             }
         }
@@ -238,7 +238,7 @@ impl Reactor {
 /// The right to poll. One thread at a time has it.
 pub(crate) struct Turn<'a> {
     reactor: &'a Reactor,
-    events: MutexGuard<'a, Events>,
+    waiter: MutexGuard<'a, Waiter>,
 }
 
 impl Turn<'_> {
@@ -254,17 +254,16 @@ impl Turn<'_> {
             (next, limit) => next.or(limit),
         };
         let tick = reactor.ticker.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
-        self.events.clear();
-        let waited = reactor.poller.wait(&mut self.events, timeout);
+        let waited = self.waiter.wait(timeout);
         reactor.waits.store(false, Ordering::SeqCst);
         let result = match waited {
-            Ok(0) => {
+            Ok(false) => {
                 if timeout != Some(Duration::ZERO) {
                     reactor.process_timers(&mut wakers);
                 }
                 Ok(())
             }
-            Ok(_) => reactor.dispatch(&self.events, tick, &mut wakers),
+            Ok(true) => reactor.dispatch(&self.waiter, tick, &mut wakers),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(()),
             Err(error) => Err(error),
         };
@@ -278,9 +277,4 @@ fn wake_all(wakers: Vec<Waker>) {
     for waker in wakers {
         let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
     }
-}
-
-/// An event that asks for the directions somebody waits for.
-pub(crate) fn interest(key: usize, readable: bool, writable: bool) -> Event {
-    Event::new(key, readable, writable)
 }

@@ -25,7 +25,8 @@ The package `tokio` of this repository: the part of tokio's API that `gatotkaca-
   Never add an item that compiles and does nothing or something else; a type that is only named in a signature gets no value (`LocalSet`, `NamedPipeClient`).
 - **tokio's own files stay equal to tokio's**: `python3 -I tokio-shim/scripts/vendor.py check`. A file that must differ goes into `PATCHED` there,
   with a `snap:` comment at each change. They are not formatted: `#[rustfmt::skip]` at their `mod`.
-- **Unsafe code only in those files.** Every module written here has `#![forbid(unsafe_code)]`.
+- **Unsafe code only in those files**, and in the one test of `tests/shim.rs` that opens a socket without connecting it. Every module
+  written here has `#![forbid(unsafe_code)]`.
 - Names, signatures and promises are tokio's. Sockets behave as snap's, which follow smol (rules 12 and 13).
 - No waker is called and no value of the caller's is dropped under a lock (`sync/`).
 - Snap never depends on this crate.

@@ -47,4 +47,4 @@ expect_used = "deny"
 
 # In the lock file already. The tests open a socket without connecting it, which std cannot.
 [target.'cfg(unix)'.dev-dependencies]
-rustix.workspace = true
+libc.workspace = true

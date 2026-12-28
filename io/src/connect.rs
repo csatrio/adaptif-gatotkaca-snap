@@ -30,20 +30,18 @@ pub fn bind_tcp(reactor: &Arc<Reactor>, addr: SocketAddr, config: ListenConfig) 
 
 #[cfg(unix)]
 fn listen(addr: SocketAddr, config: ListenConfig) -> io::Result<TcpListener> {
-    use rustix::net::{AddressFamily, SocketType, bind, listen, sockopt};
-    let family = if addr.is_ipv4() { AddressFamily::INET } else { AddressFamily::INET6 };
-    let socket = unix::new_socket(family, SocketType::STREAM, None)?;
+    let addr = unix::Address::from(addr);
+    let socket = unix::new_socket(addr.family())?;
     // As std's `bind` does.
-    sockopt::set_socket_reuseaddr(&socket, true)?;
+    unix::set(&socket, libc::SO_REUSEADDR, 1)?;
     if config.reuse_port {
         #[cfg(any(target_os = "solaris", target_os = "illumos"))]
         return Err(io::ErrorKind::Unsupported.into());
         #[cfg(not(any(target_os = "solaris", target_os = "illumos")))]
-        sockopt::set_socket_reuseport(&socket, true)?;
+        unix::set(&socket, libc::SO_REUSEPORT, 1)?;
     }
-    bind(&socket, &addr)?;
     // 128 is std's number on most systems.
-    listen(&socket, config.backlog.map_or(128, |backlog| i32::try_from(backlog).unwrap_or(i32::MAX)))?;
+    unix::bind_and_listen(&socket, &addr, config.backlog.map_or(128, |backlog| i32::try_from(backlog).unwrap_or(i32::MAX)))?;
     Ok(socket.into())
 }
 
@@ -128,84 +126,184 @@ impl Async<UnixStream> {
 
 #[cfg(unix)]
 mod unix {
+    use std::ffi::c_int;
     use std::io;
+    use std::mem;
     use std::net::{SocketAddr, TcpStream};
-    use std::os::fd::{AsFd, OwnedFd};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::net::{SocketAddr as UnixSocketAddr, UnixStream};
-
-    use rustix::io::Errno;
-    use rustix::net::addr::SocketAddrArg;
-    use rustix::net::{AddressFamily, Protocol, SocketAddrUnix, SocketFlags, SocketType, connect, ipproto, socket_with, sockopt};
 
     use super::TcpOption;
 
-    /// A blocking socket that a child process does not inherit.
-    pub(super) fn new_socket(family: AddressFamily, kind: SocketType, protocol: Option<Protocol>) -> io::Result<OwnedFd> {
+    /// The error of a call that gives -1 for one.
+    fn check(result: c_int) -> io::Result<c_int> {
+        if result == -1 { Err(io::Error::last_os_error()) } else { Ok(result) }
+    }
+
+    /// An address as the system takes it.
+    pub(super) enum Address {
+        V4(libc::sockaddr_in),
+        V6(libc::sockaddr_in6),
+        /// With its length: that of an abstract name ends with the name.
+        Unix(libc::sockaddr_un, usize),
+    }
+
+    impl Address {
+        pub(super) fn family(&self) -> c_int {
+            match self {
+                Self::V4(_) => libc::AF_INET,
+                Self::V6(_) => libc::AF_INET6,
+                Self::Unix(..) => libc::AF_UNIX,
+            }
+        }
+
+        /// The pointer lives as long as the borrow.
+        fn as_raw(&self) -> (*const libc::sockaddr, libc::socklen_t) {
+            let (addr, len) = match self {
+                Self::V4(addr) => ((&raw const *addr).cast(), mem::size_of_val(addr)),
+                Self::V6(addr) => ((&raw const *addr).cast(), mem::size_of_val(addr)),
+                Self::Unix(addr, len) => ((&raw const *addr).cast(), *len),
+            };
+            // At most the size of a `sockaddr_un`.
+            (addr, len as libc::socklen_t)
+        }
+    }
+
+    impl From<SocketAddr> for Address {
+        fn from(addr: SocketAddr) -> Self {
+            match addr {
+                SocketAddr::V4(addr) => {
+                    // SAFETY: all zeros is a valid `sockaddr_in`.
+                    let mut raw: libc::sockaddr_in = unsafe { mem::zeroed() };
+                    raw.sin_family = libc::AF_INET as libc::sa_family_t;
+                    raw.sin_port = addr.port().to_be();
+                    raw.sin_addr.s_addr = u32::from_ne_bytes(addr.ip().octets());
+                    Self::V4(raw)
+                }
+                SocketAddr::V6(addr) => {
+                    // SAFETY: all zeros is a valid `sockaddr_in6`.
+                    let mut raw: libc::sockaddr_in6 = unsafe { mem::zeroed() };
+                    raw.sin6_family = libc::AF_INET6 as libc::sa_family_t;
+                    raw.sin6_port = addr.port().to_be();
+                    raw.sin6_flowinfo = addr.flowinfo();
+                    raw.sin6_addr.s6_addr = addr.ip().octets();
+                    raw.sin6_scope_id = addr.scope_id();
+                    Self::V6(raw)
+                }
+            }
+        }
+    }
+
+    impl TryFrom<&UnixSocketAddr> for Address {
+        type Error = io::Error;
+
+        fn try_from(addr: &UnixSocketAddr) -> io::Result<Self> {
+            if let Some(path) = addr.as_pathname() {
+                // The byte of zero that ends it is left out where the path fills all the room.
+                return Self::unix(path.as_os_str().as_bytes(), 0, 1);
+            }
+            #[cfg(target_os = "android")]
+            use std::os::android::net::SocketAddrExt;
+            #[cfg(target_os = "linux")]
+            use std::os::linux::net::SocketAddrExt;
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            if let Some(name) = addr.as_abstract_name() {
+                return Self::unix(name, 1, 0);
+            }
+            Err(io::Error::new(io::ErrorKind::InvalidInput, "cannot connect to an unnamed address"))
+        }
+    }
+
+    impl Address {
+        /// `name`, with so many zeros before and after it.
+        fn unix(name: &[u8], before: usize, after: usize) -> io::Result<Self> {
+            // SAFETY: all zeros is a valid `sockaddr_un`.
+            let mut raw: libc::sockaddr_un = unsafe { mem::zeroed() };
+            raw.sun_family = libc::AF_UNIX as libc::sa_family_t;
+            let room = raw.sun_path.len();
+            let Some(place) = raw.sun_path.get_mut(before..before + name.len()) else {
+                return Err(io::Error::from_raw_os_error(libc::ENAMETOOLONG));
+            };
+            for (to, from) in place.iter_mut().zip(name) {
+                *to = *from as _;
+            }
+            let len = mem::offset_of!(libc::sockaddr_un, sun_path) + room.min(before + name.len() + after);
+            Ok(Self::Unix(raw, len))
+        }
+    }
+
+    /// A blocking stream socket that a child process does not inherit.
+    pub(super) fn new_socket(family: c_int) -> io::Result<OwnedFd> {
         #[cfg(not(any(target_os = "aix", target_vendor = "apple", target_os = "espidf", target_os = "haiku")))]
-        let socket = socket_with(family, kind, SocketFlags::CLOEXEC, protocol)?;
+        let kind = libc::SOCK_STREAM | libc::SOCK_CLOEXEC;
+        #[cfg(any(target_os = "aix", target_vendor = "apple", target_os = "espidf", target_os = "haiku"))]
+        let kind = libc::SOCK_STREAM;
+        // SAFETY: plain values.
+        let raw = check(unsafe { libc::socket(family, kind, 0) })?;
+        // SAFETY: a new socket that nobody else has.
+        let socket = unsafe { OwnedFd::from_raw_fd(raw) };
         // These have no such flag: set it right after.
         #[cfg(any(target_os = "aix", target_vendor = "apple", target_os = "espidf", target_os = "haiku"))]
-        let socket = {
-            let socket = socket_with(family, kind, SocketFlags::empty(), protocol)?;
-            rustix::io::fcntl_setfd(&socket, rustix::io::fcntl_getfd(&socket)? | rustix::io::FdFlags::CLOEXEC)?;
-            socket
-        };
+        // SAFETY: an open socket, and a plain value.
+        check(unsafe { libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) })?;
         // Writing to a closed connection is an error of the call, not a signal.
         #[cfg(any(target_vendor = "apple", target_os = "freebsd", target_os = "netbsd", target_os = "dragonfly"))]
-        rustix::net::sockopt::set_socket_nosigpipe(&socket, true)?;
+        set(&socket, libc::SO_NOSIGPIPE, 1)?;
         Ok(socket)
     }
 
+    /// Sets an option of `SOL_SOCKET`.
+    pub(super) fn set(socket: &impl AsRawFd, name: c_int, value: c_int) -> io::Result<()> {
+        let len = mem::size_of::<c_int>() as libc::socklen_t;
+        // SAFETY: an open socket, and a live integer with its own size.
+        check(unsafe { libc::setsockopt(socket.as_raw_fd(), libc::SOL_SOCKET, name, (&raw const value).cast(), len) })?;
+        Ok(())
+    }
+
+    pub(super) fn bind_and_listen(socket: &OwnedFd, addr: &Address, backlog: c_int) -> io::Result<()> {
+        let (raw, len) = addr.as_raw();
+        // SAFETY: an open socket, and a live address with its own size.
+        check(unsafe { libc::bind(socket.as_raw_fd(), raw, len) })?;
+        // SAFETY: an open socket, and a plain value.
+        check(unsafe { libc::listen(socket.as_raw_fd(), backlog) })?;
+        Ok(())
+    }
+
     /// Starts connecting. `Ok` means that it goes on, or is done already.
-    fn start(socket: impl AsFd, addr: &impl SocketAddrArg) -> io::Result<()> {
-        match connect(socket, addr) {
-            Ok(()) | Err(Errno::INPROGRESS | Errno::AGAIN) => Ok(()),
-            // The same number as `AGAIN` on most systems, and not on all.
-            Err(error) if error == Errno::WOULDBLOCK => Ok(()),
-            Err(error) => Err(error.into()),
+    fn start(socket: &impl AsRawFd, addr: &Address) -> io::Result<()> {
+        let (raw, len) = addr.as_raw();
+        // SAFETY: an open socket, and a live address with its own size.
+        match check(unsafe { libc::connect(socket.as_raw_fd(), raw, len) }) {
+            // `WouldBlock` is `EAGAIN`, and `EWOULDBLOCK` where that is another number.
+            Err(error) if error.raw_os_error() != Some(libc::EINPROGRESS) && error.kind() != io::ErrorKind::WouldBlock => Err(error),
+            _ => Ok(()),
         }
     }
 
     pub(super) fn new_tcp(addr: SocketAddr) -> io::Result<TcpStream> {
-        let family = if addr.is_ipv4() { AddressFamily::INET } else { AddressFamily::INET6 };
-        Ok(new_socket(family, SocketType::STREAM, Some(ipproto::TCP))?.into())
+        Ok(new_socket(Address::from(addr).family())?.into())
     }
 
     pub(super) fn start_tcp(socket: &TcpStream, addr: SocketAddr) -> io::Result<()> {
-        start(socket, &addr)
+        start(socket, &addr.into())
     }
 
     pub(super) fn set_option(socket: &TcpStream, option: TcpOption) -> io::Result<()> {
-        let size = |bytes| usize::try_from(bytes).unwrap_or(usize::MAX);
+        let size = |bytes| c_int::try_from(bytes).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL));
         match option {
-            TcpOption::ReuseAddress(on) => sockopt::set_socket_reuseaddr(socket, on)?,
-            TcpOption::SendBuffer(bytes) => sockopt::set_socket_send_buffer_size(socket, size(bytes))?,
-            TcpOption::ReceiveBuffer(bytes) => sockopt::set_socket_recv_buffer_size(socket, size(bytes))?,
+            TcpOption::ReuseAddress(on) => set(socket, libc::SO_REUSEADDR, c_int::from(on)),
+            TcpOption::SendBuffer(bytes) => set(socket, libc::SO_SNDBUF, size(bytes)?),
+            TcpOption::ReceiveBuffer(bytes) => set(socket, libc::SO_RCVBUF, size(bytes)?),
         }
-        Ok(())
     }
 
     pub(super) fn start_unix(addr: &UnixSocketAddr) -> io::Result<UnixStream> {
-        let addr = to_rustix(addr)?;
-        let socket = new_socket(AddressFamily::UNIX, SocketType::STREAM, None)?;
-        rustix::io::ioctl_fionbio(&socket, true)?;
+        let addr = Address::try_from(addr)?;
+        let socket = UnixStream::from(new_socket(addr.family())?);
+        socket.set_nonblocking(true)?;
         start(&socket, &addr)?;
-        Ok(socket.into())
-    }
-
-    fn to_rustix(addr: &UnixSocketAddr) -> io::Result<SocketAddrUnix> {
-        if let Some(path) = addr.as_pathname() {
-            return Ok(SocketAddrUnix::new(path)?);
-        }
-        #[cfg(target_os = "android")]
-        use std::os::android::net::SocketAddrExt;
-        #[cfg(target_os = "linux")]
-        use std::os::linux::net::SocketAddrExt;
-        #[cfg(any(target_os = "linux", target_os = "android"))]
-        if let Some(name) = addr.as_abstract_name() {
-            return Ok(SocketAddrUnix::new_abstract_name(name)?);
-        }
-        Err(io::Error::new(io::ErrorKind::InvalidInput, "cannot connect to an unnamed address"))
+        Ok(socket)
     }
 }
 

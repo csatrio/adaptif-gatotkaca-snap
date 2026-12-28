@@ -73,7 +73,7 @@ smol's futures. Which thread polls is in T1 and T5.
 
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
-| R1 | Built on `polling`, in one-shot mode. Sources are added with no interest; waiting turns it on | `Registration::add` | same |
+| R1 | Built on `polling`, in one-shot mode. Sources are added with no interest; waiting turns it on | `Registration::add` | change: built on `mio` (user, 2026-12-29), which is edge-triggered and has no empty interest. Each wait that begins registers the source again, and the poller answers with the state of the moment, as in one-shot mode. A source is added as readable, and a direction is not turned off after its event: a change that nobody waits for costs a round and wakes nobody. **verified**: `io/tests/reactor/readiness.rs` `clearing_loses_nothing_while_data_is_left`, `a_source_that_is_ready_already_completes_the_first_wait`, on Linux |
 | R2 | After an event, interest is re-armed for the direction that still has waiters | `ReactorLock::react` | same. **verified**: `io/tests/reactor/net.rs` `tcp_duplex`, on macOS and Linux |
 | R3 | Poll rounds are numbered, and a waiter accepts only events from a newer round | `Source::poll_ready` | same. The interface's ready flag sits above it. **verified**: `io/tests/reactor/readiness.rs`, on macOS and Linux |
 | R4 | `poll_readable` keeps the last waker per direction and wakes the one it replaces. The `readable()` futures keep any number | `Direction` | same, both. **verified**: `io/tests/reactor/net.rs` `poll_readable_keeps_the_last_waker_and_wakes_the_one_before`, `several_tasks_may_wait_for_one_direction`, on macOS and Linux |
@@ -81,7 +81,7 @@ smol's futures. Which thread polls is in T1 and T5.
 | R6 | After one wake-up the operation is retried without checking readiness again | `optimistic` | same |
 | R7 | Dropping an `Async` deregisters first, then closes | `Drop for Async` | same. **verified**: `io/tests/reactor/net.rs` `closed_sockets_leave_nothing_behind`, on macOS and Linux |
 | R8 | Source keys come from a slab and are reused | `Reactor::insert_io` | same, with a small slab of our own instead of the crate. A late event for an old key is a spurious wake-up, and the retry in R5 absorbs it |
-| R9 | Timers sit in a `BTreeMap` by instant and id. Changes go through a queue of 1000, applied at the next poll | `Reactor::timer_ops` | same map, without the queue. **verified**: `io/tests/reactor/net.rs` `timers_fire_in_order_and_can_be_removed`, on macOS and Linux |
+| R9 | Timers sit in a `BTreeMap` by instant and id. Changes go through a queue of 1000, applied at the next poll | `Reactor::timer_ops` | same map, without the queue. On Linux and Windows a timer is up to about 1 ms late, `mio`'s resolution (user, 2026-12-29: `docs/QA.md`, R93). **verified**: `io/tests/reactor/net.rs` `timers_fire_in_order_and_can_be_removed`, on macOS and Linux |
 | R10 | Every new timer wakes the poller | `insert_timer` | change: only a new earliest timer does, and only while a thread waits. **verified**: the same test, `threads_that_take_turns_lose_no_timer`, on macOS and Linux |
 | R11 | A panic in a waker is caught, so the I/O thread survives | `react` | same. **verified**: the same test, on macOS and Linux |
 | R12 | An interval first fires after one period. After a stall, missed ticks come in a burst | `Stream for Timer` | **change**: first tick at once, missed ticks skipped, as the interface requires. **verified**: `tests/runtime/interface.rs` `interval_ticks_at_period`, `interval_skips_missed_ticks`, on macOS and Linux |

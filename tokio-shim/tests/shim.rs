@@ -305,8 +305,21 @@ fn a_socket_of_the_caller_is_connected_with_its_options() {
     Runtime::new().unwrap().block_on(async {
         // std has no socket that is not connected.
         let opened = || {
-            use rustix::net::{AddressFamily, SocketType, socket};
-            std::net::TcpStream::from(socket(AddressFamily::INET, SocketType::STREAM, None).unwrap())
+            use std::os::fd::{FromRawFd, OwnedFd};
+            // SAFETY: plain values.
+            let raw = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0) };
+            assert_ne!(raw, -1);
+            // SAFETY: a new socket that nobody else has.
+            std::net::TcpStream::from(unsafe { OwnedFd::from_raw_fd(raw) })
+        };
+        let option = |socket: &std::net::TcpStream, name| {
+            use std::os::fd::AsRawFd;
+            let mut value: libc::c_int = 0;
+            let mut len = size_of::<libc::c_int>() as libc::socklen_t;
+            // SAFETY: an open socket, a pointer to a live integer, and its size.
+            let result = unsafe { libc::getsockopt(socket.as_raw_fd(), libc::SOL_SOCKET, name, (&raw mut value).cast(), &raw mut len) };
+            assert_eq!(result, 0);
+            value
         };
         let listener = listen();
         let kept = opened();
@@ -314,10 +327,10 @@ fn a_socket_of_the_caller_is_connected_with_its_options() {
         socket.set_reuseaddr(true).unwrap();
         socket.set_send_buffer_size(20_000).unwrap();
         socket.set_recv_buffer_size(20_000).unwrap();
-        assert!(rustix::net::sockopt::socket_reuseaddr(&kept).unwrap());
-        for size in [rustix::net::sockopt::socket_send_buffer_size(&kept), rustix::net::sockopt::socket_recv_buffer_size(&kept)] {
+        assert_ne!(option(&kept, libc::SO_REUSEADDR), 0);
+        for size in [option(&kept, libc::SO_SNDBUF), option(&kept, libc::SO_RCVBUF)] {
             // Linux doubles what it is given.
-            assert!([20_000, 40_000].contains(&size.unwrap()));
+            assert!([20_000, 40_000].contains(&size));
         }
         assert_eq!(socket.bind(LOCALHOST).unwrap_err().kind(), ErrorKind::Unsupported);
         let mut stream = socket.connect(listener.local_addr().unwrap()).await.unwrap();

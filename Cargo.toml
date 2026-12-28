@@ -23,13 +23,13 @@ adaptif-gatotkaca-snap-task = { path = "task", version = "0.1.1" }
 adaptif-gatotkaca-runtime = "0.6.0"
 # The blocking thread pool. Its default `pool` feature brings `crossbeam-utils`.
 adaptif-gatotkaca-threadpool = "0.4.0"
-# epoll, kqueue and Windows' AFD: the one smol crate (docs/QA.md, R5).
-polling = "3.12.0"
-# In the tree of `polling` already, at these versions: keep them the same as its own.
-rustix = { version = "1.1.7", default-features = false, features = ["net", "std"] }
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_Console"] }
+# epoll, kqueue and Windows' AFD (docs/QA.md, R92). Without its default `log`; `io` adds the feature that each system needs.
+mio = { version = "1.2.6", default-features = false, features = ["os-poll"] }
+# The socket calls that std does not have (docs/QA.md, R10). Both are in the tree of `mio` already: keep `windows-sys` at its version.
+libc = { version = "0.2.192", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_Console"] }
 
-# Of `tokio-shim` alone, and in the lock file without it: the interface brings the first, `polling` the second.
+# Of `tokio-shim` alone. The interface brings the first anyway.
 bytes = "1.12.2"
 pin-project-lite = "0.2.19"
 

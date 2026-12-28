@@ -2,37 +2,100 @@
 
 #[cfg(unix)]
 mod imp {
-    use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
+    use std::io;
+    use std::os::fd::{AsRawFd, RawFd};
+
+    use mio::event::Source;
+    use mio::unix::SourceFd;
+    use mio::{Interest, Registry, Token};
 
     pub(crate) fn raw(socket: &impl AsRawFd) -> RawFd {
         socket.as_raw_fd()
     }
 
-    /// # Safety
-    /// `raw` is open for as long as the borrow lives.
-    pub(crate) unsafe fn borrow(raw: &RawFd) -> BorrowedFd<'_> {
-        // SAFETY: the caller's contract.
-        unsafe { BorrowedFd::borrow_raw(*raw) }
+    /// A descriptor for mio to watch. Dropping it does not close the descriptor.
+    #[derive(Debug)]
+    pub(crate) struct Watched(RawFd);
+
+    impl Watched {
+        /// # Safety
+        /// `raw` is open for as long as this lives.
+        pub(crate) unsafe fn new(raw: RawFd) -> Self {
+            Self(raw)
+        }
+    }
+
+    impl Source for Watched {
+        fn register(&mut self, registry: &Registry, token: Token, interests: Interest) -> io::Result<()> {
+            SourceFd(&self.0).register(registry, token, interests)
+        }
+
+        fn reregister(&mut self, registry: &Registry, token: Token, interests: Interest) -> io::Result<()> {
+            SourceFd(&self.0).reregister(registry, token, interests)
+        }
+
+        fn deregister(&mut self, registry: &Registry) -> io::Result<()> {
+            SourceFd(&self.0).deregister(registry)
+        }
     }
 }
 
 #[cfg(windows)]
 mod imp {
-    use std::os::windows::io::{AsRawSocket, BorrowedSocket, RawSocket};
+    use std::io;
+    use std::os::windows::io::{AsRawSocket, FromRawSocket, IntoRawSocket, RawSocket};
+
+    use mio::event::Source;
+    use mio::net::UdpSocket;
+    use mio::{Interest, Registry, Token};
 
     pub(crate) fn raw(socket: &impl AsRawSocket) -> RawSocket {
         socket.as_raw_socket()
     }
 
-    /// # Safety
-    /// `raw` is open for as long as the borrow lives.
-    pub(crate) unsafe fn borrow(raw: &RawSocket) -> BorrowedSocket<'_> {
-        // SAFETY: the caller's contract.
-        unsafe { BorrowedSocket::borrow_raw(*raw) }
+    /// A socket for mio to watch. Dropping it does not close the socket.
+    ///
+    /// mio has no call for a raw socket on Windows, and only watches its own types. All of them hand the raw socket to the same code, so one
+    /// type does for every kind of socket. No call of `UdpSocket` is ever made on it. `None` only while it is dropped.
+    #[derive(Debug)]
+    pub(crate) struct Watched(Option<UdpSocket>);
+
+    impl Watched {
+        /// # Safety
+        /// `raw` is open for as long as this lives.
+        pub(crate) unsafe fn new(raw: RawSocket) -> Self {
+            // SAFETY: open, by the caller's contract. It is not ours to close: `drop` gives it back.
+            Self(Some(unsafe { UdpSocket::from_raw_socket(raw) }))
+        }
+
+        fn socket(&mut self) -> io::Result<&mut UdpSocket> {
+            self.0.as_mut().ok_or_else(|| io::ErrorKind::NotFound.into())
+        }
+    }
+
+    impl Drop for Watched {
+        fn drop(&mut self) {
+            // Frees what mio keeps of it, and leaves the socket open.
+            let _ = self.0.take().map(IntoRawSocket::into_raw_socket);
+        }
+    }
+
+    impl Source for Watched {
+        fn register(&mut self, registry: &Registry, token: Token, interests: Interest) -> io::Result<()> {
+            self.socket()?.register(registry, token, interests)
+        }
+
+        fn reregister(&mut self, registry: &Registry, token: Token, interests: Interest) -> io::Result<()> {
+            self.socket()?.reregister(registry, token, interests)
+        }
+
+        fn deregister(&mut self, registry: &Registry) -> io::Result<()> {
+            self.socket()?.deregister(registry)
+        }
     }
 }
 
-pub(crate) use imp::{borrow, raw};
+pub(crate) use imp::{Watched, raw};
 
 /// Who was at the other end when the stream was connected, as the kernel saw it.
 ///
@@ -41,8 +104,16 @@ pub(crate) use imp::{borrow, raw};
 /// The system's error.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub fn peer_credentials(stream: &std::os::unix::net::UnixStream) -> std::io::Result<adaptif_gatotkaca_runtime::net::UnixCredentials> {
-    let peer = rustix::net::sockopt::socket_peercred(stream)?;
-    Ok(adaptif_gatotkaca_runtime::net::UnixCredentials::new(peer.uid.as_raw(), peer.gid.as_raw(), Some(peer.pid.as_raw_nonzero().get())))
+    use std::os::fd::AsRawFd;
+    let mut peer = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: an open socket, a pointer to a live `ucred`, and its size.
+    let result = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut peer).cast(), &raw mut len) };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // Zero stands for a process of another namespace.
+    Ok(adaptif_gatotkaca_runtime::net::UnixCredentials::new(peer.uid, peer.gid, Some(peer.pid).filter(|pid| *pid != 0)))
 }
 
 /// Who was at the other end when the stream was connected, as the kernel saw it.

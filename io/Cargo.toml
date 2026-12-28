@@ -1,6 +1,6 @@
 [package]
 name = "adaptif-gatotkaca-snap-io"
-description = "The reactor of Gatotkaca Snap: sockets, timers and signals on one thread. Adapted from async-io, on `polling`."
+description = "The reactor of Gatotkaca Snap: sockets, timers and signals on one thread. Adapted from async-io, on `mio`."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,13 +20,16 @@ doctest = false
 
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true
-polling.workspace = true
 
-# Both are in the tree of `polling` already: the socket calls that std does not have.
+# The socket calls that std does not have: `libc` and `windows-sys`, both in the tree of `mio` already.
 [target.'cfg(unix)'.dependencies]
-rustix.workspace = true
+# `os-ext` has `SourceFd`, with which mio watches a descriptor of the caller's.
+mio = { workspace = true, features = ["os-ext"] }
+libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+# There only the sockets of `net` can be watched (`Watched` in src/sys.rs).
+mio = { workspace = true, features = ["net"] }
 windows-sys.workspace = true
 
 # Unsafe code is allowed here (AGENTS.md, rule 4), so the crate has its own table instead of the workspace's.

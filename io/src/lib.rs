@@ -5,6 +5,7 @@
 
 mod connect;
 mod driver;
+mod poller;
 mod reactor;
 mod readiness;
 mod signals;

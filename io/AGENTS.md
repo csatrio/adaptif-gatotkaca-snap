@@ -5,8 +5,11 @@ Scope: `adaptif-gatotkaca-snap-io`. The root `AGENTS.md` applies as well.
 - **Networking follows smol to the letter** (rule 12). `reactor.rs` and `source.rs` are adapted from async-io 2.7.0, `socket.rs` and
   `connect.rs` from it and from async-net 2.0.0 (`NOTICE`). The rows R1 to R13 and N1 to N14 of `PARITY.md` say what is the same. Read the
   original beside a change: `~/rust-dev/smol/async-io/src/reactor.rs`.
+- **`mio` is used in `poller.rs` and `sys.rs` alone** (`docs/QA.md`, R92). It is edge-triggered, and the rest relies on smol's one-shot
+  semantics: every wait that begins has to call `Poller::arm`, which registers the source again and so asks for the state of the moment.
+  Never leave that out because the source "is registered already": what was ready before is then not reported.
 - **Unsafe is allowed here**, with a `// SAFETY:` comment on every block. Keep it out of `reactor.rs`: the calls that need it are in
-  `source.rs`, `connect.rs`, `signals.rs` and `sys.rs`.
+  `poller.rs`, `source.rs`, `connect.rs`, `signals.rs` and `sys.rs`.
 - Whoever holds the `Turn` polls: a thread that waits in a `Parker`, or the one in `Reactor::run` when nobody else does (`driver.rs`, from
   async-io's). Before it waits, a thread with the turn checks `is_stopped`: `stop` notifies the poller once, and it may reach any of them.
   Nothing here starts a thread.

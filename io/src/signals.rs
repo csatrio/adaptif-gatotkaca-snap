@@ -13,14 +13,10 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 use adaptif_gatotkaca_runtime::signals::Signal;
-use polling::Poller;
 
 use crate::lock;
 use crate::reactor::Reactor;
 use crate::slab::Slab;
-
-/// The key of the reactor's end of the socket pair. Sources count up from zero; `usize::MAX` is the poller's own.
-pub(crate) const SIGNAL_KEY: usize = usize::MAX - 1;
 
 const SIGNALS: usize = 3;
 
@@ -55,11 +51,11 @@ impl Default for Hub {
 
 impl SignalHub {
     /// Notes what has come and collects the listeners.
-    pub(crate) fn receive(&self, poller: &Poller, wakers: &mut Vec<Waker>) {
+    pub(crate) fn receive(&self, wakers: &mut Vec<Waker>) {
         let mut hub = lock(&self.state);
         let hub = &mut *hub;
         if let Some(source) = &hub.source {
-            for (count, came) in hub.counts.iter_mut().zip(source.receive(poller)) {
+            for (count, came) in hub.counts.iter_mut().zip(source.receive()) {
                 *count += u64::from(came);
             }
         }
@@ -151,10 +147,9 @@ mod sys {
     use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
 
-    use polling::{Event, Poller};
-
-    use super::{SIGNAL_KEY, SIGNALS};
+    use super::SIGNALS;
     use crate::lock;
+    use crate::poller::SIGNAL_KEY;
     use crate::reactor::Reactor;
 
     /// Reactors with a signal listener at one time.
@@ -242,16 +237,16 @@ mod sys {
             };
             let this = Self { slot, reader };
             // What came for the reactor that had the slot before.
-            this.take();
+            this.receive();
             TABLE[slot].writer.store(writer.as_raw_fd(), Ordering::Release);
-            // SAFETY: the socket is never closed. It is taken out of this poller when the poller goes, or in `Drop` below by the system: a poller
-            // forgets its sources when it is closed.
-            unsafe { reactor.poller.add(reader, Event::readable(SIGNAL_KEY)) }?;
+            // SAFETY: the socket is never closed. Nobody takes it out of this poller: a poller forgets its sources when it is closed.
+            unsafe { reactor.poller.add(reader.as_raw_fd(), SIGNAL_KEY) }?;
             Ok(this)
         }
 
-        /// Reads what has come. The flag is cleared after its byte is read: a signal that comes later sends a new byte.
-        fn take(&self) -> [bool; SIGNALS] {
+        /// Reads all that has come, so that the next byte is a change, which the poller tells of. The flag is cleared
+        /// after its byte is read: a signal that comes later sends a new byte.
+        pub(super) fn receive(&self) -> [bool; SIGNALS] {
             let mut came = [false; SIGNALS];
             let mut bytes = [0; 16];
             while let Ok(count @ 1..) = (&mut &*self.reader).read(&mut bytes) {
@@ -261,12 +256,6 @@ mod sys {
                     came[index] = true;
                 }
             }
-            came
-        }
-
-        pub(super) fn receive(&self, poller: &Poller) -> [bool; SIGNALS] {
-            let came = self.take();
-            let _ = poller.modify(self.reader, Event::readable(SIGNAL_KEY));
             came
         }
     }
@@ -283,7 +272,6 @@ mod sys {
     use std::io;
     use std::sync::{Arc, Mutex, Weak};
 
-    use polling::Poller;
     use windows_sys::Win32::System::Console::{CTRL_C_EVENT, CTRL_CLOSE_EVENT, SetConsoleCtrlHandler};
     use windows_sys::core::BOOL;
 
@@ -342,7 +330,7 @@ mod sys {
             Ok(Self)
         }
 
-        pub(super) fn receive(&self, _: &Poller) -> [bool; SIGNALS] {
+        pub(super) fn receive(&self) -> [bool; SIGNALS] {
             [false; SIGNALS]
         }
     }
