@@ -37,7 +37,7 @@ adaptif-gatotkaca-runtime.workspace = true
 # is one snap in its build (docs/QA.md, R105). In this workspace `[patch.crates-io]` makes them those beside it.
 adaptif-gatotkaca-snap.workspace = true
 # Its version stands here a second time, since the workspace's has a path. If they differ, this crate does not compile.
-adaptif-gatotkaca-snap-io = "0.1.1"
+adaptif-gatotkaca-snap-io = "0.2.0"
 adaptif-gatotkaca-tokio-shim.workspace = true
 
 [lints.rust]

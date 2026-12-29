@@ -8,7 +8,7 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-keywords = ["runtime", "async", "task", "gatotkaca"]
+keywords = ["async", "runtime", "task", "socket", "gatotkaca"]
 categories = ["asynchronous"]
 # Rules for work on the repository, not part of the crate.
 exclude = ["AGENTS.md", "CLAUDE.md"]

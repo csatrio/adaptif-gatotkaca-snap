@@ -2,7 +2,7 @@
 
 ## Changes
 
-### Unreleased
+### 0.2.0, 2026-12-30
 - Added: the module `error`, with `SnapError`: errors that turn into an `io::Error` without allocating.
 - Added: the module `socket`, with `SocketOptions` for TCP, UDP and Unix sockets.
 - Changed: each module is a directory. The public paths are as before.

@@ -2,7 +2,7 @@
 
 What each tag changed, newest first.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-30
 
 ### Added
 - `gk-snap-timer` (`timer/`): a timer wheel ported from monoio-gatotkaca (`docs/QA.md`, R95), for each thread and for all.
