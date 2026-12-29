@@ -74,6 +74,7 @@ use adaptif_gatotkaca_runtime::net::UnixSocketAddr;
 #[cfg(doc)]
 use adaptif_gatotkaca_runtime::net::{GatotkacaAsyncRead, GatotkacaAsyncWrite};
 use adaptif_gatotkaca_runtime::net::{GatotkacaNet, ListenOptions, TlsAcceptError};
+use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_io::{Async, Socket, bind_tcp};
 
 pub use adaptif_gatotkaca_snap_contracts::socket::{Interface, Linger, Refused, SocketOptions};
@@ -109,7 +110,7 @@ impl SnapNet {
 
     /// Runs a call that blocks on the blocking pool.
     async fn blocking<T: Send + 'static>(&self, work: impl FnOnce() -> io::Result<T> + Send + 'static) -> io::Result<T> {
-        self.0.spawn_blocking(work).await.map_err(io::Error::other)?
+        crate::fs::run(&self.0, work).await?
     }
 
     #[cfg(any(unix, windows))]
@@ -208,24 +209,19 @@ impl GatotkacaNet for SnapNet {
 /// Linux would pick a name of its own for an unnamed address; the interface wants an error.
 #[cfg(unix)]
 fn check_named(addr: &UnixSocketAddr) -> io::Result<()> {
-    if addr.is_unnamed() { Err(io::Error::new(io::ErrorKind::InvalidInput, "cannot bind to an unnamed address")) } else { Ok(()) }
+    if addr.is_unnamed() { Err(SnapError::InvalidArgument.into()) } else { Ok(()) }
 }
 
 /// What `make` returns for the first of the addresses it works for, or the error of the last one, as in the standard library.
 fn first<T>(addresses: impl ToSocketAddrs, make: impl Fn(SocketAddr) -> io::Result<T>) -> io::Result<T> {
-    let mut failed = no_address();
+    let mut failed = None;
     for address in addresses.to_socket_addrs()? {
         match make(address) {
             Ok(made) => return Ok(made),
-            Err(error) => failed = error,
+            Err(error) => failed = Some(error),
         }
     }
-    Err(failed)
-}
-
-/// As the standard library says it.
-fn no_address() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, "could not resolve to any addresses")
+    Err(failed.unwrap_or_else(|| SnapError::NoAddress.into()))
 }
 
 /// Methods that are those of the standard library.

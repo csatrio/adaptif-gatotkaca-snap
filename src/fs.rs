@@ -10,13 +10,15 @@ use std::sync::{Arc, Mutex};
 
 use adaptif_gatotkaca_runtime::bytes::{BufMut, Bytes, BytesMut};
 use adaptif_gatotkaca_runtime::fs::{GatotkacaDirEntry, GatotkacaFile, GatotkacaFs, GatotkacaReadDir, OpenOptions};
+use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_io::{read_buf, read_buf_at};
 
 use crate::handle::SnapHandle;
 use crate::sync::lock;
 
-/// Runs `work` on the blocking pool when first polled. A panic in it goes on in the caller. An error means that the runtime is shut down.
-fn run<T, F>(handle: &SnapHandle, work: F) -> impl Future<Output = io::Result<T>> + Send + 'static
+/// Runs `work` on the blocking pool when first polled. A panic in it goes on in the caller. An error means that the runtime is shut down, or that
+/// there is no thread for it.
+pub(crate) fn run<T, F>(handle: &SnapHandle, work: F) -> impl Future<Output = io::Result<T>> + Send + 'static
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
@@ -27,7 +29,8 @@ where
             Ok(output) => Ok(output),
             Err(error) => match error.try_into_panic() {
                 Ok(payload) => std::panic::resume_unwind(payload),
-                Err(cancelled) => Err(io::Error::other(cancelled)),
+                Err(cancelled) if cancelled.refusal().is_some() => Err(SnapError::NoThread.into()),
+                Err(_) => Err(SnapError::ShutDown.into()),
             },
         }
     }
@@ -240,7 +243,7 @@ fn fill_spare(buf: &mut Vec<u8>, mut read: impl FnMut(&mut Vec<u8>, u64) -> io::
     while buf.len() < buf.capacity() {
         let done = (buf.len() - start) as u64;
         let error = match read(buf, done) {
-            Ok(0) => io::Error::new(io::ErrorKind::UnexpectedEof, "failed to fill whole buffer"),
+            Ok(0) => SnapError::UnexpectedEof.into(),
             Ok(_) => continue,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => error,
@@ -264,7 +267,7 @@ fn pwrite(file: &std::fs::File, buf: &[u8], offset: u64) -> io::Result<usize> {
 fn pwrite_all(file: &std::fs::File, mut buf: &[u8], mut offset: u64) -> io::Result<()> {
     while !buf.is_empty() {
         match pwrite(file, buf, offset) {
-            Ok(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "failed to write whole buffer")),
+            Ok(0) => return Err(SnapError::WriteZero.into()),
             Ok(written) => {
                 buf = &buf[written..];
                 offset += written as u64;
@@ -284,7 +287,8 @@ impl GatotkacaFile for File {
         // One call on the pool for all the reads, where the default makes one for each.
         self.call(move |file| {
             if u64::try_from(len).ok().and_then(|len| offset.checked_add(len)).is_none() {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "offset + len overflows"));
+                // The end is past what an offset can say.
+                return Err(SnapError::InvalidArgument.into());
             }
             // There may be more room than was asked for.
             let mut buf = BytesMut::with_capacity(len).limit(len);

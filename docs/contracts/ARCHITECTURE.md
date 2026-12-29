@@ -4,6 +4,7 @@ Structs and traits shared by snap's crates, standard library only. `task/` imple
 `Spawn` for `SnapHandle` (`src/handle.rs`).
 
 - `config`: `RuntimeConfig`.
+- `error`: `SnapError`, every error that snap's own code makes. `snap_error.rs` has the list and what each is as an `io::Error`, `errno.rs` the numbers.
 - `socket`: `SocketOptions`, a list of `SocketOption`: `GeneralOption`, `IpOption`, `TcpOption`, `UdpOption`, `UnixOption`. With `Linger`, `Interface`, and
   `Refused`, the error that says which option it was. `io/` sets them (`ApplyOptions`).
 - `task`: `Spawn`, `TaskHandle`, `JoinError`.

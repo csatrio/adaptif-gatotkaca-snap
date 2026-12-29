@@ -7,6 +7,8 @@ use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::unix::net::{SocketAddr as UnixSocketAddr, UnixDatagram, UnixListener, UnixStream};
 use std::sync::Arc;
 
+#[cfg(unix)]
+use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
 
 use crate::reactor::Reactor;
@@ -161,7 +163,7 @@ impl Async<UnixStream> {
     /// The system's error. On Linux, `NotConnected` if the listener's queue is full.
     pub async fn connect(reactor: &Arc<Reactor>, addr: &UnixSocketAddr) -> io::Result<Self> {
         if addr.is_unnamed() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "cannot connect to an unnamed address"));
+            return Err(SnapError::InvalidArgument.into());
         }
         let socket = open_unix(&SocketOptions::new())?;
         unix::start(&socket, &addr.try_into()?)?;
@@ -183,6 +185,7 @@ mod unix {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::net::{SocketAddr as UnixSocketAddr, UnixDatagram, UnixListener, UnixStream};
 
+    use adaptif_gatotkaca_snap_contracts::error::SnapError;
     use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
 
     use crate::options::ApplyOptions;
@@ -275,7 +278,7 @@ mod unix {
             raw.sun_family = libc::AF_UNIX as libc::sa_family_t;
             let room = raw.sun_path.len();
             let Some(place) = raw.sun_path.get_mut(before..before + name.len()) else {
-                return Err(io::Error::from_raw_os_error(libc::ENAMETOOLONG));
+                return Err(SnapError::NameTooLong.into());
             };
             for (to, from) in place.iter_mut().zip(name) {
                 *to = *from as _;

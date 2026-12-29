@@ -16,6 +16,7 @@ use adaptif_gatotkaca_runtime::net::{
 };
 #[cfg(unix)]
 use adaptif_gatotkaca_runtime::net::{GatotkacaUnixStream, UnixCredentials, UnixSocketAddr};
+use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
 use adaptif_gatotkaca_snap_io::{Async, Ready, Socket, open_tcp, recv_buf};
 #[cfg(unix)]
@@ -25,7 +26,7 @@ use super::shape::{AsInterface, AsStd, Shape};
 #[cfg(unix)]
 use super::shared::Pauses;
 use super::shared::{Direction, Shared, within};
-use super::{as_std, limited, no_address, socket};
+use super::{as_std, limited, socket};
 use crate::budget;
 use crate::fs::File;
 use crate::handle::SnapHandle;
@@ -130,7 +131,7 @@ impl<T: Socket, S: Shape> Stream<T, S> {
     ///
     /// If there is another handle of the socket.
     pub fn into_socket(self) -> io::Result<T> {
-        Arc::into_inner(self.into_shared()).map(Shared::into_inner).ok_or_else(|| io::Error::other("the socket is in use elsewhere"))
+        Arc::into_inner(self.into_shared()).map(Shared::into_inner).ok_or_else(|| SnapError::SocketInUse.into())
     }
 }
 
@@ -147,15 +148,6 @@ limited! { Stream:
 
 // ===== as in the standard library =====
 
-/// The error of a call for whose limit of time the system has none, as it does not wait.
-fn would_block() -> io::Error {
-    io::ErrorKind::WouldBlock.into()
-}
-
-fn timed_out() -> io::Error {
-    io::Error::new(io::ErrorKind::TimedOut, "connection timed out")
-}
-
 /// The limit of a connect is that of a send, as with `connect(2)`.
 macro_rules! connect_limit {
     ($socket:ident, $options:ident) => {
@@ -171,21 +163,21 @@ impl TcpStream {
     ///
     /// The system's error for the last address, `InvalidInput` without one.
     pub async fn connect(handle: &SnapHandle, address: impl ToSocketAddrs, options: &SocketOptions) -> io::Result<Self> {
-        let mut failed = no_address();
+        let mut failed = None;
         for address in address.to_socket_addrs()? {
             match Self::connect_to(handle, address, options).await {
                 Ok(stream) => return Ok(stream),
-                Err(error) => failed = error,
+                Err(error) => failed = Some(error),
             }
         }
-        Err(failed)
+        Err(failed.unwrap_or_else(|| SnapError::NoAddress.into()))
     }
 
     async fn connect_to(handle: &SnapHandle, address: SocketAddr, options: &SocketOptions) -> io::Result<Self> {
         let socket = open_tcp(address, options)?;
         let limit = connect_limit!(socket, options);
         let connecting = Async::connect_opened(handle.reactor(), socket, address);
-        Self::made(within(handle.reactor(), limit, would_block, connecting).await?, options)
+        Self::made(within(handle.reactor(), limit, SnapError::WouldBlock, connecting).await?, options)
     }
 
     /// Connects within `limit`, or ends with `TimedOut`, as in the standard library. A `send_timeout` among the `options` is only for the sends
@@ -195,11 +187,13 @@ impl TcpStream {
     ///
     /// The system's error, `TimedOut`, or `InvalidInput` for a limit of zero.
     pub async fn connect_timeout(handle: &SnapHandle, address: &SocketAddr, limit: Duration, options: &SocketOptions) -> io::Result<Self> {
+        let socket = open_tcp(*address, options)?;
         if limit.is_zero() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "cannot set a 0 duration timeout"));
+            // Std refuses it, with the same error as its own `connect_timeout`.
+            socket.set_write_timeout(Some(limit))?;
         }
-        let connecting = Async::connect_opened(handle.reactor(), open_tcp(*address, options)?, *address);
-        Self::made(within(handle.reactor(), Some(limit), timed_out, connecting).await?, options)
+        let connecting = Async::connect_opened(handle.reactor(), socket, *address);
+        Self::made(within(handle.reactor(), Some(limit), SnapError::TimedOut, connecting).await?, options)
     }
 
     /// As [`read`](Self::read), but what came stays for the next read.
@@ -269,7 +263,7 @@ impl UnixStream {
                 }
             }
         };
-        within(reactor, connect_limit!(socket, options), would_block, connecting).await?;
+        within(reactor, connect_limit!(socket, options), SnapError::WouldBlock, connecting).await?;
         Self::made(Async::from_nonblocking(reactor, socket)?, options)
     }
 
@@ -322,7 +316,7 @@ impl<T: StreamSocket> Stream<T> {
     pub async fn read_exact(&self, mut buf: &mut [u8]) -> io::Result<()> {
         while !buf.is_empty() {
             match self.read(buf).await {
-                Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "failed to fill whole buffer")),
+                Ok(0) => return Err(SnapError::UnexpectedEof.into()),
                 Ok(read) => buf = &mut buf[read..],
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
@@ -380,7 +374,7 @@ impl<T: StreamSocket> Stream<T> {
     pub async fn write_all(&self, mut buf: &[u8]) -> io::Result<()> {
         while !buf.is_empty() {
             match self.write(buf).await {
-                Ok(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "failed to write whole buffer")),
+                Ok(0) => return Err(SnapError::WriteZero.into()),
                 Ok(written) => buf = &buf[written..],
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),

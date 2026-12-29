@@ -4,9 +4,11 @@
 //! blocking pool interface is `adaptif-gatotkaca-threadpool-interface`; neither is repeated here.
 //!
 //! - [`config`]: what a runtime is built from.
+//! - [`error`]: the errors that snap's own code makes.
 //! - [`socket`]: the options of a socket.
 //! - [`task`]: spawning tasks and controlling them.
 
 pub mod config;
+pub mod error;
 pub mod socket;
 pub mod task;

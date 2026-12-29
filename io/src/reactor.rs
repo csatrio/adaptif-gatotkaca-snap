@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::task::Waker;
 use std::time::Duration;
 
+use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use gk_snap_timer::TimerHandle;
 
 use crate::driver::Helper;
@@ -22,7 +23,7 @@ pub struct Stopped;
 
 impl From<Stopped> for io::Error {
     fn from(_: Stopped) -> Self {
-        Self::other("the runtime is shut down")
+        SnapError::ShutDown.into()
     }
 }
 

@@ -82,7 +82,7 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
   wheel of a thread; `GlobalTimer`, the one with a thread of its own.
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. `io` and most of `time` are tokio's files; `sync` is written on std's locks;
   `runtime`, `task`, `net`, `fs` (reading only) and `Sleep` are thin over snap. Nothing depends on it, and `cargo build` leaves it out.
-- `contracts/`: `config` with `RuntimeConfig`; `socket` with `SocketOptions`, which is data; `task` with `JoinError`, `TaskHandle`, `Spawn`.
+- `contracts/`: `config` with `RuntimeConfig`; `error` with `SnapError`, every error of snap's own; `socket` with `SocketOptions`, which is data; `task` with `JoinError`, `TaskHandle`, `Spawn`.
 
 `web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
 `just test-reqwest` sends requests of `reqwest`, on the shim, to a server of std's; `web-tests/reqwest/` is a workspace of its own for it.

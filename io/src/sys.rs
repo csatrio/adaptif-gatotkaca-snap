@@ -140,7 +140,7 @@ pub fn peer_credentials(stream: &std::os::unix::net::UnixStream) -> std::io::Res
     #[cfg(not(any(target_vendor = "apple", target_os = "freebsd", target_os = "dragonfly", target_os = "openbsd", target_os = "netbsd")))]
     {
         let _ = stream;
-        Err(std::io::ErrorKind::Unsupported.into())
+        Err(adaptif_gatotkaca_snap_contracts::error::SnapError::Unsupported.into())
     }
 }
 

@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use adaptif_gatotkaca_runtime::net::GatotkacaNet;
+use adaptif_gatotkaca_snap::contracts::error::SnapError;
 use adaptif_gatotkaca_snap::contracts::socket::SocketOptions;
 use adaptif_gatotkaca_snap::{SnapNet, net};
 use adaptif_gatotkaca_snap_io::{ApplyOptions, Async, bind_tcp};
@@ -33,7 +34,7 @@ impl TcpStream {
                 Err(error) => last = Some(error),
             }
         }
-        Err(last.unwrap_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "could not connect to any of the addresses")))
+        Err(last.unwrap_or_else(|| SnapError::NoAddress.into()))
     }
 
     /// Takes over a connection of std's.

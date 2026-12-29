@@ -112,7 +112,8 @@ impl UdpSocket {
     pub async fn send_to(&self, buf: &[u8], address: impl ToSocketAddrs) -> io::Result<usize> {
         match address.to_socket_addrs()?.next() {
             Some(address) => self.transmit(|socket| socket.send_to(buf, address)).await,
-            None => Err(io::Error::new(io::ErrorKind::InvalidInput, "no addresses to send data to")),
+            // Std refuses it, in its own words.
+            None => self.get_ref().send_to(buf, &[] as &[SocketAddr]),
         }
     }
 

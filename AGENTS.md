@@ -197,3 +197,5 @@ User decisions (2026-12-26) unless marked otherwise.
     the `just` recipes, run on our own machines.
 15. **Hunt for bugs in every crate** (user, 2026-12-29), as "Bug hunting" says: when asked, and before a release. A change to one of the areas
     in its table is checked against that row and the lessons before the work is called done.
+16. **Errors of our own are constants** (user, 2026-12-29: `docs/QA.md`, R103): a variant of `contracts::error::SnapError`, never `io::Error::new` or
+    `io::Error::other`. `just check` looks for them. An error of the system goes on as it is.

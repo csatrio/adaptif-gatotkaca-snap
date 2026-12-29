@@ -8,6 +8,7 @@ use std::mem::ManuallyDrop;
 use std::net::TcpStream;
 use std::time::Duration;
 
+use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_contracts::socket::{Refused, SocketOptions};
 
 /// What an option can be set on: every socket.
@@ -58,13 +59,13 @@ pub fn time_limits(socket: &impl AsSocketHandle) -> io::Result<(Option<Duration>
 
 /// Any other value would be read as another than the caller's.
 fn invalid<T>() -> io::Result<T> {
-    Err(io::ErrorKind::InvalidInput.into())
+    Err(SnapError::InvalidArgument.into())
 }
 
 /// Where an option is not known, `SO_REUSEPORT` on Windows for example. Linux has them all.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 fn unsupported() -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
+    Err(SnapError::Unsupported.into())
 }
 
 /// A number that the system reads with a sign: a larger one would be negative.

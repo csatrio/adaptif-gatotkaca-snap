@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::future::{Future, poll_fn};
+use std::io::ErrorKind;
 use std::net::UdpSocket;
 use std::num::NonZeroUsize;
 use std::pin::Pin;
@@ -12,6 +13,8 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
+use adaptif_gatotkaca_runtime::fs::GatotkacaFs;
+use adaptif_gatotkaca_runtime::net::GatotkacaNet;
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
 use adaptif_gatotkaca_snap_io::Async;
@@ -19,7 +22,7 @@ use adaptif_gatotkaca_snap_io::Async;
 use crate::contracts::task::TaskHandle;
 use crate::executor::TASK_THREADS;
 use crate::sync::lock;
-use crate::{RuntimeConfig, SnapHandle, SnapRuntime, budget};
+use crate::{RuntimeConfig, SnapFs, SnapHandle, SnapNet, SnapRuntime, budget};
 
 /// The longest a test waits. Only a failure takes it.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -790,9 +793,29 @@ fn a_blocking_call_whose_pool_cannot_start_tells_the_error_of_the_system() {
         rt.handle().executor.refuses_pools.store(true, SeqCst);
         let error = rt.block_on(rt.handle().spawn_blocking(|| ())).expect_err("no thread");
         assert!(error.is_cancelled());
-        assert!(error.to_string().contains("no thread for the test"), "{error}");
+        assert_eq!(error.refusal().map(|error| error.kind()), Some(ErrorKind::OutOfMemory));
         rt.handle().executor.refuses_pools.store(false, SeqCst);
         assert_eq!(rt.block_on(rt.handle().spawn_blocking(|| 7)).expect("it ends"), 7);
+    });
+}
+
+/// `SnapError`: a constant, with nothing on the heap.
+#[test]
+fn files_and_lookups_without_a_thread_or_a_runtime_have_errors_of_their_own() {
+    in_time(|| {
+        let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
+        let told = |kind| {
+            let file = rt.block_on(SnapFs::new(&rt.handle()).metadata(".")).expect_err("no file");
+            let lookup = rt.block_on(SnapNet::new(&rt.handle()).resolve("localhost", 1)).map(drop).expect_err("no lookup");
+            for error in [file, lookup] {
+                assert_eq!((error.kind(), error.get_ref().is_none()), (kind, true), "{error}");
+            }
+        };
+        rt.handle().executor.refuses_pools.store(true, SeqCst);
+        told(ErrorKind::ResourceBusy);
+        rt.handle().executor.refuses_pools.store(false, SeqCst);
+        assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+        told(ErrorKind::NotConnected);
     });
 }
 

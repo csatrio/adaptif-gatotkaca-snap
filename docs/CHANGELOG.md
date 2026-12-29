@@ -17,6 +17,7 @@ What each tag changed, newest first.
   `AsSocket`.
 - `contracts::socket`, with `SocketOptions` for TCP, UDP and Unix sockets, and `net::ApplyOptions` to set them on any socket (R102). In `io`: `listen_tcp`,
   `bind_udp`, `listen_unix`, `bind_unix_datagram`, `open_tcp`, `open_unix`, `start_unix`, `accept_tcp`, `time_limits`, `Reactor::with_timers`.
+- `contracts::error::SnapError`: every error that snap's own code makes (R103).
 - `JoinError::refusal`: why there was no thread for a task that was cancelled for that; also its `source`, and in its text. `task`:
   `Runnable::refuse`.
 
@@ -32,6 +33,10 @@ What each tag changed, newest first.
   `set_tcp_option` are gone, and `SocketOptions` does their work.
 - A TCP connection within the machine is not waited for, as it is there when `connect` returns (unix), and on Linux and FreeBSD an accepted or opened socket is non-blocking from the
   start: about four system calls less for each connection, counted with strace.
+- **Breaking:** snap's own errors do not allocate, and have the text of their kind instead of one of their own (R103). Some have another kind: after the shutdown of
+  the runtime `NotConnected`, and for a file or a name without a thread, or a socket with another handle, `ResourceBusy`, and for more runtimes that listen for
+  signals than there are places `QuotaExceeded`; all were `Other`.
+- A connect that a `send_timeout` ended has the system's number for `WouldBlock`, `EAGAIN` on Linux.
 - On Windows the `backlog` of a listener counts.
 - `io` calls `libc` instead of `rustix` on unix (R94).
 - `adaptif-gatotkaca-runtime` 0.7.0 and `adaptif-gatotkaca-threadpool` 0.5.0 (`docs/QA.md`, R100). `BlockingExecutor` is now in

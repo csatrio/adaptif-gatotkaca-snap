@@ -144,6 +144,8 @@ mod imp {
     use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, UdpSocket};
     use std::os::fd::AsRawFd;
 
+    use adaptif_gatotkaca_snap_contracts::error::SnapError;
+
     // With a file offset of 64 bits everywhere, as in std.
     #[cfg(not(any(all(target_os = "linux", not(target_env = "musl")), target_os = "android", target_os = "hurd")))]
     use libc::pread as pread64;
@@ -193,7 +195,7 @@ mod imp {
                 let ip = Ipv6Addr::from(raw.sin6_addr.s6_addr);
                 SocketAddrV6::new(ip, u16::from_be(raw.sin6_port), raw.sin6_flowinfo, raw.sin6_scope_id).into()
             }
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "an address that is neither IPv4 nor IPv6")),
+            _ => return Err(SnapError::AddressFamily.into()),
         })
     }
 
@@ -222,6 +224,7 @@ mod imp {
     use std::os::windows::fs::FileExt;
     use std::os::windows::io::AsRawSocket;
 
+    use adaptif_gatotkaca_snap_contracts::error::SnapError;
     use windows_sys::Win32::Networking::WinSock::{
         self, AF_INET, AF_INET6, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_STORAGE, WSAEMSGSIZE, WSAESHUTDOWN, WSAGetLastError,
     };
@@ -282,7 +285,7 @@ mod imp {
                 let (ip, scope) = unsafe { (from.sin6_addr.u.Byte, from.Anonymous.sin6_scope_id) };
                 SocketAddrV6::new(Ipv6Addr::from(ip), u16::from_be(from.sin6_port), from.sin6_flowinfo, scope).into()
             }
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "a sender that is neither IPv4 nor IPv6")),
+            _ => return Err(SnapError::AddressFamily.into()),
         };
         Ok((received, from))
     }

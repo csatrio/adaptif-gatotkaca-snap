@@ -39,6 +39,7 @@ use std::task::Waker;
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
+use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_io::{Parker, Reactor};
 use adaptif_gatotkaca_snap_task::{self as task, AbortHandle, JoinHandle, Runnable, Schedule};
 use adaptif_gatotkaca_threadpool::GkThreadPool;
@@ -224,7 +225,8 @@ impl Executor {
         }
         #[cfg(test)]
         if self.refuses_pools.load(Ordering::SeqCst) {
-            return Err(Arc::new(io::Error::other("no thread for the test")));
+            // In the place of the system's.
+            return Err(Arc::new(io::ErrorKind::OutOfMemory.into()));
         }
         let pool = build(self)?;
         // Of two threads here at once one drops its pool again, unused.
@@ -408,7 +410,7 @@ impl Executor {
             });
             roles.workers == 0 && roles.has_workers
         };
-        let error = Arc::new(io::Error::other("the system refused to start one"));
+        let error = Arc::new(io::Error::from(SnapError::NoThread));
         for index in stranded {
             self.refuse_pinned(index, Some(&error));
         }

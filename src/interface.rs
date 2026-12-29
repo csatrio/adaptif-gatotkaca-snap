@@ -10,6 +10,7 @@ use adaptif_gatotkaca_runtime::cancellation::GatotkacaCancellationToken;
 use adaptif_gatotkaca_runtime::runtime::{GatotkacaJoinHandle, GatotkacaRuntimeHandle, OwnedRuntime, ShutdownResult};
 use adaptif_gatotkaca_runtime::signals::{GatotkacaSignalListener, GatotkacaSignals, Signal};
 use adaptif_gatotkaca_snap_contracts::config::RuntimeConfig;
+use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_contracts::task::{JoinError, TaskHandle};
 use adaptif_gatotkaca_snap_io::{Readiness, SignalListener};
 use adaptif_gatotkaca_threadpool_interface::BlockingExecutor;
@@ -233,7 +234,7 @@ impl GatotkacaSignals for Signals {
         async move {
             match listener?.recv().await {
                 Some(()) => Ok(()),
-                None => Err(io::Error::other("the runtime is shut down")),
+                None => Err(SnapError::ShutDown.into()),
             }
         }
     }

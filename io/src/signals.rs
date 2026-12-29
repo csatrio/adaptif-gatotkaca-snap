@@ -148,6 +148,8 @@ mod sys {
     use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
 
+    use adaptif_gatotkaca_snap_contracts::error::SnapError;
+
     use super::SIGNALS;
     use crate::lock;
     use crate::poller::SIGNAL_KEY;
@@ -217,7 +219,7 @@ mod sys {
     impl Source {
         pub(super) fn new(reactor: &Arc<Reactor>) -> io::Result<Self> {
             let free = |slot: &Slot| slot.used.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok();
-            let slot = TABLE.iter().position(free).ok_or_else(|| io::Error::other("too many runtimes listen for signals"))?;
+            let slot = TABLE.iter().position(free).ok_or(SnapError::TooManyListeners)?;
             // From here on dropping it frees the slot.
             let (reader, writer) = match PAIRS[slot].get() {
                 Some(pair) => pair,
@@ -273,6 +275,7 @@ mod sys {
     use std::io;
     use std::sync::{Arc, Mutex, Weak};
 
+    use adaptif_gatotkaca_snap_contracts::error::SnapError;
     use windows_sys::Win32::System::Console::{CTRL_C_EVENT, CTRL_CLOSE_EVENT, SetConsoleCtrlHandler};
     use windows_sys::core::BOOL;
 
@@ -307,7 +310,8 @@ mod sys {
 
     pub(super) fn install(index: usize) -> io::Result<()> {
         if index == 2 {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "SIGHUP is unix only"));
+            // SIGHUP is unix only.
+            return Err(SnapError::Unsupported.into());
         }
         let mut installed = lock(&INSTALLED);
         if !installed.contains(&true) {

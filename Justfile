@@ -16,7 +16,7 @@ default:
 fmt: fmt-rust fmt-shell
 
 # Format check, lint and dependency rule. Writes no source.
-check: check-rust check-contracts check-tests check-shim check-shell
+check: check-rust check-contracts check-errors check-tests check-shim check-shell
     @if [ -e .github/workflows ]; then echo 'AGENTS.md rule 14: no CI workflow in this repository' >&2; exit 1; fi
 
 # Tests.
@@ -39,6 +39,11 @@ check-rust:
 # The contracts crate has no dependency of any kind: its tree is its own line.
 check-contracts:
     test "$(cargo tree -q -p adaptif-gatotkaca-snap-contracts --edges normal,build,dev --target all --prefix none | wc -l)" -eq 1
+
+# That an error of snap's own is a constant of `contracts::error`: `io::Error::new` and `other` allocate, and those need nobody's.
+check-errors:
+    @found="$(grep -rnE '\bError::(new|other)\b' contracts/src io/src src task/src timer/src || true)"; \
+    [[ -z "$found" ]] || { echo "FAIL  use an error of contracts::error:"; echo "$found"; exit 1; }
 
 # That no test is left out in silence: `contracts`, `io`, `task` and `timer` have `test = false`, so a test or an example in their sources would not
 # run, and a file beside a `main.rs` in `tests/` is only a test if that names it.

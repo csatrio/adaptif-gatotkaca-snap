@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, ready};
 
+use adaptif_gatotkaca_snap::contracts::error::SnapError;
 use adaptif_gatotkaca_snap_io::{Async, Ready};
 
 use super::addr::{ToSocketAddrs, resolve};
@@ -83,7 +84,7 @@ impl UdpSocket {
                 Err(error) => last = Some(error),
             }
         }
-        Err(last.unwrap_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "could not connect to any of the addresses")))
+        Err(last.unwrap_or_else(|| SnapError::NoAddress.into()))
     }
 
     /// Sends a datagram to the address the socket is connected to.
@@ -102,7 +103,7 @@ impl UdpSocket {
     /// The system's error, `InvalidInput` without an address.
     pub async fn send_to<A: ToSocketAddrs>(&self, buf: &[u8], target: A) -> io::Result<usize> {
         let Some(target) = resolve(&target).await?.into_iter().next() else {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "no addresses to send data to"));
+            return Err(SnapError::NoAddress.into());
         };
         self.wait_for(Interest::WRITABLE, |socket| socket.send_to(buf, target)).await
     }
@@ -181,7 +182,7 @@ impl UdpSocket {
     pub fn try_io<R>(&self, interest: Interest, f: impl FnOnce() -> io::Result<R>) -> io::Result<R> {
         let ready = interest.is_readable() && self.readable.is_set() || interest.is_writable() && self.writable.is_set();
         if !ready {
-            return Err(io::ErrorKind::WouldBlock.into());
+            return Err(SnapError::WouldBlock.into());
         }
         self.clearing(interest, f())
     }

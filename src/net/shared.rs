@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 
+use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_io::{Async, Reactor, Ready, Socket, Stopped, time_limits};
 use gk_snap_timer::{Timer, TimerScope};
 
@@ -87,7 +88,7 @@ impl<T: Socket> Shared<T> {
 
     pub(super) fn set_limit(&self, direction: Direction, limit: Option<Duration>) -> io::Result<()> {
         if limit.is_some() && self.socket.reactor().timers().is_none() {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "the reactor of this socket has no timers"));
+            return Err(SnapError::NoTimers.into());
         }
         if limit.is_some() || self.modes.get().is_some() {
             let limit = limit.and_then(|limit| u64::try_from(limit.as_nanos()).ok()).unwrap_or(u64::MAX);
@@ -183,11 +184,11 @@ fn poll_timer(reactor: &Reactor, timer: &mut Option<Pin<Box<Timer>>>, end: Insta
     timer.as_mut().poll(cx).map_err(|_| Stopped.into())
 }
 
-/// Runs `future` for no longer than `limit`, or ends with the error that `over` makes.
+/// Runs `future` for no longer than `limit`, or ends with the error `over`.
 pub(super) async fn within<R>(
     reactor: &Reactor,
     limit: Option<Duration>,
-    over: fn() -> io::Error,
+    over: SnapError,
     future: impl Future<Output = io::Result<R>>,
 ) -> io::Result<R> {
     let Some(end) = limit.and_then(|limit| Instant::now().checked_add(limit)) else { return future.await };
@@ -196,7 +197,7 @@ pub(super) async fn within<R>(
         if let Poll::Ready(result) = future.as_mut().poll(cx) {
             return Poll::Ready(result);
         }
-        poll_timer(reactor, &mut timer, end, cx).map(|ended| Err(ended.err().unwrap_or_else(over)))
+        poll_timer(reactor, &mut timer, end, cx).map(|ended| Err(ended.err().unwrap_or_else(|| over.into())))
     })
     .await
 }
