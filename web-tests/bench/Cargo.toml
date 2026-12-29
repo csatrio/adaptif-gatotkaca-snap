@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-adaptif-gatotkaca-runtime = "0.6.0"
+adaptif-gatotkaca-runtime = "0.7.0"
 adaptif-gatotkaca-snap = { path = "../.." }
 smol = "2.0.2"
 # The real one: this workspace has no patch.

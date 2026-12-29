@@ -1,7 +1,7 @@
 //! Structs and traits shared by the crates of Gatotkaca Snap, on the standard library alone.
 //!
 //! These are snap's internal seams. The runtime interface snap offers to its users is `adaptif-gatotkaca-runtime`, and the
-//! blocking pool interface is `adaptif-gatotkaca-threadpool`; neither is repeated here.
+//! blocking pool interface is `adaptif-gatotkaca-threadpool-interface`; neither is repeated here.
 
 pub mod config;
 pub mod task;

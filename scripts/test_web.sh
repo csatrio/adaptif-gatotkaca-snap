@@ -44,6 +44,13 @@ if [[ "$mode" == direct ]]; then
     # The engine of the tests is the one thing that changes. With their own times, so that only a change is compiled again.
     rm -f crates/tests/src/tokio_engine/{mod,net,timer,fs}.rs
     cp -p "$root"/web-tests/engine/*.rs crates/tests/src/tokio_engine/
+    # Its engines have to implement the traits that its crates ask for: those of snap's version of the interface (docs/QA.md, R99).
+    interface="$(sed -n 's/^adaptif-gatotkaca-runtime = "\(.*\)"$/\1/p' "$root/Cargo.toml")"
+    sed -i "s/^\(adaptif-gatotkaca-runtime = { version = \)\"[^\"]*\"/\1\"$interface\"/" Cargo.toml
+    grep -q "^adaptif-gatotkaca-runtime = { version = \"$interface\"" Cargo.toml || {
+        echo "FAIL  no version of the interface to replace" >&2
+        exit 1
+    }
     if ! grep -q adaptif-gatotkaca-snap crates/tests/Cargo.toml; then
         printf '\n[dev-dependencies.adaptif-gatotkaca-snap]\npath = "%s"\n' "$root" >>crates/tests/Cargo.toml
     fi

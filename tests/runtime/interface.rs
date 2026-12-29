@@ -1,4 +1,4 @@
-//! The behaviour tests of `adaptif-gatotkaca-runtime` 0.6.0 (`src/tests.rs`), run against snap. Left out: readiness, which is tested in
+//! The behaviour tests of `adaptif-gatotkaca-runtime` 0.7.0 (`dev/src/tests.rs`), run against snap. Left out: readiness, which is tested in
 //! `io/tests/reactor/readiness.rs`, and TLS, which snap does not have.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "in a test, a missing value is the failure")]
 
@@ -16,7 +16,7 @@ use adaptif_gatotkaca_runtime::signals::{GatotkacaSignalListener, GatotkacaSigna
 use adaptif_gatotkaca_runtime::task_local::GatotkacaTaskLocal;
 use adaptif_gatotkaca_runtime::timers::{GatotkacaInterval, GatotkacaTimer, GatotkacaTimerTask};
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapRuntime};
-use adaptif_gatotkaca_threadpool::BlockingExecutor;
+use adaptif_gatotkaca_threadpool_interface::BlockingExecutor;
 
 /// Both futures at once.
 async fn join<A: Future, B: Future>(a: A, b: B) -> (A::Output, B::Output) {

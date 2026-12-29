@@ -1,6 +1,6 @@
 # Architecture
 
-The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `adaptif-gatotkaca-runtime` 0.6.0, all of it except TLS:
+The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `adaptif-gatotkaca-runtime` 0.7.0, all of it except TLS:
 `SnapNet`'s acceptor type has no value, so `accept_tls` cannot be called.
 
 ## Threads
@@ -13,12 +13,11 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
   blocks in place or ends, the tasks that wait for its timers are woken and register them elsewhere.
 - `snap-timer`, one thread for each runtime: the same wheel for global timers, which are sleeps, intervals and timed callbacks. It waits in
   mio's poll, on a poller of its own.
-- `snap-task`, a `GkThreadPool`: polls tasks. `workers` long jobs of it, one for each CPU by default, started with the first task, each take a task, poll
+- `snap-task`, a `Pool`: polls tasks. `workers` long jobs of it, one for each CPU by default, started with the first task, each take a task, poll
   it once and take the next. A task woken by a running one is next on the same thread. A task that waits holds no thread, so one thread
   serves any number of them.
-  Which thread is which worker, or has the local tasks, is a list of roles in the executor: from it snap sees when the system refused a thread, and
-  cancels the tasks that wait for it.
-- `snap-blocking`, a second `GkThreadPool`: `spawn_blocking`. More calls than threads wait in the pool's own queue.
+  If the system refuses a thread, the tasks that need it are cancelled with the reason; with some of the workers the runtime goes on.
+- `snap-blocking`, a second `Pool`: `spawn_blocking`. More calls than threads wait in its queue.
 - One more thread for each worker index, a long job of `snap-task` started on first use: futures that are not `Send`.
 - A current-thread runtime has no worker threads: the thread in `block_on` runs the queue, and `worker_count()` is 1. Tasks pinned by
   `spawn_local` or `spawn_local_on` still run on a thread of their worker index, not on the one in `block_on`.
@@ -48,6 +47,7 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 |---|---|
 | `executor` | the workers, pinned threads, the list of living tasks, shutdown |
 | `queues` | a lane for each worker, the shared queue, stealing, and which worker is woken |
+| `pool` | threads that take jobs from a queue: started when none is idle, up to a limit |
 | `block_on` | one future on the calling thread, and the queue of a current-thread runtime |
 | `context` | thread-locals: the current runtime, and which worker a thread is |
 | `budget` | 128 operations per poll; tasks that run in a row share them |

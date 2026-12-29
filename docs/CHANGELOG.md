@@ -21,7 +21,13 @@ What each tag changed, newest first.
   and timed callbacks by a new thread, `snap-timer` (R96).
 - On Linux a timer may be up to about 2 ms late, where it was some µs: the wheel and `mio` count whole milliseconds (R93, R96).
 - `io` calls `libc` instead of `rustix` on unix (R94).
-- Snap's build on Linux has 11 crates, itself and its members included. `polling`, `rustix` and what only they brought are gone.
+- `adaptif-gatotkaca-runtime` 0.7.0. Its `BlockingExecutor` is that of `adaptif-gatotkaca-threadpool-interface`, so whoever calls
+  `blocking_pool()` takes the trait from there.
+- The threads come from a pool of snap's own, on std, and no longer from `adaptif-gatotkaca-threadpool` (`docs/QA.md`, R99). A thread is started
+  only when no other one is idle.
+- `JoinError::refusal` of a task whose thread was refused has the system's own error.
+- Snap's build on Linux has 10 crates, itself and its members included. `polling`, `rustix`, `adaptif-gatotkaca-threadpool`, `crossbeam-utils`
+  and what only they brought are gone.
 
 - Receives and file reads no longer zero the spare capacity of the buffer first, in the shim neither; with 1 MiB of it a small TCP read takes
   less than half the time (`docs/NOTES.md`). Files on Windows, and Unix datagrams with their sender, still do.

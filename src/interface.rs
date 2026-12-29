@@ -12,7 +12,7 @@ use adaptif_gatotkaca_runtime::signals::{GatotkacaSignalListener, GatotkacaSigna
 use adaptif_gatotkaca_snap_contracts::config::RuntimeConfig;
 use adaptif_gatotkaca_snap_contracts::task::{JoinError, TaskHandle};
 use adaptif_gatotkaca_snap_io::{Readiness, SignalListener};
-use adaptif_gatotkaca_threadpool::BlockingExecutor;
+use adaptif_gatotkaca_threadpool_interface::BlockingExecutor;
 
 use crate::budget::{self, Unconstrained, YieldNow};
 use crate::cancellation::{CancellationToken, Cancelled};

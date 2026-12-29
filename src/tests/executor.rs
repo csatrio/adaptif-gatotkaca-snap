@@ -62,7 +62,7 @@ impl Gate {
     }
 }
 
-fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
+pub(super) fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
     let start = Instant::now();
     while !holds() {
         assert!(start.elapsed() < PATIENCE, "not in time: {what}");
@@ -71,7 +71,7 @@ fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
 }
 
 /// Runs `test` on a thread of its own, so that a deadlock is a failure and not a hang.
-fn in_time<T: Send + 'static>(test: impl FnOnce() -> T + Send + 'static) -> T {
+pub(super) fn in_time<T: Send + 'static>(test: impl FnOnce() -> T + Send + 'static) -> T {
     let (done, is_done) = channel();
     let running = thread::spawn(move || {
         let _ = done.send(test());
@@ -679,12 +679,12 @@ fn a_local_task_wakes_a_task_of_a_current_thread_runtime() {
 fn a_local_task_whose_thread_cannot_start_is_cancelled() {
     in_time(|| {
         let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
-        rt.handle().executor.refuses_pools.store(true, SeqCst);
+        rt.handle().executor.limit_pools(0);
         for _ in 0..2 {
             assert!(rt.block_on(rt.handle().spawn_local(|| async {})).expect_err("no thread").is_cancelled());
         }
         assert_eq!(rt.handle().live_tasks(), 0);
-        rt.handle().executor.refuses_pools.store(false, SeqCst);
+        rt.handle().executor.limit_pools(usize::MAX);
         assert_eq!(rt.block_on(rt.handle().spawn_local(|| async { 7 })).expect("it ends"), 7);
         assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
     });
@@ -787,11 +787,11 @@ fn no_task_waits_for_ever_while_threads_are_refused() {
 fn a_blocking_call_whose_pool_cannot_start_tells_the_error_of_the_system() {
     in_time(|| {
         let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
-        rt.handle().executor.refuses_pools.store(true, SeqCst);
+        rt.handle().executor.limit_pools(0);
         let error = rt.block_on(rt.handle().spawn_blocking(|| ())).expect_err("no thread");
         assert!(error.is_cancelled());
         assert!(error.to_string().contains("no thread for the test"), "{error}");
-        rt.handle().executor.refuses_pools.store(false, SeqCst);
+        rt.handle().executor.limit_pools(usize::MAX);
         assert_eq!(rt.block_on(rt.handle().spawn_blocking(|| 7)).expect("it ends"), 7);
     });
 }

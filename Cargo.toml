@@ -21,9 +21,9 @@ adaptif-gatotkaca-snap-io = { path = "io", version = "0.1.1" }
 adaptif-gatotkaca-snap-task = { path = "task", version = "0.1.1" }
 gk-snap-timer = { path = "timer", version = "0.1.1" }
 # The runtime interface snap implements. It depends on `bytes`.
-adaptif-gatotkaca-runtime = "0.6.0"
-# The blocking thread pool. Its default `pool` feature brings `crossbeam-utils`.
-adaptif-gatotkaca-threadpool = "0.4.0"
+adaptif-gatotkaca-runtime = "0.7.0"
+# The interface of a blocking pool, which the runtime interface asks for: the trait alone, without dependencies. The pool is ours (R99).
+adaptif-gatotkaca-threadpool-interface = "0.1.0"
 # epoll, kqueue and Windows' AFD (docs/QA.md, R92). Without its default `log`; `io` adds the feature that each system needs.
 mio = { version = "1.2.6", default-features = false, features = ["os-poll"] }
 # The socket calls that std does not have (docs/QA.md, R10). Both are in the tree of `mio` already: keep `windows-sys` at its version.
@@ -64,7 +64,7 @@ adaptif-gatotkaca-runtime.workspace = true
 adaptif-gatotkaca-snap-contracts.workspace = true
 adaptif-gatotkaca-snap-io.workspace = true
 adaptif-gatotkaca-snap-task.workspace = true
-adaptif-gatotkaca-threadpool.workspace = true
+adaptif-gatotkaca-threadpool-interface.workspace = true
 gk-snap-timer.workspace = true
 
 [lints]
