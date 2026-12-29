@@ -2,6 +2,11 @@
 //!
 //! These are snap's internal seams. The runtime interface snap offers to its users is `adaptif-gatotkaca-runtime`, and the
 //! blocking pool interface is `adaptif-gatotkaca-threadpool-interface`; neither is repeated here.
+//!
+//! - [`config`]: what a runtime is built from.
+//! - [`socket`]: the options of a socket.
+//! - [`task`]: spawning tasks and controlling them.
 
 pub mod config;
+pub mod socket;
 pub mod task;

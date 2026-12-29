@@ -1,4 +1,4 @@
-//! Runtime configuration.
+//! What a runtime is built from.
 
 use std::num::NonZeroUsize;
 

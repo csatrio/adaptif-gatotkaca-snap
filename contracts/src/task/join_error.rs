@@ -1,9 +1,8 @@
-//! Spawning tasks and controlling them.
+//! How a task ends without an output.
 
 use std::any::Any;
 use std::error::Error;
 use std::fmt;
-use std::future::Future;
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -78,25 +77,4 @@ impl Error for JoinError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         self.refusal.as_deref().map(|error| error as _)
     }
-}
-
-/// Control over a spawned task. Dropping the handle detaches the task; it does not cancel it.
-pub trait TaskHandle {
-    /// Cancels the task. A task that has already finished keeps its output.
-    fn abort(&self);
-
-    /// Whether the task has ended, by finishing, being aborted or panicking.
-    fn is_finished(&self) -> bool;
-}
-
-/// An executor of `Send` futures.
-pub trait Spawn: Send + Sync {
-    /// Resolves to the task's output.
-    type JoinHandle<T: Send + 'static>: TaskHandle + Future<Output = Result<T, JoinError>> + Send + 'static;
-
-    /// Runs `future` as a task.
-    fn spawn<F>(&self, future: F) -> Self::JoinHandle<F::Output>
-    where
-        F: Future + Send + 'static,
-        F::Output: Send + 'static;
 }

@@ -9,4 +9,8 @@ Scope: `adaptif-gatotkaca-snap-contracts`. The root `AGENTS.md` applies as well.
   crate holds the seams between snap's own crates.
 - Add a contract when a crate needs it, not ahead of one.
 - Every public item has a doc comment saying what an implementation must guarantee.
-- Layout: `src/config.rs`, `src/task.rs`; tests of the public API in `tests/`.
+- Layout: one directory for each module, `src/config/`, `src/socket/`, `src/task/`. Its `mod.rs` says what it is about and names what is public; each
+  file beside it holds one part and is private. Tests of the public API in `tests/`.
+- A socket option is a line in the table of its file (`socket/general.rs`, `ip.rs`, `tcp.rs`, `udp.rs`, `unix.rs`), named as in
+  `adaptif-gatotkaca-iouring`, which has the same list. It is data only: its number and the call that sets it are in `io/src/options.rs`, whose `match`
+  does not compile while one is missing.

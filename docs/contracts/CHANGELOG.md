@@ -3,6 +3,8 @@
 ## Changes
 
 ### Unreleased
+- Added: the module `socket`, with `SocketOptions` for TCP, UDP and Unix sockets.
+- Changed: each module is a directory. The public paths are as before.
 - Added: `JoinError::refused` and `refusal`, for a task that no thread could be started for. `is_cancelled` is true for it, as before.
 
 ### 0.1.1, 2026-12-27

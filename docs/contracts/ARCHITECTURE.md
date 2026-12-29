@@ -4,6 +4,10 @@ Structs and traits shared by snap's crates, standard library only. `task/` imple
 `Spawn` for `SnapHandle` (`src/handle.rs`).
 
 - `config`: `RuntimeConfig`.
+- `socket`: `SocketOptions`, a list of `SocketOption`: `GeneralOption`, `IpOption`, `TcpOption`, `UdpOption`, `UnixOption`. With `Linger`, `Interface`, and
+  `Refused`, the error that says which option it was. `io/` sets them (`ApplyOptions`).
 - `task`: `Spawn`, `TaskHandle`, `JoinError`.
+
+Each module is a directory with a file for each part.
 
 Build and test: `just check-contracts`, `just test`.
