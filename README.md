@@ -98,6 +98,8 @@ What is missing is an error of the compiler, not a surprise at run time, with on
   dependency; [`mio`](https://crates.io/crates/mio) waits for the system's events.
 - **Threads:** a pool for async tasks, where one thread serves any number of waiting tasks; a pool for blocking calls. A thread that waits
   polls for I/O and signals itself, as in smol, and one more steps in when all are busy.
+- **I/O into `BytesMut`:** `read_buf` and `recv_buf` have the system write into the buffer's free room, without zeroing it or copying. To send
+  one, `freeze` it.
 - **Timers on timer wheels:** timeouts and deadlines are driven by the thread that polls them, sleeps and intervals by a timer thread;
   `with_scope(TimerScope::Local)` or `Global` changes that.
 - **One worker for each CPU by default.** `RuntimeConfig::worker_threads` sets another number. With one, a task that blocks its thread stops

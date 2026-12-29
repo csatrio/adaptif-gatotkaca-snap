@@ -3,11 +3,14 @@
 #![forbid(unsafe_code)]
 
 use std::fs::Metadata;
-use std::io::{self, Read};
+use std::io;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, ready};
+
+use adaptif_gatotkaca_runtime::bytes::BufMut;
+use adaptif_gatotkaca_snap_io::read_buf;
 
 use crate::io::{AsyncRead, ReadBuf};
 use crate::task::coop::poll_proceed;
@@ -95,15 +98,15 @@ impl AsyncRead for File {
                     let mut bytes = std::mem::take(bytes);
                     let (std, size) = (this.std.clone(), buf.remaining().min(MAX_READ));
                     this.state = State::Reading(crate::current().spawn_blocking(move || {
-                        bytes.resize(size, 0);
-                        let count = loop {
-                            match (&*std).read(&mut bytes) {
+                        bytes.clear();
+                        bytes.reserve(size);
+                        loop {
+                            // It may have more room, from a longer read before.
+                            match read_buf(&std, &mut (&mut bytes).limit(size)) {
                                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                                result => break result?,
+                                result => break result.map(|_| bytes),
                             }
-                        };
-                        bytes.truncate(count);
-                        Ok(bytes)
+                        }
                     }));
                 }
                 State::Reading(read) => {

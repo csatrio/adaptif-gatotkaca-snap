@@ -8,8 +8,9 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use adaptif_gatotkaca_runtime::bytes::Bytes;
+use adaptif_gatotkaca_runtime::bytes::{BufMut, Bytes, BytesMut};
 use adaptif_gatotkaca_runtime::fs::{GatotkacaDirEntry, GatotkacaFile, GatotkacaFs, GatotkacaReadDir, OpenOptions};
+use adaptif_gatotkaca_snap_io::{read_buf, read_buf_at};
 
 use crate::handle::SnapHandle;
 use crate::sync::lock;
@@ -183,14 +184,35 @@ impl File {
     }
 
     /// Runs `op` on the file and an owned buffer, handing the buffer back. If the call cannot run, the buffer is lost.
-    fn with_buf<T: Send + 'static>(
+    fn with_buf<B: Default + Send + 'static, T: Send + 'static>(
         &self,
-        mut buf: Vec<u8>,
-        op: impl FnOnce(&std::fs::File, &mut Vec<u8>) -> io::Result<T> + Send + 'static,
-    ) -> impl Future<Output = (io::Result<T>, Vec<u8>)> + Send + 'static {
+        mut buf: B,
+        op: impl FnOnce(&std::fs::File, &mut B) -> io::Result<T> + Send + 'static,
+    ) -> impl Future<Output = (io::Result<T>, B)> + Send + 'static {
         let file = self.file.clone();
         let run = run(&self.handle, move || (op(&file, &mut buf), buf));
-        async move { run.await.unwrap_or_else(|error| (Err(error), Vec::new())) }
+        async move { run.await.unwrap_or_else(|error| (Err(error), B::default())) }
+    }
+
+    /// Reads from the cursor into the free room of `buf`, behind what it holds, and returns how many bytes came; 0 is the end of the file.
+    ///
+    /// `reserve` first: that is how much is read at most, and a `BytesMut` without room makes a little. The buffer comes back with the result,
+    /// unless the runtime has shut down.
+    ///
+    /// # Errors
+    ///
+    /// The system's error. `buf` holds what it held then.
+    pub fn read_buf(&mut self, buf: BytesMut) -> impl Future<Output = (io::Result<usize>, BytesMut)> + Send + 'static {
+        self.with_buf(buf, read_buf)
+    }
+
+    /// As [`read_buf`](Self::read_buf), from `offset` on.
+    ///
+    /// # Errors
+    ///
+    /// As [`read_buf`](Self::read_buf).
+    pub fn read_buf_at(&self, buf: BytesMut, offset: u64) -> impl Future<Output = (io::Result<usize>, BytesMut)> + Send + 'static {
+        self.with_buf(buf, move |file, buf| read_buf_at(file, buf, offset))
     }
 
     fn try_lock_with(
@@ -203,35 +225,30 @@ impl File {
     }
 }
 
-/// Reads into `buf`'s spare capacity, after its contents. Zeroes the spare first: std has no safe call that reads into memory that
-/// was never written.
-fn read_spare(buf: &mut Vec<u8>, read: impl FnOnce(&mut [u8]) -> io::Result<usize>) -> io::Result<usize> {
-    let start = buf.len();
-    buf.resize(buf.capacity(), 0);
-    let result = read(&mut buf[start..]);
-    buf.truncate(start + result.as_ref().copied().unwrap_or(0));
-    result
-}
-
-/// Fills `buf`'s spare capacity. On error the length goes back to where it was.
-fn fill_spare(buf: &mut Vec<u8>, fill: impl FnOnce(&mut [u8]) -> io::Result<()>) -> io::Result<()> {
-    let start = buf.len();
-    buf.resize(buf.capacity(), 0);
-    let result = fill(&mut buf[start..]);
-    if result.is_err() {
-        buf.truncate(start);
+/// Lends the spare capacity of `buf`. One without any stays as it is and has no room: as a `BufMut` it would make some.
+pub(crate) fn with_spare<R>(buf: &mut Vec<u8>, read: impl FnOnce(&mut dyn BufMut) -> R) -> R {
+    if buf.len() == buf.capacity() {
+        let mut none: &mut [u8] = &mut [];
+        return read(&mut none);
     }
-    result
+    read(buf)
 }
 
-#[cfg(unix)]
-fn pread(file: &std::fs::File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
-    std::os::unix::fs::FileExt::read_at(file, buf, offset)
-}
-
-#[cfg(windows)]
-fn pread(file: &std::fs::File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
-    std::os::windows::fs::FileExt::seek_read(file, buf, offset)
+/// Fills `buf`'s spare capacity with calls of `read`, which gets how much there is already. On error the length goes back to where it was.
+fn fill_spare(buf: &mut Vec<u8>, mut read: impl FnMut(&mut Vec<u8>, u64) -> io::Result<usize>) -> io::Result<()> {
+    let start = buf.len();
+    while buf.len() < buf.capacity() {
+        let done = (buf.len() - start) as u64;
+        let error = match read(buf, done) {
+            Ok(0) => io::Error::new(io::ErrorKind::UnexpectedEof, "failed to fill whole buffer"),
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => error,
+        };
+        buf.truncate(start);
+        return Err(error);
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -242,21 +259,6 @@ fn pwrite(file: &std::fs::File, buf: &[u8], offset: u64) -> io::Result<usize> {
 #[cfg(windows)]
 fn pwrite(file: &std::fs::File, buf: &[u8], offset: u64) -> io::Result<usize> {
     std::os::windows::fs::FileExt::seek_write(file, buf, offset)
-}
-
-fn pread_exact(file: &std::fs::File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
-    while !buf.is_empty() {
-        match pread(file, buf, offset) {
-            Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "failed to fill whole buffer")),
-            Ok(read) => {
-                buf = &mut std::mem::take(&mut buf)[read..];
-                offset += read as u64;
-            }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
 }
 
 fn pwrite_all(file: &std::fs::File, mut buf: &[u8], mut offset: u64) -> io::Result<()> {
@@ -274,10 +276,30 @@ fn pwrite_all(file: &std::fs::File, mut buf: &[u8], mut offset: u64) -> io::Resu
     Ok(())
 }
 
-// Cursor calls use std's `Read`, `Write` and `Seek` for `&File`, so the OS keeps the cursor. `read_bytes_at` keeps the
-// default (read into a `Vec`, then convert): std has no registered buffers to read into.
+// The OS keeps the cursor.
 impl GatotkacaFile for File {
     type Metadata = Metadata;
+
+    fn read_bytes_at(&self, len: usize, offset: u64) -> impl Future<Output = io::Result<Bytes>> + Send {
+        // One call on the pool for all the reads, where the default makes one for each.
+        self.call(move |file| {
+            if u64::try_from(len).ok().and_then(|len| offset.checked_add(len)).is_none() {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "offset + len overflows"));
+            }
+            // There may be more room than was asked for.
+            let mut buf = BytesMut::with_capacity(len).limit(len);
+            while buf.has_remaining_mut() {
+                let at = offset + buf.get_ref().len() as u64;
+                match read_buf_at(file, &mut buf, at) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(buf.into_inner().freeze())
+        })
+    }
 
     fn write_bytes_at(&self, buf: Bytes, offset: u64) -> impl Future<Output = (io::Result<()>, Bytes)> + Send {
         // Writes from the shared buffer itself, with no copy into a `Vec`: a clone goes to the call, the original comes back.
@@ -287,11 +309,11 @@ impl GatotkacaFile for File {
     }
 
     fn read_at(&self, buf: Vec<u8>, offset: u64) -> impl Future<Output = (io::Result<usize>, Vec<u8>)> + Send {
-        self.with_buf(buf, move |file, buf| read_spare(buf, |spare| pread(file, spare, offset)))
+        self.with_buf(buf, move |file, buf| with_spare(buf, |spare| read_buf_at(file, spare, offset)))
     }
 
     fn read_exact_at(&self, buf: Vec<u8>, offset: u64) -> impl Future<Output = (io::Result<()>, Vec<u8>)> + Send {
-        self.with_buf(buf, move |file, buf| fill_spare(buf, |spare| pread_exact(file, spare, offset)))
+        self.with_buf(buf, move |file, buf| fill_spare(buf, |buf, done| read_buf_at(file, buf, offset + done)))
     }
 
     fn write_at(&self, buf: Vec<u8>, offset: u64) -> impl Future<Output = (io::Result<usize>, Vec<u8>)> + Send {
@@ -303,11 +325,11 @@ impl GatotkacaFile for File {
     }
 
     fn read(&mut self, buf: Vec<u8>) -> impl Future<Output = (io::Result<usize>, Vec<u8>)> + Send {
-        self.with_buf(buf, |mut file, buf| read_spare(buf, |spare| file.read(spare)))
+        self.with_buf(buf, |file, buf| with_spare(buf, |spare| read_buf(file, spare)))
     }
 
     fn read_exact(&mut self, buf: Vec<u8>) -> impl Future<Output = (io::Result<()>, Vec<u8>)> + Send {
-        self.with_buf(buf, |mut file, buf| fill_spare(buf, |spare| file.read_exact(spare)))
+        self.with_buf(buf, |file, buf| fill_spare(buf, |buf, _| read_buf(file, buf)))
     }
 
     fn read_to_end(&mut self, buf: Vec<u8>) -> impl Future<Output = (io::Result<usize>, Vec<u8>)> + Send {

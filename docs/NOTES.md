@@ -282,3 +282,18 @@ One thread, Linux, release, the best of 7 rounds of a million. "Map": a `Mutex<B
 | TCP round trip, 1 connection, median, µs | 14.2 | 14.2 | 14.3 | 14.4 |
 
 The added millisecond is the wheel's: it rounds a deadline up to its tick, and epoll then rounds the wait up again.
+
+## Buffers that are not zeroed (2026-12-29)
+
+The interface's calls before and after R98, on the Linux machine, release profile, one task on a pool runtime that sends to itself. ns for each
+round trip or read, the median of three processes, each the median of nine rounds. Differences under some 15 % are within what two runs differ.
+
+| | before | after |
+|---|---|---|
+| TCP, 64 bytes into a `Vec` with room for 256 | 9743 | 9459 |
+| the same, 64 KiB | 11817 | 9981 |
+| the same, 1 MiB | 24836 | 9774 |
+| UDP, `send_bytes_to` of 60,000 bytes, `recv_from` into 64 KiB | 13717 | 11773 |
+| `read_bytes_at` of 1 MiB | 106288 | 78417 |
+| `read_bytes_at` of 64 KiB, 100 bytes before the end | 23822 | 12510 |
+| shim: 64 bytes into a new `ReadBuf` of 400 KiB, never written | 15063 | 9988 |

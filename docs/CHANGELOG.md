@@ -9,6 +9,9 @@ What each tag changed, newest first.
 - `timers::TimerScope`, and `with_scope` on `Sleep`, `Timeout`, `Interval` and `Deadline`: whether the thread that polls it drives a timer, or
   the runtime's timer thread (R96).
 
+- `read_buf` and `poll_read_buf` on streams and their read halves, `recv_buf` and `recv_buf_from` on datagram sockets, `read_buf` and
+  `read_buf_at` on `fs::File`: into a `BytesMut` (on sockets any `BufMut`), without zeroing and without a copy (`docs/QA.md`, R98). In `io`
+  the functions beneath: `recv_buf`, `recv_buf_from`, `recv_buf_from_unix`, `read_buf`, `read_buf_at`.
 - `JoinError::refusal`: why there was no thread for a task that was cancelled for that; also its `source`, and in its text. `task`:
   `Runnable::refuse`.
 
@@ -19,6 +22,12 @@ What each tag changed, newest first.
 - On Linux a timer may be up to about 2 ms late, where it was some µs: the wheel and `mio` count whole milliseconds (R93, R96).
 - `io` calls `libc` instead of `rustix` on unix (R94).
 - Snap's build on Linux has 11 crates, itself and its members included. `polling`, `rustix` and what only they brought are gone.
+
+- Receives and file reads no longer zero the spare capacity of the buffer first, in the shim neither; with 1 MiB of it a small TCP read takes
+  less than half the time (`docs/NOTES.md`). Files on Windows, and Unix datagrams with their sender, still do.
+- `send_bytes` and `send_bytes_to` of datagram sockets send from the `Bytes` itself; they copied it into a `Vec`.
+- `File::read_bytes_at` goes to the blocking pool once, and not for each read.
+- `io`, on Windows: `recv_cut` and `recv_from_cut` take a `BufMut` instead of a slice.
 
 ### Fixed
 - A shutdown could hang for ever if a task held a socket that another task waited for: the socket woke that task under a lock of the

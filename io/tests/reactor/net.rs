@@ -216,9 +216,9 @@ fn a_datagram_that_is_cut_has_its_sender_over_ipv6() -> io::Result<()> {
     let (first, second) = (UdpSocket::bind("[::1]:0")?, UdpSocket::bind("[::1]:0")?);
     let second = Async::new(reactor(), second)?;
     let mut buf = [0; 10];
-    assert_eq!(recv_from_cut(second.get_ref(), &mut buf).map_err(|error| error.kind()), Err(io::ErrorKind::WouldBlock));
+    assert_eq!(recv_from_cut(second.get_ref(), &mut &mut buf[..]).map_err(|error| error.kind()), Err(io::ErrorKind::WouldBlock));
     first.send_to(TEXT, second.get_ref().local_addr()?)?;
-    let (count, from) = block_on(second.read_with(|socket| recv_from_cut(socket, &mut buf)))?;
+    let (count, from) = block_on(second.read_with(|socket| recv_from_cut(socket, &mut &mut buf[..])))?;
     assert_eq!((count, from), (10, first.local_addr()?));
     assert_eq!(buf, TEXT[..10]);
     Ok(())

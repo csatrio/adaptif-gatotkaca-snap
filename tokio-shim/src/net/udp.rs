@@ -11,10 +11,6 @@ use super::addr::{ToSocketAddrs, resolve};
 use crate::io::Interest;
 use crate::task::coop::poll_proceed;
 
-/// The most bytes a datagram can have.
-#[cfg(feature = "io-util")]
-const LARGEST: usize = 65_535;
-
 /// A UDP socket.
 #[derive(Debug)]
 pub struct UdpSocket {
@@ -136,10 +132,7 @@ impl UdpSocket {
     /// The system's error.
     #[cfg(feature = "io-util")]
     pub async fn recv_buf<B: bytes::BufMut>(&self, buf: &mut B) -> io::Result<usize> {
-        let mut space = space(buf);
-        let len = self.recv(&mut space).await?;
-        buf.put_slice(&space[..len]);
-        Ok(len)
+        self.wait_for(Interest::READABLE, |socket| adaptif_gatotkaca_snap_io::recv_buf(socket, buf)).await
     }
 
     /// As [`recv_from`](Self::recv_from), into the free part of `buf`.
@@ -149,10 +142,7 @@ impl UdpSocket {
     /// The system's error.
     #[cfg(feature = "io-util")]
     pub async fn recv_buf_from<B: bytes::BufMut>(&self, buf: &mut B) -> io::Result<(usize, SocketAddr)> {
-        let mut space = space(buf);
-        let (len, from) = self.recv_from(&mut space).await?;
-        buf.put_slice(&space[..len]);
-        Ok((len, from))
+        self.wait_for(Interest::READABLE, |socket| adaptif_gatotkaca_snap_io::recv_buf_from(socket, buf)).await
     }
 
     /// Waits until the socket may be written to.
@@ -224,12 +214,6 @@ impl UdpSocket {
         })
         .await
     }
-}
-
-/// Room for a datagram that fits into the free part of `buf`.
-#[cfg(feature = "io-util")]
-fn space(buf: &mut impl bytes::BufMut) -> Vec<u8> {
-    vec![0; buf.chunk_mut().len().min(LARGEST)]
 }
 
 #[cfg(unix)]

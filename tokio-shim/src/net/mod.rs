@@ -26,9 +26,15 @@ macro_rules! stream_io {
                 cx: &mut std::task::Context<'_>,
                 buf: &mut crate::io::ReadBuf<'_>,
             ) -> std::task::Poll<std::io::Result<()>> {
-                use adaptif_gatotkaca_runtime::net::GatotkacaAsyncRead;
-                let read = std::task::ready!(std::pin::Pin::new(&mut self.0).poll_read(cx, buf.initialize_unfilled()))?;
-                buf.advance(read);
+                // Into memory that need not be initialized. tokio's `ReadBuf` is a `BufMut` only with this feature.
+                #[cfg(feature = "io-util")]
+                std::task::ready!(self.0.poll_read_buf(cx, buf))?;
+                #[cfg(not(feature = "io-util"))]
+                {
+                    use adaptif_gatotkaca_runtime::net::GatotkacaAsyncRead;
+                    let read = std::task::ready!(std::pin::Pin::new(&mut self.0).poll_read(cx, buf.initialize_unfilled()))?;
+                    buf.advance(read);
+                }
                 std::task::Poll::Ready(Ok(()))
             }
         }

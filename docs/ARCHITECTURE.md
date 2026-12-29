@@ -35,6 +35,13 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 A worker looks into its lane, the shared queue, and the lanes of the others, and takes half of what it finds there; every 64 tasks it takes
 from the shared queue as well. Each lane has a lock of its own, which two threads want at once only when one steals.
 
+## The way of the bytes
+
+- In: the system writes into the free room of the caller's buffer, a `BytesMut` or any `BufMut`, which nobody zeroes before. The operation is
+  tried first; only when something is there does the system touch the buffer. `split` takes out what came, and `reserve` uses the memory again.
+- Out: from the slice, the `Vec` or the `Bytes` itself. A `BytesMut` is sent with `freeze`.
+- Files take the buffer by value, since the blocking pool has it meanwhile, and hand it back.
+
 ## Modules
 
 | Module | Holds |

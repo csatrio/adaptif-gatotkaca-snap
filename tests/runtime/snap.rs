@@ -11,9 +11,10 @@ use std::task::{Context, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adaptif_gatotkaca_runtime::fs::GatotkacaFs;
+use adaptif_gatotkaca_runtime::bytes::{BufMut, Bytes, BytesMut};
+use adaptif_gatotkaca_runtime::fs::{GatotkacaFile, GatotkacaFs};
 use adaptif_gatotkaca_runtime::net::{
-    GatotkacaDatagramSocket, GatotkacaListener, GatotkacaNet, GatotkacaStreamRead, GatotkacaStreamWrite, ListenOptions,
+    GatotkacaDatagramSocket, GatotkacaListener, GatotkacaNet, GatotkacaStream, GatotkacaStreamRead, GatotkacaStreamWrite, ListenOptions,
 };
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use adaptif_gatotkaca_runtime::task_local::GatotkacaTaskLocal;
@@ -21,7 +22,7 @@ use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, Ga
 use adaptif_gatotkaca_snap::contracts::task::{Spawn, TaskHandle};
 use adaptif_gatotkaca_snap::net::TcpStream;
 use adaptif_gatotkaca_snap::timers::TimerScope;
-use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapNet, SnapRuntime, task_local};
+use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapHandle, SnapNet, SnapRuntime, task_local};
 
 fn config(workers: usize) -> RuntimeConfig {
     RuntimeConfig { worker_threads: NonZeroUsize::new(workers), max_blocking_threads: NonZeroUsize::new(4) }
@@ -393,6 +394,193 @@ fn a_datagram_longer_than_the_spare_capacity_is_cut_and_one_without_room_is_drop
         assert_eq!((result.unwrap(), &buf[..]), (3, &b"abc"[..]));
     };
     rt.block_on(handle.timeout(Duration::from_secs(20), test)).unwrap();
+}
+
+/// Runs `test` on a runtime of its own, for 20 seconds at most.
+fn within<F: Future<Output = ()>>(test: impl FnOnce(SnapHandle, SnapNet) -> F) {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let handle = rt.handle();
+    let net = SnapNet::new(&handle);
+    rt.block_on(handle.timeout(Duration::from_secs(20), test(handle.clone(), net))).unwrap();
+}
+
+#[test]
+fn a_stream_is_read_into_the_free_room_of_a_buffer() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let handle = rt.handle();
+    let (mut client, server) = pair(&rt, &SnapNet::new(&handle));
+    let test = async {
+        let mut server = server;
+        let mut buf = BytesMut::with_capacity(64);
+        buf.extend_from_slice(b"old ");
+        let place = buf.as_ptr();
+        client.write_all(b"first".to_vec()).await.0.unwrap();
+        assert_eq!(server.read_buf(&mut buf).await.unwrap(), 5);
+        assert_eq!((&buf[..], buf.as_ptr()), (&b"old first"[..], place), "behind what was there, and in the same memory");
+
+        // What was taken out stays as it is, while more comes behind it into the same memory.
+        let first = buf.split().freeze();
+        client.write_all(b"second".to_vec()).await.0.unwrap();
+        assert_eq!(server.read_buf(&mut buf).await.unwrap(), 6);
+        assert_eq!((&first[..], &buf[..]), (&b"old first"[..], &b"second"[..]));
+        assert_eq!(buf.as_ptr(), place.wrapping_add(first.len()));
+        // Once nobody has a part of it, all of it is used again.
+        drop(first);
+        buf.clear();
+        buf.reserve(64);
+        assert_eq!(buf.as_ptr(), place);
+
+        // No more than there is room for; the rest waits. A half of the stream does the same.
+        let (mut reader, writer) = server.into_split();
+        client.write_all(b"0123456789".to_vec()).await.0.unwrap();
+        let mut limited = buf.limit(4);
+        assert_eq!(reader.read_buf(&mut limited).await.unwrap(), 4);
+        let mut slice = [0; 3];
+        assert_eq!(reader.read_buf(&mut &mut slice[..]).await.unwrap(), 3);
+        assert_eq!((&limited.get_ref()[..], &slice), (&b"0123"[..], b"456"));
+        // A `BytesMut` without room makes some, a `Vec` in a call of the interface does not.
+        let mut empty = BytesMut::new();
+        assert_eq!(reader.read_buf(&mut empty).await.unwrap(), 3);
+        assert_eq!(empty, b"789"[..]);
+        let (result, full) = reader.read(Vec::new()).await;
+        assert_eq!((result.unwrap(), full.capacity()), (0, 0));
+
+        // The end, and an error, leave the buffer as it is.
+        client.shutdown().await.unwrap();
+        assert_eq!(reader.read_buf(&mut empty).await.unwrap(), 0);
+        let (result, kept) = reader.read(Vec::from(empty)).await;
+        assert_eq!((result.unwrap(), &kept[..]), (0, &b"789"[..]));
+        drop((reader, writer));
+    };
+    rt.block_on(handle.timeout(Duration::from_secs(20), test)).unwrap();
+}
+
+/// What came is in the buffer, or still in the system.
+#[test]
+fn a_read_that_is_dropped_while_it_waits_loses_nothing() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let handle = rt.handle();
+    let (mut client, mut server) = pair(&rt, &SnapNet::new(&handle));
+    let test = async {
+        let mut buf = BytesMut::from(&b"kept "[..]);
+        buf.reserve(32);
+        for round in 0..20_u8 {
+            assert!(handle.timeout(Duration::from_millis(1), server.read_buf(&mut buf)).await.is_err());
+            assert_eq!(buf.len(), 5 + usize::from(round));
+            client.write_all(vec![b'a' + round]).await.0.unwrap();
+            assert_eq!(server.read_buf(&mut buf).await.unwrap(), 1);
+        }
+        assert_eq!(buf, b"kept abcdefghijklmnopqrst"[..]);
+    };
+    rt.block_on(handle.timeout(Duration::from_secs(20), test)).unwrap();
+}
+
+#[test]
+fn an_error_leaves_the_buffer_as_it_is() {
+    within(|_, net| async move {
+        // Nobody listens there: a datagram sent to it comes back as an error of the next receive. Not on every system.
+        let gone = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let socket = net.bind_udp("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        socket.connect(&gone).await.unwrap();
+        if cfg!(target_os = "linux") {
+            socket.send(b"?".to_vec()).await.0.unwrap();
+            let mut buf = BytesMut::from(&b"kept"[..]);
+            buf.reserve(16);
+            assert_eq!(socket.recv_buf(&mut buf).await.unwrap_err().kind(), std::io::ErrorKind::ConnectionRefused);
+            assert_eq!(buf, b"kept"[..]);
+        }
+    });
+}
+
+#[test]
+fn datagrams_are_received_into_a_buffer_one_behind_the_other_with_their_senders() {
+    within(|_, net| async move {
+        for any in ["127.0.0.1:0", "[::1]:0"] {
+            // Without IPv6 on this machine there is nothing to see.
+            let Ok(sender) = net.bind_udp(any.parse().unwrap()).await else { continue };
+            let receiver = net.bind_udp(any.parse().unwrap()).await.unwrap();
+            let (from, to) = (sender.local_addr().unwrap(), receiver.local_addr().unwrap());
+            let mut buf = BytesMut::with_capacity(16);
+            let data = Bytes::from_static(b"0123456789");
+            let (sent, back) = sender.send_bytes_to(data.clone(), &to).await;
+            assert_eq!((sent.unwrap(), back.as_ptr()), (10, data.as_ptr()));
+            assert_eq!(receiver.recv_buf_from(&mut buf).await.unwrap(), (10, from), "{any}");
+            // One that is longer than the room is cut, and its rest is lost.
+            sender.send_bytes_to(data.clone(), &to).await.0.unwrap();
+            let room = buf.capacity() - buf.len();
+            assert_eq!(receiver.recv_buf_from(&mut buf).await.unwrap(), (room, from));
+            assert_eq!((&buf[..10], &buf[10..]), (&data[..], &data[..room]));
+            // An empty one is no end.
+            receiver.connect(&from).await.unwrap();
+            sender.connect(&to).await.unwrap();
+            buf.clear();
+            sender.send_bytes(Bytes::new()).await.0.unwrap();
+            sender.send_bytes(data.slice(2..5)).await.0.unwrap();
+            assert_eq!(receiver.recv_buf(&mut buf).await.unwrap(), 0);
+            assert_eq!(receiver.recv_buf(&mut buf).await.unwrap(), 3);
+            assert_eq!(buf, b"234"[..]);
+        }
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_unix_datagram_is_received_into_a_buffer_with_its_sender() {
+    within(|_, net| async move {
+        let folder = std::env::temp_dir();
+        let name = |end: &str| folder.join(format!("snap-{}-{end}", std::process::id()));
+        let (one, two) = (name("one"), name("two"));
+        let bind = async |path| net.bind_unix_datagram(&std::os::unix::net::SocketAddr::from_pathname(path).unwrap()).await.unwrap();
+        let (sender, receiver) = (bind(&one).await, bind(&two).await);
+        let mut buf = BytesMut::from(&b"kept "[..]);
+        buf.reserve(16);
+        let to = receiver.local_addr().unwrap();
+        sender.send_bytes_to(Bytes::from_static(b"one"), &to).await.0.unwrap();
+        let (len, from) = receiver.recv_buf_from(&mut buf).await.unwrap();
+        assert_eq!((len, from.as_pathname()), (3, Some(&*one)));
+        sender.connect(&to).await.unwrap();
+        sender.send_bytes(Bytes::from_static(b" two")).await.0.unwrap();
+        assert_eq!(receiver.recv_buf(&mut buf).await.unwrap(), 4);
+        assert_eq!(buf, b"kept one two"[..]);
+        for path in [one, two] {
+            std::fs::remove_file(path).unwrap();
+        }
+    });
+}
+
+#[test]
+fn a_file_is_read_into_a_buffer() {
+    let path = std::env::temp_dir().join(format!("snap-{}-buffer", std::process::id()));
+    std::fs::write(&path, b"0123456789").unwrap();
+    let of = path.clone();
+    within(|handle, _| async move {
+        let mut file = SnapFs::new(&handle).open(&of).await.unwrap();
+        let mut buf = BytesMut::with_capacity(64);
+        buf.extend_from_slice(b"old ");
+        let place = buf.as_ptr();
+        let (result, buf) = file.read_buf(buf).await;
+        assert_eq!((result.unwrap(), &buf[..], buf.as_ptr()), (10, &b"old 0123456789"[..], place));
+        let (result, buf) = file.read_buf(buf).await;
+        assert_eq!((result.unwrap(), buf.len()), (0, 14), "the end");
+        let (result, buf) = file.read_buf_at(buf, 7).await;
+        assert_eq!((result.unwrap(), &buf[..]), (3, &b"old 0123456789789"[..]));
+
+        // Exactly what was asked for, less only at the end, and nothing past it.
+        for (len, offset, expected) in [(4, 3, "3456"), (0, 3, ""), (100, 8, "89"), (5, 10, ""), (5, 99, "")] {
+            assert_eq!(file.read_bytes_at(len, offset).await.unwrap(), expected.as_bytes(), "{len} at {offset}");
+        }
+        assert_eq!(file.read_bytes_at(2, u64::MAX).await.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+
+        // The interface's calls make no room in a full buffer, and forget what a read that failed had found.
+        let full = || Vec::from(Box::<[u8]>::from(*b"kept"));
+        let (result, back) = file.read_at(full(), 0).await;
+        assert_eq!((result.unwrap(), back.capacity()), (0, 4));
+        let mut large = full();
+        large.reserve_exact(50);
+        let (result, back) = file.read_exact_at(large, 5).await;
+        assert_eq!((result.unwrap_err().kind(), &back[..]), (std::io::ErrorKind::UnexpectedEof, &b"kept"[..]));
+    });
+    std::fs::remove_file(path).unwrap();
 }
 
 task_local! {

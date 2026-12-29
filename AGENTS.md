@@ -122,6 +122,7 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 | Timer threads | `timer/src/driver.rs`, `global.rs`, `local.rs` | does whoever waits hear of an earlier timer; what ends the thread |
 | Reactor | `io/src/reactor.rs`, `source.rs`, `driver.rs`, `readiness.rs` | is every waiter armed, woken or told of an error; what runs under `sources` |
 | Descriptors and signals | `io/src/poller.rs`, `sys.rs`, `connect.rs`, `signals.rs` | does the source leave the poller before it is closed; is the handler async-signal-safe |
+| Buffers | `io/src/buf.rs`, `src/fs.rs` (`with_spare`, `fill_spare`) | is a byte counted that nobody wrote; what does the buffer hold after an error |
 | Scheduling | `src/executor.rs`, `queues.rs`, `block_on.rs`, `context.rs` | who runs a task that was just queued, for each `Kind` of thread and both flavours |
 | Shutdown | `src/runtime.rs`, `executor.rs` (`stop`, `drain`), `cancellation.rs` | is every task dropped and every waiter woken, also one that comes while it runs |
 | The shim | `tokio-shim/src/sync/`, `net/`, `fs.rs`, `task/` | permits given back, wakers of dropped futures; the files copied from tokio only by `just check-vendored` |

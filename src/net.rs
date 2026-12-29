@@ -2,24 +2,30 @@
 
 use std::fmt;
 use std::future::{Future, poll_fn};
-use std::io::{self, IoSlice, Read, Write};
+use std::io::{self, IoSlice, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, ToSocketAddrs};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 
+use adaptif_gatotkaca_runtime::bytes::{BufMut, Bytes};
 use adaptif_gatotkaca_runtime::net::{
     GatotkacaAsyncRead, GatotkacaAsyncWrite, GatotkacaDatagramSocket, GatotkacaListener, GatotkacaNet, GatotkacaStream,
     GatotkacaStreamRead, GatotkacaStreamWrite, GatotkacaTcpStream, ListenOptions, TlsAcceptError,
 };
 #[cfg(unix)]
 use adaptif_gatotkaca_runtime::net::{GatotkacaUnixStream, UnixCredentials, UnixSocketAddr};
-use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Ready, Socket, bind_tcp};
+#[cfg(unix)]
+use adaptif_gatotkaca_snap_io::recv_buf_from_unix;
+use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Ready, Socket, bind_tcp, recv_buf};
+// What the interface wants of a datagram that is longer than the buffer, which is that it is cut, needs calls of our own on Windows.
+#[cfg(not(windows))]
+use adaptif_gatotkaca_snap_io::{recv_buf as recv_cut, recv_buf_from as recv_from_cut};
 #[cfg(windows)]
 use adaptif_gatotkaca_snap_io::{recv_cut, recv_from_cut};
 
 use crate::budget;
-use crate::fs::File;
+use crate::fs::{File, with_spare};
 use crate::handle::SnapHandle;
 
 /// Networking of a runtime: its sockets wait in the runtime's reactor, which whoever waits polls.
@@ -197,19 +203,15 @@ impl GatotkacaListener for UnixListener {
 // ===== streams =====
 
 mod sealed {
-    use super::{Read, Shutdown, Socket, Write, io};
+    use super::{Shutdown, Socket, Write, io};
 
     /// A socket that is a stream of bytes.
     pub trait StreamSocket: Socket {
-        fn reader(&self) -> impl Read;
         fn writer(&self) -> impl Write;
         fn close(&self) -> io::Result<()>;
     }
 
     impl StreamSocket for std::net::TcpStream {
-        fn reader(&self) -> impl Read {
-            self
-        }
         fn writer(&self) -> impl Write {
             self
         }
@@ -220,9 +222,6 @@ mod sealed {
 
     #[cfg(unix)]
     impl StreamSocket for std::os::unix::net::UnixStream {
-        fn reader(&self) -> impl Read {
-            self
-        }
         fn writer(&self) -> impl Write {
             self
         }
@@ -306,10 +305,55 @@ fn budgeted<R>(cx: &mut Context<'_>, op: impl FnOnce(&mut Context<'_>) -> Poll<R
     polled
 }
 
+impl<T: StreamSocket> ReadHalf<T> {
+    /// Reads into the free room of `buf`, behind what it holds, and returns how many bytes came; 0 is the end of the stream.
+    ///
+    /// The system writes right into that room, which need not be initialized: into a `BytesMut` nothing is zeroed and nothing copied. It says how
+    /// much is read at most, so `reserve` first: a `BytesMut` or a `Vec` without room makes a little, and into a slice without room comes nothing,
+    /// which looks like the end. To keep what came, take it out with `split`; `reserve` uses the memory again once nobody has a part of it.
+    ///
+    /// Dropping the future loses nothing: what came is in `buf`.
+    ///
+    /// # Errors
+    ///
+    /// The system's error. `buf` is as it was then.
+    pub async fn read_buf(&mut self, buf: &mut impl BufMut) -> io::Result<usize> {
+        poll_fn(|cx| self.poll_read_buf(cx, buf)).await
+    }
+
+    /// As [`read_buf`](Self::read_buf), for code that polls.
+    ///
+    /// # Errors
+    ///
+    /// As [`read_buf`](Self::read_buf).
+    pub fn poll_read_buf(&mut self, cx: &mut Context<'_>, buf: &mut impl BufMut) -> Poll<io::Result<usize>> {
+        budgeted(cx, |cx| self.socket.poll_read_with(&mut self.waiting, cx, |socket| recv_buf(socket, buf)))
+    }
+}
+
+impl<T: StreamSocket> Stream<T> {
+    /// As [`ReadHalf::read_buf`].
+    ///
+    /// # Errors
+    ///
+    /// As [`ReadHalf::read_buf`].
+    pub async fn read_buf(&mut self, buf: &mut impl BufMut) -> io::Result<usize> {
+        self.read.read_buf(buf).await
+    }
+
+    /// As [`ReadHalf::read_buf`], for code that polls.
+    ///
+    /// # Errors
+    ///
+    /// As [`ReadHalf::read_buf`].
+    pub fn poll_read_buf(&mut self, cx: &mut Context<'_>, buf: &mut impl BufMut) -> Poll<io::Result<usize>> {
+        self.read.poll_read_buf(cx, buf)
+    }
+}
+
 impl<T: StreamSocket> GatotkacaAsyncRead for ReadHalf<T> {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<io::Result<usize>> {
-        let this = &mut *self;
-        budgeted(cx, |cx| this.socket.poll_read_with(&mut this.waiting, cx, |socket| socket.reader().read(buf)))
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, mut buf: &mut [u8]) -> Poll<io::Result<usize>> {
+        self.poll_read_buf(cx, &mut buf)
     }
 }
 
@@ -366,10 +410,23 @@ impl<T: StreamSocket> GatotkacaAsyncWrite for Stream<T> {
     }
 }
 
-// The owned-buffer calls keep the interface's defaults, which copy.
-impl<T: StreamSocket> GatotkacaStreamRead for ReadHalf<T> {}
-impl<T: StreamSocket> GatotkacaStreamRead for Stream<T> {}
+impl<T: StreamSocket> GatotkacaStreamRead for ReadHalf<T> {
+    async fn read(&mut self, mut buf: Vec<u8>) -> (io::Result<usize>, Vec<u8>) {
+        // At once, says the interface, and without making room.
+        if buf.len() == buf.capacity() {
+            return (Ok(0), buf);
+        }
+        (self.read_buf(&mut buf).await, buf)
+    }
+}
 
+impl<T: StreamSocket> GatotkacaStreamRead for Stream<T> {
+    async fn read(&mut self, buf: Vec<u8>) -> (io::Result<usize>, Vec<u8>) {
+        self.read.read(buf).await
+    }
+}
+
+// The owned-buffer writes keep the interface's defaults: they write from the buffer itself.
 impl<T: StreamSocket> GatotkacaStreamWrite for WriteHalf<T> {
     type File = File;
 }
@@ -450,29 +507,34 @@ pub type UdpSocket = Datagram<std::net::UdpSocket>;
 #[cfg(unix)]
 pub type UnixDatagram = Datagram<std::os::unix::net::UnixDatagram>;
 
-/// Receives into the spare capacity of `buf`, after its contents. `len` says how much of it a result has filled.
-fn receive<R>(buf: &mut Vec<u8>, len: impl FnOnce(&R) -> usize, receive: impl FnOnce(&mut [u8]) -> io::Result<R>) -> io::Result<R> {
-    let start = buf.len();
-    buf.resize(buf.capacity(), 0);
-    let result = receive(&mut buf[start..]);
-    buf.truncate(start + result.as_ref().map_or(0, len));
-    result
-}
-
-/// Receives one datagram, cut to `buf` if it is longer. Windows needs calls of our own for it.
-#[cfg(not(windows))]
-fn recv_cut(socket: &std::net::UdpSocket, buf: &mut [u8]) -> io::Result<usize> {
-    socket.recv(buf)
-}
-
-#[cfg(not(windows))]
-fn recv_from_cut(socket: &std::net::UdpSocket, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
-    socket.recv_from(buf)
-}
-
 /// Both kinds have the same calls; only the addresses, and the names std gives the calls that take one, differ.
 macro_rules! datagram {
-    ($socket:ty, $addr:ty, $connect:expr, $send_to:expr, $recv:expr, $recv_from:expr) => {
+    ($socket:ty, $addr:ty, $connect:expr, $send_to:expr, $recv:path, $recv_from:path) => {
+        impl Datagram<$socket> {
+            /// Receives one datagram from the connected peer into the free room of `buf`, behind what it holds, and returns its length. What is
+            /// longer than the room is cut, so `reserve` first: a `BytesMut` or a `Vec` without room makes a little.
+            ///
+            /// The room need not be initialized: into a `BytesMut` nothing is copied.
+            ///
+            /// # Errors
+            ///
+            /// The system's error. `buf` is as it was then.
+            pub async fn recv_buf(&self, buf: &mut impl BufMut) -> io::Result<usize> {
+                proceed().await;
+                self.0.read_with(|socket| $recv(socket, buf)).await
+            }
+
+            /// As [`recv_buf`](Self::recv_buf), from anybody, with the sender.
+            ///
+            /// # Errors
+            ///
+            /// As [`recv_buf`](Self::recv_buf).
+            pub async fn recv_buf_from(&self, buf: &mut impl BufMut) -> io::Result<(usize, $addr)> {
+                proceed().await;
+                self.0.read_with(|socket| $recv_from(socket, buf)).await
+            }
+        }
+
         impl GatotkacaDatagramSocket for Datagram<$socket> {
             type Addr = $addr;
 
@@ -495,7 +557,17 @@ macro_rules! datagram {
 
             async fn recv_from(&self, mut buf: Vec<u8>) -> (io::Result<(usize, $addr)>, Vec<u8>) {
                 proceed().await;
-                (self.0.read_with(|socket| receive(&mut buf, |(len, _)| *len, |spare| $recv_from(socket, spare))).await, buf)
+                (self.0.read_with(|socket| with_spare(&mut buf, |spare| $recv_from(socket, spare))).await, buf)
+            }
+
+            async fn send_bytes_to<'a>(&'a self, buf: Bytes, addr: &'a $addr) -> (io::Result<usize>, Bytes) {
+                proceed().await;
+                (self.0.write_with(|socket| $send_to(socket, &buf, addr)).await, buf)
+            }
+
+            async fn send_bytes(&self, buf: Bytes) -> (io::Result<usize>, Bytes) {
+                proceed().await;
+                (self.0.write_with(|socket| socket.send(&buf)).await, buf)
             }
 
             async fn send(&self, buf: Vec<u8>) -> (io::Result<usize>, Vec<u8>) {
@@ -505,7 +577,7 @@ macro_rules! datagram {
 
             async fn recv(&self, mut buf: Vec<u8>) -> (io::Result<usize>, Vec<u8>) {
                 proceed().await;
-                (self.0.read_with(|socket| receive(&mut buf, |len| *len, |spare| $recv(socket, spare))).await, buf)
+                (self.0.read_with(|socket| with_spare(&mut buf, |spare| $recv(socket, spare))).await, buf)
             }
         }
     };
@@ -525,6 +597,6 @@ datagram!(
     UnixSocketAddr,
     std::os::unix::net::UnixDatagram::connect_addr,
     std::os::unix::net::UnixDatagram::send_to_addr,
-    std::os::unix::net::UnixDatagram::recv,
-    std::os::unix::net::UnixDatagram::recv_from
+    recv_buf,
+    recv_buf_from_unix
 );

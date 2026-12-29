@@ -3,7 +3,6 @@
 #![cfg(all(feature = "io-util", feature = "net", feature = "rt-multi-thread", feature = "sync", feature = "time"))]
 #![allow(clippy::unwrap_used, reason = "in a test, a missing value is the failure")]
 
-#[cfg(unix)]
 use std::future::poll_fn;
 use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr};
@@ -16,9 +15,7 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use tokio::io::Interest;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-#[cfg(unix)]
-use tokio::net::UdpSocket;
-use tokio::net::{TcpListener, TcpSocket, TcpStream, lookup_host};
+use tokio::net::{TcpListener, TcpSocket, TcpStream, UdpSocket, lookup_host};
 use tokio::runtime::{Handle, LocalRuntime, Runtime, RuntimeFlavor};
 use tokio::sync::{Notify, Semaphore, mpsc, oneshot, watch};
 
@@ -44,7 +41,6 @@ fn listen() -> TcpListener {
     socket.listen(16).unwrap()
 }
 
-#[cfg(unix)]
 fn udp() -> UdpSocket {
     UdpSocket::from_std(std::net::UdpSocket::bind(LOCALHOST).unwrap()).unwrap()
 }
@@ -272,6 +268,33 @@ fn a_socket_says_what_it_cannot_do() {
         socket.bind(LOCALHOST).unwrap();
         assert_eq!(kind(socket.listen(1).map(drop)), ErrorKind::Unsupported, "not std's SO_REUSEADDR");
         assert_eq!(kind(TcpStream::connect(&[][..]).await.map(drop)), ErrorKind::InvalidInput);
+    });
+}
+
+/// Into memory that was never written, as `hyper` does, and only as far as something came.
+#[test]
+fn a_socket_reads_into_memory_that_is_not_initialized() {
+    Runtime::new().unwrap().block_on(async {
+        let listener = listen();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (mut server, _) = listener.accept().await.unwrap();
+        client.write_all(b"abc").await.unwrap();
+        let mut memory = Vec::<u8>::with_capacity(1000);
+        let mut buf = tokio::io::ReadBuf::uninit(&mut memory.spare_capacity_mut()[..1000]);
+        buf.put_slice(b"old ");
+        poll_fn(|cx| tokio::io::AsyncRead::poll_read(Pin::new(&mut server), cx, &mut buf)).await.unwrap();
+        assert_eq!((buf.filled(), buf.initialized().len(), buf.remaining()), (&b"old abc"[..], 7, 993));
+
+        let (left, right) = (udp(), udp());
+        let mut datagrams = b"old ".to_vec();
+        datagrams.reserve(100);
+        let place = datagrams.as_ptr();
+        left.send_to(b"abc", right.local_addr().unwrap()).await.unwrap();
+        assert_eq!(right.recv_buf_from(&mut datagrams).await.unwrap(), (3, left.local_addr().unwrap()));
+        right.connect(left.local_addr().unwrap()).await.unwrap();
+        left.send_to(b"de", right.local_addr().unwrap()).await.unwrap();
+        assert_eq!(right.recv_buf(&mut datagrams).await.unwrap(), 2);
+        assert_eq!((&datagrams[..], datagrams.as_ptr()), (&b"old abcde"[..], place));
     });
 }
 
