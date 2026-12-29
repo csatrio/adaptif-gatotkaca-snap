@@ -97,17 +97,14 @@ impl Source {
         Ok(())
     }
 
-    /// Takes the source out of the poller. Errors are ignored: this runs in destructors.
-    pub(crate) fn remove(&self, poller: &Poller) {
+    /// Takes the source out of the poller, and collects whoever still holds a `Ready` of it, to learn that it is gone. Errors are ignored:
+    /// this runs in destructors.
+    pub(crate) fn remove(&self, poller: &Poller, wakers: &mut Vec<Waker>) {
         let mut state = lock(&self.state);
         if let Some(watched) = state.watched.take() {
             let _ = poller.delete(watched);
         }
-        let mut wakers = Vec::new();
-        state.directions.iter_mut().for_each(|direction| direction.drain_into(&mut wakers));
-        drop(state);
-        // Whoever still holds a `Ready` of it learns that it is gone.
-        wakers.into_iter().for_each(|waker| drop(catch_unwind(AssertUnwindSafe(|| waker.wake()))));
+        state.directions.iter_mut().for_each(|direction| direction.drain_into(wakers));
     }
 
     /// Notes an event of round `tick`, collects who waited for it, and asks again for a direction that others still wait for.
@@ -120,7 +117,15 @@ impl Source {
             }
         }
         // Asks for less from now on, or again for a direction whose event was used up by those who no longer wait.
-        if state.directions.iter().all(Direction::is_empty) { Ok(()) } else { state.arm(self, poller) }
+        if state.directions.iter().all(Direction::is_empty) {
+            return Ok(());
+        }
+        let armed = state.arm(self, poller);
+        if armed.is_err() {
+            // No event would come for those who still wait: they are woken to ask again themselves, and get the error if it stays.
+            state.directions.iter_mut().for_each(|direction| direction.drain_into(wakers));
+        }
+        armed
     }
 
     pub(crate) fn drain_into(&self, wakers: &mut Vec<Waker>) {
@@ -151,7 +156,10 @@ impl Source {
         this.waker = Some(cx.waker().clone());
         this.ticks = Some((reactor.ticker(), this.tick));
         let armed = if was_empty { state.arm(self, &reactor.poller) } else { Ok(()) };
+        // A waker left behind would make the next one to wait believe that the poller was asked.
+        let refused = if armed.is_err() { state.directions[direction].waker.take() } else { None };
         drop(state);
+        drop(refused);
         if let Some(waker) = replaced {
             let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
         }
@@ -198,8 +206,10 @@ impl Future for Ready {
         };
         let old = direction.wakers.get_mut(index).and_then(|waker| waker.replace(cx.waker().clone()));
         let armed = if was_empty { state.arm(&this.source, &this.reactor.poller) } else { Ok(()) };
+        // As in `poll_ready`.
+        let refused = if armed.is_err() { state.directions[this.direction].wakers.get_mut(index).and_then(Option::take) } else { None };
         drop(state);
-        drop(old);
+        drop((old, refused));
         armed?;
         Poll::Pending
     }

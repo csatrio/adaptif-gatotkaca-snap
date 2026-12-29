@@ -17,6 +17,14 @@ What each tag changed, newest first.
 - `io` calls `libc` instead of `rustix` on unix (R94).
 - Snap's build on Linux has 11 crates, itself and its members included. `polling`, `rustix` and what only they brought are gone.
 
+### Fixed
+- A shutdown could hang for ever if a task held a socket that another task waited for: the socket woke that task under a lock of the
+  reactor, and the task was dropped right there, with a socket of its own.
+- On a current-thread runtime a local task (`spawn_local`) that woke another task did not wake the thread in `block_on`, which slept on.
+- On a current-thread runtime a local task waited for ever if the system refused its thread. It is cancelled, and the next one tries again.
+- If the poller refuses to watch a socket again, everybody who waits for it hears of it; some waited for ever (`PARITY.md`, N14).
+- A waker that panics when a token is cancelled no longer keeps the others from being woken, nor stops a shutdown half-way.
+
 ### Removed
 - `io`: `Reactor::insert_timer` and `remove_timer`. `gk-snap-timer` has the timers.
 

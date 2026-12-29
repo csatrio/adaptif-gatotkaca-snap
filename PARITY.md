@@ -119,7 +119,7 @@ smol's futures. Which thread polls is in T1 and T5.
 | S1 | `signal-hook-registry` runs a handler that writes the signal number to a socket pair. An earlier handler is still called | `async-signal/src/pipe.rs` | change: our own handler, no crate. It replaces the earlier one. **verified**: `io/tests/signals.rs`, on macOS and Linux |
 | S2 | On Windows, a console handler feeds a channel | `windows_registry` | same idea. **verified**: `io/tests/signals_windows.rs`, for Ctrl-C. The event of a console that closes ends the process, so no test covers it |
 | C1 | Children are reaped through process handles (Windows, Linux with pidfd), else through SIGCHLD | `async-process/src/reaper` | drop: not in the interface |
-| N14 | If asking the poller again fails for one source, the round ends there, and the tasks that were about to be woken are forgotten: they hang | `ReactorLock::react`, the `?` in the event loop | **change** (user, 2026-12-26): everybody is woken and the error is kept for the end of the round. Seen by reading; it takes a failing `epoll_ctl` or `kevent` |
+| N14 | If asking the poller again fails for one source, the round ends there, and the tasks that were about to be woken are forgotten: they hang | `ReactorLock::react`, the `?` in the event loop | **change** (user, 2026-12-26): everybody is woken and the error is kept for the end of the round. Also who waits for that very source is woken, to ask again and get the error; and a wait that was refused leaves no waker behind, which would make the next one believe that the poller was asked. **verified**: `io/tests/reactor/readiness.rs` `whoever_still_waits_hears_that_the_poller_failed`, `net.rs` `every_wait_that_the_poller_refuses_is_an_error`, on Linux |
 
 ## Locks and channels
 

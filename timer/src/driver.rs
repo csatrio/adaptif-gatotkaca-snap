@@ -131,9 +131,11 @@ impl Shared {
             return;
         }
         while let Some((waker, wakes)) = self.fire_next(now) {
-            // The waker of a disarmed timer is dropped here.
-            if let Some(waker) = waker.filter(|_| wakes) {
-                wake(waker);
+            match waker {
+                Some(waker) if wakes => wake(waker),
+                // Of a disarmed timer. Its destructor is foreign code, and the others still have to fire.
+                Some(waker) => drop(catch_unwind(AssertUnwindSafe(|| drop(waker)))),
+                None => {}
             }
         }
     }

@@ -1,7 +1,9 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::future::{Future, poll_fn};
+use std::net::UdpSocket;
 use std::num::NonZeroUsize;
+use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -11,6 +13,7 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
+use adaptif_gatotkaca_snap_io::Async;
 
 use crate::contracts::task::TaskHandle;
 use crate::sync::lock;
@@ -648,6 +651,71 @@ fn two_threads_in_block_on_share_a_current_thread_runtime() {
         let opener = gate.clone();
         assert!(rt.block_on(rt.handle().spawn(async move { opener.open() })).is_ok());
         assert_eq!(waiting.join().expect("it ends"), 9);
+    });
+}
+
+/// The thread of local tasks is not the one in `block_on`, which has to be woken.
+#[test]
+fn a_local_task_wakes_a_task_of_a_current_thread_runtime() {
+    in_time(|| {
+        let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
+        let gate = Gate::default();
+        let task = rt.handle().spawn(gate.passed());
+        let opener = gate.clone();
+        drop(rt.handle().spawn_local(move || async move {
+            // By now the other thread sleeps.
+            eventually("the task waits", || opener.waiting() == 1);
+            thread::sleep(Duration::from_millis(30));
+            opener.open();
+        }));
+        assert!(rt.block_on(task).is_ok());
+    });
+}
+
+/// Each task is cancelled, and the next one tries again.
+#[test]
+fn a_local_task_whose_thread_cannot_start_is_cancelled() {
+    in_time(|| {
+        let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
+        rt.handle().executor.refuses_pools.store(true, SeqCst);
+        for _ in 0..2 {
+            assert!(rt.block_on(rt.handle().spawn_local(|| async {})).expect_err("no thread").is_cancelled());
+        }
+        assert_eq!(rt.handle().live_tasks(), 0);
+        rt.handle().executor.refuses_pools.store(false, SeqCst);
+        assert_eq!(rt.block_on(rt.handle().spawn_local(|| async { 7 })).expect("it ends"), 7);
+        assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+    });
+}
+
+/// A task that is dropped by the shutdown takes its socket along, and that wakes a task which is dropped then, with a socket of its own.
+#[test]
+fn shutdown_drops_tasks_that_wait_for_each_others_sockets() {
+    in_time(|| {
+        let rt = runtime(2, 1);
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let socket = || Async::new(rt.handle().reactor(), UdpSocket::bind(("127.0.0.1", 0)).expect("a socket")).expect("registered");
+        for _ in 0..32 {
+            let (first, second) = (socket(), socket());
+            let mut ready = first.readable();
+            drop(rt.handle().spawn(async move {
+                let _first = first;
+                std::future::pending::<()>().await;
+            }));
+            let waiting = waiting.clone();
+            drop(rt.handle().spawn(async move {
+                let _second = second;
+                poll_fn(|cx| {
+                    let polled = Pin::new(&mut ready).poll(cx);
+                    waiting.fetch_add(1, SeqCst);
+                    polled
+                })
+                .await
+            }));
+        }
+        eventually("all wait", || waiting.load(SeqCst) == 32);
+        rt.stop_and_wait(None);
+        assert_eq!(rt.handle().live_tasks(), 0);
     });
 }
 

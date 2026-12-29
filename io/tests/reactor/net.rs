@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -500,5 +500,50 @@ fn stopping_ends_every_wait() -> io::Result<()> {
     assert!(waiting.join().expect("no panic").is_err());
     assert!(block_on(read(&first, &mut [0; 8])).is_err());
     assert!(Async::new(&reactor, UdpSocket::bind(("127.0.0.1", 0))?).is_err());
+    Ok(())
+}
+
+/// R7: whoever is woken because a socket leaves may drop a socket too, right there: a task does when its runtime has shut down.
+#[test]
+fn a_waker_may_drop_a_socket_while_another_one_leaves() -> io::Result<()> {
+    struct Drops(Mutex<Option<Async<UdpSocket>>>);
+    impl Wake for Drops {
+        fn wake(self: Arc<Self>) {
+            drop(self.0.lock().expect("no panic").take());
+        }
+    }
+    // Its own: a deadlock must not reach the other tests.
+    let reactor = Reactor::new()?;
+    let [first, second] = [(); 2].map(|()| Async::new(&reactor, UdpSocket::bind(("127.0.0.1", 0))?));
+    let first = first?;
+    let waker = Waker::from(Arc::new(Drops(Mutex::new(Some(second?)))));
+    assert!(first.poll_readable(&mut Context::from_waker(&waker)).is_pending());
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        drop(first);
+        let _ = sender.send(());
+    });
+    receiver.recv_timeout(PATIENCE).expect("it hangs");
+    Ok(())
+}
+
+/// N14: a wait that the poller refuses leaves nothing behind that makes the next one wait for ever.
+#[cfg(target_os = "linux")]
+#[test]
+fn every_wait_that_the_poller_refuses_is_an_error() -> io::Result<()> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::pin::Pin;
+    let reactor = Reactor::new()?;
+    let socket = Async::new(&reactor, UdpSocket::bind(("127.0.0.1", 0))?)?;
+    // SAFETY: `socket` is forgotten below, so it does not close the descriptor again, and only asks epoll about its number.
+    drop(unsafe { OwnedFd::from_raw_fd(socket.get_ref().as_raw_fd()) });
+    let mut cx = Context::from_waker(Waker::noop());
+    let (mut first, mut second) = (socket.writable(), socket.writable());
+    for _ in 0..2 {
+        assert!(matches!(socket.poll_readable(&mut cx), Poll::Ready(Err(_))));
+        assert!(matches!(Pin::new(&mut first).poll(&mut cx), Poll::Ready(Err(_))));
+        assert!(matches!(Pin::new(&mut second).poll(&mut cx), Poll::Ready(Err(_))));
+    }
+    std::mem::forget(socket);
     Ok(())
 }

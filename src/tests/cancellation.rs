@@ -68,3 +68,28 @@ fn children_that_are_gone_do_not_pile_up() {
     token.cancel();
     assert!(kept.is_cancelled());
 }
+
+/// The shutdown of a runtime goes through here: it must reach everybody, and come back.
+#[test]
+fn a_waker_that_panics_keeps_nobody_from_being_woken() {
+    struct Panics;
+    impl Wake for Panics {
+        fn wake(self: Arc<Self>) {
+            panic!("on purpose");
+        }
+    }
+    let root = CancellationToken::new();
+    let child = root.child_token();
+    let wakes = Arc::new(Wakes::default());
+    let mut waiting = Vec::new();
+    for token in [&root, &child] {
+        for waker in [Waker::from(Arc::new(Panics)), Waker::from(wakes.clone())] {
+            let mut cancelled = Box::pin(token.cancelled());
+            assert!(cancelled.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+            waiting.push(cancelled);
+        }
+    }
+    root.cancel();
+    assert!(child.is_cancelled());
+    assert_eq!(wakes.0.load(Ordering::SeqCst), 2);
+}

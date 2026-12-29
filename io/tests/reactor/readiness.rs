@@ -219,3 +219,32 @@ fn registering_fails_once_the_shutdown_began() {
     // SAFETY: the socket is open for the whole call, which gives nothing back.
     assert!(unsafe { Readiness::new(reactor).register(reader.as_raw_fd()) }.is_err());
 }
+
+/// N14: an event for one direction asks again for the other. If that fails, whoever waits there hears of it.
+#[cfg(target_os = "linux")]
+#[test]
+fn whoever_still_waits_hears_that_the_poller_failed() {
+    let woken = Arc::new(Unpark(thread::current(), AtomicBool::new(false)));
+    let waker = Waker::from(woken.clone());
+    let mut cx = Context::from_waker(&waker);
+    let own = Reactor::new().expect("a poller");
+    let (kept, peer) = pair();
+    let copy = kept.try_clone().expect("a copy");
+    // SAFETY: against the contract, on purpose: the descriptor is closed below. Nothing but this reactor uses its number afterwards, only to
+    // ask epoll, which refuses it: no other object is ever registered here.
+    let registration = unsafe { Readiness::new(own.clone()).register(copy.as_raw_fd()) }.expect("registered");
+    while (&kept).write(&[0; 4096]).is_ok() {}
+    let (mut reading, mut writing) = (pin!(registration.readable()), pin!(registration.writable()));
+    assert!(reading.as_mut().poll(&mut cx).is_pending());
+    assert!(writing.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    drop(copy);
+    // The copy of the socket is still in epoll, which tells that there is room again.
+    drain(&peer);
+    thread::spawn(move || own.run());
+    let end = Instant::now() + SOON;
+    while !woken.1.load(Ordering::Acquire) {
+        assert!(Instant::now() < end, "it hangs");
+        thread::park_timeout(WHILE);
+    }
+    assert!(matches!(reading.as_mut().poll(&mut cx), Poll::Ready(Err(_))));
+}

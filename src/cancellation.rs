@@ -7,7 +7,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll, Waker};
 
-use crate::sync::lock;
+use crate::sync::{lock, wake_all};
 
 /// A token that tasks watch to know when to stop. Clones share it; a child is cancelled with its parent, not the other way round.
 #[derive(Clone)]
@@ -49,7 +49,7 @@ impl CancellationToken {
             let waiters = std::mem::take(&mut state.waiters);
             left.extend(std::mem::take(&mut state.children).iter().filter_map(Weak::upgrade));
             drop(state);
-            waiters.into_values().for_each(Waker::wake);
+            wake_all(waiters.into_values());
         }
     }
 

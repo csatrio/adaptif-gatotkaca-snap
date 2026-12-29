@@ -134,9 +134,12 @@ impl Reactor {
         // Under this lock, so that `react` is not just re-arming it.
         let mut sources = lock(&self.sources);
         let removed = sources.remove(source.key);
-        source.remove(&self.poller);
+        let mut wakers = Vec::new();
+        source.remove(&self.poller, &mut wakers);
         drop(sources);
         drop(removed);
+        // After the lock: a waker may drop a task on the spot, and with it another socket, which comes here too (`docs/GOTCHAS.md`).
+        wake_all(wakers);
     }
 
     // ===== polling =====

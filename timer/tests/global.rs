@@ -100,3 +100,26 @@ fn it_can_be_dropped_on_its_own_thread() {
     let _ = timer.as_mut().poll(&mut Context::from_waker(&waker));
     receiver.recv_timeout(PATIENCE).unwrap();
 }
+
+/// The waker of a disarmed timer is only dropped, on the timer thread, which every other timer needs.
+#[test]
+fn it_survives_a_waker_whose_destructor_panics() {
+    struct Bomb;
+    impl Wake for Bomb {
+        fn wake(self: Arc<Self>) {
+            unreachable!("the timer is disarmed");
+        }
+    }
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            panic!("on purpose");
+        }
+    }
+    let global = GlobalTimer::start("test-timer").unwrap();
+    let now = Instant::now();
+    let mut disarmed = set(&global, now + Duration::from_millis(30), &Waker::from(Arc::new(Bomb)));
+    disarmed.as_mut().disarm();
+    let (sender, receiver) = mpsc::channel();
+    let _later = set(&global, now + Duration::from_millis(60), &act(move || sender.send(()).unwrap()));
+    receiver.recv_timeout(PATIENCE).unwrap();
+}

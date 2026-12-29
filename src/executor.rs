@@ -90,6 +90,9 @@ pub(crate) struct Executor {
     live: Mutex<Live>,
     /// Notified when the last task of a closed executor has ended.
     drained: Condvar,
+    /// As if the system refused the thread of a pool.
+    #[cfg(test)]
+    pub(crate) refuses_pools: AtomicBool,
 }
 
 /// Who runs the queue of a current-thread runtime.
@@ -155,6 +158,8 @@ impl Executor {
             next_id: AtomicU64::new(1),
             live: Mutex::default(),
             drained: Condvar::new(),
+            #[cfg(test)]
+            refuses_pools: AtomicBool::new(false),
         });
         if flavor == Flavor::Pool {
             // Started now, so that a system that refuses threads is an error here and not a surprise later.
@@ -177,6 +182,10 @@ impl Executor {
     /// The pool in `cell`, started if this is its first use. `None` if the system refuses the thread, or the runtime has ended.
     fn pool<'a>(&self, cell: &'a OnceLock<GkThreadPool>, build: fn(&Self) -> io::Result<GkThreadPool>) -> Option<&'a GkThreadPool> {
         if cell.get().is_none() {
+            #[cfg(test)]
+            if self.refuses_pools.load(Ordering::SeqCst) {
+                return None;
+            }
             // Of two threads here at once one drops its pool again, unused.
             let _ = cell.set(build(self).ok()?);
         }
@@ -390,8 +399,8 @@ impl Executor {
         }
         if self.flavor == Flavor::Pool {
             self.queues.notify();
-        } else if self.worker_here().is_none() {
-            // Else it is a task that is polled: its thread looks at the queue next.
+        } else if !matches!(self.worker_here(), Some((_, Kind::Drives))) {
+            // Else it is a task that is polled: its thread looks at the queue next. The thread of local tasks does not.
             self.wake_driver();
         }
     }
@@ -450,8 +459,12 @@ impl Executor {
         if let Some(waker) = waker {
             waker.wake();
         }
-        if start && let (Some(this), Some(pool)) = (self.arc(), self.pool(&self.task_pool, Self::build_task_pool)) {
-            drop(pool.spawn_mandatory(move || this.run_pinned(index)));
+        if start && let Some(this) = self.arc() {
+            let place = PinnedPlace { executor: this, index, runs: false };
+            // Without a pool, or if that has been shut down, the place is dropped, here or there.
+            if let Some(pool) = self.pool(&self.task_pool, Self::build_task_pool) {
+                drop(pool.spawn_mandatory(move || place.run()));
+            }
         }
     }
 
@@ -594,6 +607,35 @@ impl Pinned {
     }
 }
 
+/// The way of a pinned thread to its start. If it does not get there, what is queued is cancelled: nobody would ever run it. The next task
+/// tries again.
+struct PinnedPlace {
+    executor: Arc<Executor>,
+    index: usize,
+    runs: bool,
+}
+
+impl PinnedPlace {
+    fn run(mut self) {
+        self.runs = true;
+        self.executor.clone().run_pinned(self.index);
+    }
+}
+
+impl Drop for PinnedPlace {
+    fn drop(&mut self) {
+        if self.runs {
+            return;
+        }
+        let left = {
+            let mut state = lock(&self.executor.pinned[self.index].state);
+            state.started = false;
+            std::mem::take(&mut state.queue)
+        };
+        drop(left);
+    }
+}
+
 /// Tasks that any worker may run.
 impl Schedule for Executor {
     fn schedule(&self, task: Runnable) {
@@ -680,7 +722,7 @@ pub(crate) struct Driver<'a>(&'a Executor);
 impl Driver<'_> {
     /// Runs tasks that are ready, a bounded number of them. Whether there are more.
     pub(crate) fn run_some(&self) -> bool {
-        let _worker = context::set_worker(Some(Worker { runtime: self.0.runtime, index: 0, kind: Kind::Pinned, may_block: false }));
+        let _worker = context::set_worker(Some(Worker { runtime: self.0.runtime, index: 0, kind: Kind::Drives, may_block: false }));
         for _ in 0..TASKS_BETWEEN_POLLS {
             let Some(task) = self.0.queues.pop_shared() else { return false };
             budget::with_full(|| task.run());

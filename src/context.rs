@@ -28,8 +28,10 @@ pub(crate) enum Kind {
     Idle,
     /// Was a worker, and gave its place away in `block_in_place`: leaves after this poll.
     Lent,
-    /// The thread of local tasks, or of a current-thread runtime.
+    /// The thread of local tasks.
     Pinned,
+    /// The thread in `block_on` that runs the queue of a current-thread runtime, between two looks at its own future.
+    Drives,
 }
 
 pub(crate) fn worker() -> Option<Worker> {
