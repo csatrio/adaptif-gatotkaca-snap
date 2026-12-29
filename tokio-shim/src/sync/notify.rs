@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
+use super::wake_all;
 use crate::loom::sync::Mutex;
 
 /// Notifies one task, or all that wait.
@@ -82,7 +83,7 @@ impl Notify {
         state.rounds += 1;
         let waiting = std::mem::take(&mut state.waiting);
         drop(state);
-        waiting.into_values().flatten().for_each(Waker::wake);
+        wake_all(waiting.into_values().flatten());
     }
 }
 

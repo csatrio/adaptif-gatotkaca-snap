@@ -29,7 +29,7 @@ const SLEEPS: [u64; 6] = [50, 75, 100, 250, 500, 750];
 const LONGEST_SLEEP: u64 = 1_000;
 
 thread_local! {
-    /// The address of the reactor this thread polls, 0 if none.
+    /// The address of the reactor that this thread has the turn to poll, 0 if none.
     static POLLS: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -55,6 +55,12 @@ impl Helper {
 }
 
 impl Reactor {
+    /// Whether this thread has the turn to poll, in a [`Parker`]: so it is while it wakes whoever waited for an event or for a timer of the
+    /// thread. It must not wait then for a thread that may want the turn, as that of [`run`](Self::run) does.
+    pub fn is_polled_here(&self) -> bool {
+        POLLS.get() == address(self)
+    }
+
     /// Polls on the calling thread whenever nobody else does, until [`stop`](Self::stop). Without any [`Parker`] it always polls.
     pub fn run(&self) {
         // The last round seen, and how often this thread slept since it last polled.
@@ -133,7 +139,7 @@ impl Wake for State {
         // Whichever is read here, the thread looks at `woken` after it changed `polls`.
         if !self.polls.load(Ordering::SeqCst) {
             self.thread.unpark();
-        } else if POLLS.get() != address(&self.reactor) {
+        } else if !self.reactor.is_polled_here() {
             self.reactor.notify();
         }
         // Else this is that same thread, in the middle of a round: it looks when the round ends.
@@ -144,7 +150,7 @@ fn address(reactor: &Reactor) -> usize {
     ptr::from_ref(reactor).addr()
 }
 
-/// Says that this thread polls `reactor`, until dropped.
+/// Says that this thread has the turn to poll `reactor`, until dropped.
 struct Polling(usize);
 
 impl Polling {
@@ -182,6 +188,7 @@ impl Parker {
         let reactor = &*self.state.reactor;
         if let Some(mut turn) = reactor.try_lock() {
             let _polling = Polling::start(reactor);
+            // An error of the poller is not fatal, as in `run`: the next round tries again, and who waits for a source that is refused is told.
             let _ = turn.react(Some(Duration::ZERO));
         }
         local::process();
@@ -221,6 +228,8 @@ impl Parker {
     fn poll_until_woken(&self, turn: &mut crate::reactor::Turn<'_>, deadline: Option<Instant>) -> Polled {
         let state = &*self.state;
         let start = Instant::now();
+        // For all of it, not only for the rounds: the timers fire in it too.
+        let _polling = Polling::start(&state.reactor);
         loop {
             // Nobody but the reactor's own thread may wait then: it wants to end.
             if state.reactor.is_stopped() {
@@ -229,10 +238,10 @@ impl Parker {
             let now = Instant::now();
             let out_of_time = deadline.is_some_and(|deadline| deadline <= now);
             {
-                let _polling = Polling::start(&state.reactor);
                 state.polls.store(true, Ordering::SeqCst);
                 // Who woke it before that has not notified the poller.
                 if !state.woken.load(Ordering::SeqCst) {
+                    // As in `poll`. An error that stays ends the turn (`HOGGING`), and `run` goes on.
                     let _ = turn.react(until_next(deadline, now));
                 }
                 state.polls.store(false, Ordering::SeqCst);

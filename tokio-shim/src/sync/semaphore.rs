@@ -6,6 +6,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker, ready};
 
+use super::wake_all;
 use crate::loom::sync::Mutex;
 use crate::task::coop::poll_proceed;
 
@@ -92,7 +93,7 @@ impl Semaphore {
         state.permits = permits;
         let wakers = state.grant();
         drop(state);
-        wakers.into_iter().for_each(Waker::wake);
+        wake_all(wakers);
     }
 
     /// Refuses every request from now on, those that wait included.
@@ -101,7 +102,7 @@ impl Semaphore {
         state.closed = true;
         let waiting = std::mem::take(&mut state.waiting);
         drop(state);
-        waiting.into_values().for_each(|waiter| waiter.waker.wake());
+        wake_all(waiting.into_values().map(|waiter| waiter.waker));
     }
 
     /// Whether [`close`](Self::close) was called.
@@ -224,8 +225,9 @@ impl Drop for Take<'_> {
         // The next in line may want less.
         let wakers = state.grant();
         drop(state);
+        wake_all(wakers);
+        // Last: its destructor may panic.
         drop(own);
-        wakers.into_iter().for_each(Waker::wake);
     }
 }
 

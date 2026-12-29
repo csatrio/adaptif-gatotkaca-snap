@@ -51,6 +51,66 @@ fn udp() -> UdpSocket {
 
 // ===== sync =====
 
+/// Panics when it is woken, or only when it goes.
+struct Panics {
+    on_wake: bool,
+}
+
+impl Wake for Panics {
+    fn wake(self: Arc<Self>) {
+        assert!(!self.on_wake, "on purpose, woken");
+    }
+}
+
+impl Drop for Panics {
+    fn drop(&mut self) {
+        assert!(self.on_wake, "on purpose, dropped");
+    }
+}
+
+/// One that waits first, with a waker that panics, and one behind it.
+fn wait_behind_one_that_panics<F: Future>(on_wake: bool, mut waits: impl FnMut() -> F) -> (Pin<Box<F>>, Pin<Box<F>>, Arc<Wakes>) {
+    let (mut first, mut second) = (Box::pin(waits()), Box::pin(waits()));
+    let wakes = Arc::<Wakes>::default();
+    assert!(first.as_mut().poll(&mut Context::from_waker(&Waker::from(Arc::new(Panics { on_wake })))).is_pending());
+    assert!(poll_with(second.as_mut(), &wakes).is_pending());
+    (first, second, wakes)
+}
+
+/// Whether the panic comes back to the one who wakes is not what this is about.
+fn whatever_it_does(wakes: impl FnOnce()) {
+    drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(wakes)));
+}
+
+#[test]
+fn a_waker_that_panics_keeps_nobody_from_being_woken() {
+    let semaphore = Arc::new(Semaphore::new(0));
+    let (_first, mut second, wakes) = wait_behind_one_that_panics(true, || semaphore.clone().acquire_owned());
+    whatever_it_does(|| semaphore.add_permits(2));
+    assert_eq!(wakes.0.load(SeqCst), 1, "permits");
+    assert!(poll_with(second.as_mut(), &wakes).is_ready());
+
+    let semaphore = Arc::new(Semaphore::new(0));
+    let (_first, _second, wakes) = wait_behind_one_that_panics(true, || semaphore.clone().acquire_owned());
+    whatever_it_does(|| semaphore.close());
+    assert_eq!(wakes.0.load(SeqCst), 1, "the end of a semaphore");
+
+    let notify = Notify::new();
+    let (_first, _second, wakes) = wait_behind_one_that_panics(true, || notify.notified());
+    whatever_it_does(|| notify.notify_waiters());
+    assert_eq!(wakes.0.load(SeqCst), 1, "a notification to all");
+}
+
+/// The first wants more than there is, and leaves: what is there is for the next.
+#[test]
+fn a_waker_that_panics_when_it_goes_keeps_no_permit_from_the_next() {
+    let semaphore = Arc::new(Semaphore::new(1));
+    let mut wants = [2, 1].into_iter();
+    let (first, _second, wakes) = wait_behind_one_that_panics(false, || semaphore.clone().acquire_many_owned(wants.next().unwrap()));
+    whatever_it_does(|| drop(first));
+    assert_eq!(wakes.0.load(SeqCst), 1);
+}
+
 /// A permit that is granted and given up before its future knew it, while the closed receiver waits for just that one.
 #[test]
 fn a_reservation_given_up_after_it_was_granted_ends_the_wait_of_a_closed_receiver() {

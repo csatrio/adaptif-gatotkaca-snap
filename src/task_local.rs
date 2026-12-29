@@ -124,7 +124,9 @@ impl<T: 'static, F: Future> Future for Scope<T, F> {
 
 impl<T: 'static, F> Drop for Scope<T, F> {
     fn drop(&mut self) {
-        if self.future.is_some() {
+        // Else the future goes with its field, without the value, as in tokio: in the destructor of another thread-local, where the slot may be
+        // gone, and while somebody looks at the value.
+        if self.future.is_some() && self.key.slot.try_with(|slot| slot.try_borrow_mut().is_ok()).unwrap_or(false) {
             let future = &mut self.future;
             self.key.with_swapped(&mut self.value, || *future = None);
         }

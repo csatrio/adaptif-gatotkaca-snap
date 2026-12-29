@@ -22,7 +22,7 @@ pub(crate) fn wait_until<'a, T>(condvar: &Condvar, guard: MutexGuard<'a, T>, dea
     condvar.wait_timeout(guard, left).unwrap_or_else(PoisonError::into_inner).0
 }
 
-/// Wakes them all. One that panics does not stop the others, or the caller, as in the reactor.
+/// Wakes them all. One that panics does not stop the others, or the caller, as in the reactor; the panic hook has told of it.
 pub(crate) fn wake_all(wakers: impl IntoIterator<Item = Waker>) {
     for waker in wakers {
         let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));

@@ -24,6 +24,15 @@ What each tag changed, newest first.
 - On a current-thread runtime a local task waited for ever if the system refused its thread. It is cancelled, and the next one tries again.
 - If the poller refuses to watch a socket again, everybody who waits for it hears of it; some waited for ever (`PARITY.md`, N14).
 - A waker that panics when a token is cancelled no longer keeps the others from being woken, nor stops a shutdown half-way.
+- `SnapRuntime::shutdown` inside of the `block_on` of a current-thread runtime waited for tasks that nobody ran: for ever, or until its timeout.
+  So did a `block_on` in `block_in_place` there. The thread now runs the tasks where it waits, also inside of another wait.
+- Dropping a runtime in a waker could hang for ever, if a worker woke it in its turn to poll: it joined the runtime's own thread, which waited
+  for that turn.
+- A thread in `block_on` of a current-thread runtime that another thread runs left a waker behind each time, until that other thread was done.
+- Dropping a `task_local::Scope` panicked while the value of its key was looked at, and in the destructor of a thread-local, where that ended the
+  process.
+- `tokio-shim`: a waker that panics no longer keeps those behind it waiting for a `Semaphore`, a `Notify` or room in a channel (`PARITY.md`, L4).
+- On Windows a waker that panics on a signal no longer ends the process. Found by reading; no test covers it.
 
 ### Removed
 - `io`: `Reactor::insert_timer` and `remove_timer`. `gk-snap-timer` has the timers.

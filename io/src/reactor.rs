@@ -74,6 +74,7 @@ impl Reactor {
 
     /// Ends the wait of the thread that polls, or the next one.
     pub(crate) fn notify(&self) {
+        // It fails only if the system is out of resources; that thread then hears of it after its present wait.
         let _ = self.poller.notify();
     }
 
@@ -201,8 +202,8 @@ impl Turn<'_> {
     }
 }
 
-/// Wakes them all. One that panics does not stop the others, or the thread.
-fn wake_all(wakers: Vec<Waker>) {
+/// Wakes them all. One that panics does not stop the others, or the thread; the panic hook has told of it.
+pub(crate) fn wake_all(wakers: Vec<Waker>) {
     for waker in wakers {
         let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
     }

@@ -1,6 +1,7 @@
 //! What snap promises beyond the interface.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "in a test, a missing value is the failure")]
 
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::future::Future;
 use std::num::NonZeroUsize;
@@ -15,11 +16,12 @@ use adaptif_gatotkaca_runtime::net::{
     GatotkacaDatagramSocket, GatotkacaListener, GatotkacaNet, GatotkacaStreamRead, GatotkacaStreamWrite, ListenOptions,
 };
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
+use adaptif_gatotkaca_runtime::task_local::GatotkacaTaskLocal;
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer};
 use adaptif_gatotkaca_snap::contracts::task::{Spawn, TaskHandle};
 use adaptif_gatotkaca_snap::net::TcpStream;
 use adaptif_gatotkaca_snap::timers::TimerScope;
-use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapNet, SnapRuntime};
+use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapNet, SnapRuntime, task_local};
 
 fn config(workers: usize) -> RuntimeConfig {
     RuntimeConfig { worker_threads: NonZeroUsize::new(workers), max_blocking_threads: NonZeroUsize::new(4) }
@@ -391,4 +393,44 @@ fn a_datagram_longer_than_the_spare_capacity_is_cut_and_one_without_room_is_drop
         assert_eq!((result.unwrap(), &buf[..]), (3, &b"abc"[..]));
     };
     rt.block_on(handle.timeout(Duration::from_secs(20), test)).unwrap();
+}
+
+task_local! {
+    static NAME: String;
+}
+
+/// Its content goes without the value then, as in tokio.
+#[test]
+fn a_scope_may_be_dropped_where_its_value_cannot_be_set() {
+    /// Notes what a drop finds.
+    struct Looks(Arc<Mutex<Vec<Option<String>>>>);
+    impl Drop for Looks {
+        fn drop(&mut self) {
+            self.0.lock().unwrap().push(NAME.try_with(String::clone));
+        }
+    }
+    thread_local! {
+        static LAST: RefCell<Option<Box<dyn std::any::Any>>> = const { RefCell::new(None) };
+    }
+    let seen = Arc::<Mutex<Vec<_>>>::default();
+    let scope = |name: &str| {
+        let looks = Looks(seen.clone());
+        NAME.scope(name.to_owned(), async move { drop(looks) })
+    };
+    drop(scope("free"));
+    // While the value is looked at.
+    let inner = scope("inner");
+    NAME.sync_scope("outer".to_owned(), || NAME.with(|_| drop(inner)));
+    // By the destructor of a thread-local, after the one of the value is gone. A panic there would abort the process.
+    let last = scope("last");
+    let ends = thread::spawn(|| {
+        LAST.with(|slot| slot.replace(None));
+        NAME.sync_scope("first use".to_owned(), || ());
+        LAST.with(|slot| slot.replace(Some(Box::new(last))));
+    });
+    // Unlike the end of a `thread::scope`, this comes after the destructors.
+    ends.join().unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[..2], [Some("free".to_owned()), Some("outer".to_owned())]);
+    assert_eq!(seen.len(), 3);
 }

@@ -101,7 +101,7 @@ impl Drop for TimerWheel {
     }
 }
 
-/// Wakes a task. A waker that panics harms neither the others nor the thread, as in snap's reactor.
+/// Wakes a task. A waker that panics harms neither the others nor the thread, as in snap's reactor; the panic hook has told of it.
 pub(crate) fn wake_safely(waker: Waker) {
     let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
 }

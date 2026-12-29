@@ -6,13 +6,14 @@ use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::task::{Poll, Waker};
+use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
+use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
 use adaptif_gatotkaca_snap_io::Async;
 
 use crate::contracts::task::TaskHandle;
@@ -915,5 +916,147 @@ fn a_future_dropped_by_the_shutdown_finds_its_runtime_and_nothing_runs_after_the
         assert!(!running.load(SeqCst));
         assert_eq!(looked.recv(), Ok(Some(rt.handle().runtime_id())));
         assert!(SnapHandle::try_current().is_none());
+    }
+}
+
+/// The thread in `block_on` is the one that runs the tasks: nobody else would while it waits for them.
+#[test]
+fn a_current_thread_runtime_is_shut_down_from_its_own_block_on() {
+    in_time(|| {
+        let rt = SnapRuntime::current_thread(&config(1, 1)).expect("threads");
+        let result = rt.block_on(async {
+            let token = rt.handle().shutdown_token();
+            let task = rt.handle().spawn(async move { token.cancelled().await });
+            (rt.shutdown(None), task.is_finished())
+        });
+        assert_eq!(result, (ShutdownResult::Clean, true));
+    });
+}
+
+#[test]
+fn a_task_of_a_current_thread_runtime_waits_in_place_for_another() {
+    in_time(|| {
+        let rt = Arc::new(SnapRuntime::current_thread(&config(1, 1)).expect("threads"));
+        let gate = Gate::default();
+        let (inner, opener) = (rt.clone(), gate.clone());
+        let task = rt.handle().spawn(async move {
+            let handle = inner.handle();
+            let other = handle.spawn(async move { opener.passed().await });
+            let opens = handle.spawn(async move { gate.open() });
+            let ended = handle.block_in_place(|| inner.block_on(async { other.await.is_ok() && opens.await.is_ok() }));
+            // The outer `block_on` drives again.
+            ended && handle.spawn(async {}).await.is_ok()
+        });
+        assert!(rt.block_on(task).expect("it ends"));
+    });
+}
+
+#[test]
+fn threads_that_waited_for_their_turn_to_drive_are_forgotten() {
+    in_time(|| {
+        let rt = Arc::new(SnapRuntime::current_thread(&config(1, 1)).expect("threads"));
+        let gate = Gate::default();
+        let (driven, passed) = (rt.clone(), gate.passed());
+        let drives = thread::spawn(move || driven.block_on(passed));
+        eventually("the other thread drives", || gate.waiting() == 1);
+        for _ in 0..1000 {
+            rt.block_on(async {});
+        }
+        assert_eq!(rt.handle().executor.waiting_drivers(), 0);
+        gate.open();
+        drives.join().expect("it ends");
+    });
+}
+
+/// Woken by a worker, drops a runtime. Woken by another thread, only says so: `false`.
+struct Drops {
+    runtime: Mutex<Option<SnapRuntime>>,
+    dropped: Mutex<Sender<bool>>,
+}
+
+impl Drops {
+    fn new() -> (Arc<Self>, Receiver<bool>) {
+        let (dropped, is_dropped) = channel();
+        (Arc::new(Self { runtime: Mutex::new(None), dropped: Mutex::new(dropped) }), is_dropped)
+    }
+}
+
+impl Wake for Drops {
+    fn wake(self: Arc<Self>) {
+        let by_worker = thread::current().name().is_some_and(|name| name.starts_with("snap-task"));
+        if by_worker {
+            let runtime = lock(&self.runtime).take();
+            drop(runtime);
+        }
+        lock(&self.dropped).send(by_worker).expect("the test waits");
+    }
+}
+
+/// A datagram socket of `rt`, and what sends to it.
+fn mailbox(rt: &SnapRuntime) -> (Arc<Async<UdpSocket>>, impl Fn() + use<>) {
+    let socket = UdpSocket::bind("127.0.0.1:0").expect("a socket");
+    let (sender, to) = (UdpSocket::bind("127.0.0.1:0").expect("a socket"), socket.local_addr().expect("bound"));
+    let send = move || assert_eq!(sender.send_to(b"x", to).expect("sent"), 1);
+    (Arc::new(Async::new(rt.handle().reactor(), socket).expect("it is watched")), send)
+}
+
+/// A worker that polls gives the turn back when an event wakes a task, and takes it when the runtime's own thread did the same. After a number
+/// of events either may have it, and the other one waits.
+fn pass_the_turn(rt: &SnapRuntime, events: usize) {
+    let (socket, send) = mailbox(rt);
+    for _ in 0..events {
+        let socket = socket.clone();
+        let task = rt.handle().spawn(async move { socket.read_with(|socket| socket.recv(&mut [0; 8])).await });
+        thread::sleep(Duration::from_millis(5));
+        send();
+        eventually("the datagram arrives", || task.is_finished());
+    }
+    // Long enough for the runtime's own thread to stop looking, and to wait for its turn.
+    thread::sleep(Duration::from_millis(50));
+}
+
+/// A thread that wakes in its turn to poll must not wait for the runtime's own thread, which may be waiting for that turn.
+#[test]
+fn a_waker_of_an_event_may_drop_the_runtime_on_the_thread_that_polls() {
+    let rt = runtime(1, 1);
+    let (socket, send) = mailbox(&rt);
+    let (drops, is_dropped) = Drops::new();
+    *lock(&drops.runtime) = Some(rt);
+    let waker = Waker::from(drops.clone());
+    let start = Instant::now();
+    loop {
+        // Until it is a worker that sees the event.
+        assert!(start.elapsed() < PATIENCE, "no worker polls");
+        if let Some(rt) = &*lock(&drops.runtime) {
+            pass_the_turn(rt, 1);
+        }
+        let mut readable = socket.readable();
+        assert!(Pin::new(&mut readable).poll(&mut Context::from_waker(&waker)).is_pending());
+        send();
+        if is_dropped.recv_timeout(PATIENCE).expect("the runtime is dropped") {
+            return;
+        }
+        socket.get_ref().recv(&mut [0; 8]).expect("a datagram");
+    }
+}
+
+/// As above: the timers of the thread fire in its turn, too.
+#[test]
+fn a_waker_of_a_timer_may_drop_the_runtime_on_the_thread_that_polls() {
+    // With one of these numbers the worker has the turn when the timer fires.
+    for events in [1, 2, 3, 4] {
+        let rt = runtime(1, 1);
+        let handle = rt.handle();
+        let (drops, is_dropped) = Drops::new();
+        let waker = Waker::from(drops.clone());
+        let mut timeout = Box::pin(handle.timeout(Duration::from_millis(500), std::future::pending::<()>()));
+        // It stays with the worker, which polled it.
+        let _task = handle.spawn(poll_fn(move |_| {
+            assert!(timeout.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+            Poll::<()>::Pending
+        }));
+        pass_the_turn(&rt, events);
+        *lock(&drops.runtime) = Some(rt);
+        assert!(is_dropped.recv_timeout(PATIENCE).expect("the runtime is dropped"), "a worker drives its timers");
     }
 }

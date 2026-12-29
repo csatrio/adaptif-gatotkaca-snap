@@ -50,6 +50,7 @@ impl GlobalTimer {
         let thread = self.thread.lock().unwrap_or_else(PoisonError::into_inner).take();
         // A waker may drop the last handle of a runtime, and this with it, on the thread itself.
         if let Some(thread) = thread.filter(|thread| thread.thread().id() != thread::current().id()) {
+            // It catches what a waker panics with, and has nothing else to tell.
             let _ = thread.join();
         }
     }

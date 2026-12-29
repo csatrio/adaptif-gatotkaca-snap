@@ -137,6 +137,11 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
   was shut down.
 - **A wait that was refused leaves nothing behind.** A waker that stays makes the next one believe that the poller was asked. If asking again
   fails for those who still wait, wake them: they get the error.
+- **The turn to poll is a lock, too.** Whoever wakes in it waits for no thread that may want it. The same goes for every `join` that a destructor
+  makes: ask on which thread it can run.
+- **A thread that waits may be the one that has to do the work.** Who waits on a current-thread runtime runs its tasks, also inside of another
+  wait of the same thread.
+- **What is put into a list for the time of a wait is taken out when the wait ends**, however it ends.
 - **`let _ =`, `.ok()` and `drop(...)` of a result say in a comment who else hears of the failure**, or why nobody needs to.
 
 ## Tools

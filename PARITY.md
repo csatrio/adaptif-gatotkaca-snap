@@ -63,7 +63,7 @@ all are busy. Tasks run on one pool and blocking calls on a second pool of the s
 | Id | How smol does it | Source | Decision for snap |
 |---|---|---|---|
 | B1 | Parks the thread on a parker cached per thread | `driver.rs` | same, with `thread::park`. **verified**: `block_on_gives_the_output_and_waits_for_wakes`, on macOS and Linux |
-| B2 | Nested `block_on` is allowed, also inside a task; it makes a new parker | `driver.rs` | change: panics on a worker, as the interface asks, except in `block_in_place`. **verified**: `block_on_panics_on_a_worker_and_not_in_place`, on macOS and Linux |
+| B2 | Nested `block_on` is allowed, also inside a task; it makes a new parker | `driver.rs` | change: panics on a worker, as the interface asks, except in `block_in_place`. On a current-thread runtime the nested one runs the tasks: `a_task_of_a_current_thread_runtime_waits_in_place_for_another`, on Linux. **verified**: `block_on_panics_on_a_worker_and_not_in_place`, on macOS and Linux |
 
 ## Reactor and timers (`async-io`)
 
@@ -130,6 +130,7 @@ The interface has none. Only the shim has some, and it follows **tokio's** behav
 | L1 | `Mutex` is fair on average: a waiter starved for 0.5 ms forces a fair turn | `async-lock/src/mutex.rs` | drop: the target needs no async mutex |
 | L2 | `RwLock` prefers writers | `async-lock/src/rwlock.rs` | drop, as L1 |
 | L3 | Channels have many senders and many receivers, and close when either side is gone | `async-channel` | change: tokio's `mpsc` and `oneshot`, in the shim. **verified**: `just test-tokio`, on macOS and Linux |
+| L4 | tokio's, not smol's: if one waker panics when several are woken, those behind it are dropped and their tasks hang | `tokio/src/util/wake_list.rs` | **change**: everybody is woken, and the panic stays there, as in R11. **verified**: `tokio-shim/tests/shim.rs` `a_waker_that_panics_keeps_nobody_from_being_woken`, on Linux |
 
 ## Rows that change what a smol user would see
 

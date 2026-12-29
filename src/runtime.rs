@@ -107,7 +107,10 @@ impl SnapRuntime {
         executor.timer.stop();
         if let Some(admin) = lock(&self.admin).take()
             && admin.thread().id() != thread::current().id()
+            // In a waker that this thread wakes in its turn to poll. The admin thread may be waiting for that turn: it ends right after.
+            && !executor.reactor.is_polled_here()
         {
+            // It catches what a waker panics with, and has nothing else to tell.
             let _ = admin.join();
         }
         if clean { ShutdownResult::Clean } else { ShutdownResult::TimedOut }

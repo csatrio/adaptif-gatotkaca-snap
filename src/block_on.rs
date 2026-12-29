@@ -10,7 +10,7 @@ use adaptif_gatotkaca_snap_io::Parker;
 
 use crate::budget;
 use crate::context;
-use crate::executor::Executor;
+use crate::executor::{Executor, Seat};
 use crate::handle::SnapHandle;
 
 /// Wakes the thread, and says that it was the future that was woken: others wake the thread too.
@@ -43,21 +43,18 @@ pub(crate) fn block_on<F: Future>(executor: &Arc<Executor>, future: F) -> F::Out
     let woken = Arc::new(Woken { thread: parker.waker().clone(), woken: AtomicBool::new(true) });
     let waker = Waker::from(woken.clone());
     let mut cx = Context::from_waker(&waker);
-    let mut driver = executor.drive(&parker);
+    let mut seat = Seat::new(executor, &parker);
     loop {
         if woken.woken.swap(false, Ordering::AcqRel)
             && let Poll::Ready(output) = budget::with_full(|| future.as_mut().poll(&mut cx))
         {
             return output;
         }
-        if driver.as_ref().is_some_and(|driver| driver.run_some()) {
+        if seat.run_some() {
             parker.poll();
             continue;
         }
         // Returns at once, after a look for events, if something was woken since the last time.
         parker.park(None);
-        if driver.is_none() {
-            driver = executor.drive(&parker);
-        }
     }
 }

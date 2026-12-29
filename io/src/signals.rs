@@ -75,7 +75,8 @@ impl SignalHub {
             hub.counts[index] += 1;
             wakers.extend(hub.waiting.iter_mut().filter_map(Option::take));
         }
-        wakers.into_iter().for_each(Waker::wake);
+        // A panic must not reach the system, which called this thread.
+        crate::reactor::wake_all(wakers);
     }
 }
 

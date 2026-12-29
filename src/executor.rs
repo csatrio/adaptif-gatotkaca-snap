@@ -98,8 +98,9 @@ pub(crate) struct Executor {
 /// Who runs the queue of a current-thread runtime.
 #[derive(Default)]
 struct Drivers {
+    /// The innermost of its thread, which may be in `block_on` or in a shutdown again inside of a poll.
     current: Option<(ThreadId, Waker)>,
-    /// The others that would.
+    /// The others that would, until they do or no longer wait ([`Seat`]).
     waiting: Vec<Waker>,
 }
 
@@ -162,7 +163,7 @@ impl Executor {
             refuses_pools: AtomicBool::new(false),
         });
         if flavor == Flavor::Pool {
-            // Started now, so that a system that refuses threads is an error here and not a surprise later.
+            // Started now, so that a system that refuses threads is an error here and not a surprise later. The cells are new: `set` works.
             let _ = this.task_pool.set(this.build_task_pool()?);
             let _ = this.blocking_pool.set(this.build_blocking_pool()?);
         }
@@ -496,20 +497,22 @@ impl Executor {
 
     // ===== a runtime of the calling thread =====
 
-    /// Tries to make this thread the one that runs the queue. If another one does, `parker` is woken when that ends.
-    pub(crate) fn drive(&self, parker: &Parker) -> Option<Driver<'_>> {
+    /// Tries to make this thread the one that runs the queue. If another one does, `parker` is woken when that ends. If this one does
+    /// already, further out, it does so here too: nobody else would while it waits here.
+    fn drive(&self, parker: &Parker) -> Option<Driver<'_>> {
         if self.flavor == Flavor::Pool {
             return None;
         }
+        let here = thread::current().id();
         let mut drivers = lock(&self.drivers);
-        if drivers.current.is_some() {
+        if drivers.current.as_ref().is_some_and(|(thread, _)| *thread != here) {
             if drivers.waiting.iter().all(|waiting| !waiting.will_wake(parker.waker())) {
                 drivers.waiting.push(parker.waker().clone());
             }
             return None;
         }
-        drivers.current = Some((thread::current().id(), parker.waker().clone()));
-        Some(Driver(self))
+        let outer = drivers.current.replace((here, parker.waker().clone()));
+        Some(Driver { executor: self, outer })
     }
 
     pub(crate) fn is_driver(&self) -> bool {
@@ -555,7 +558,7 @@ impl Executor {
     /// As [`drain`](Self::drain), for a current-thread runtime: this thread runs the tasks, unless another one does.
     fn drain_here(&self, deadline: Option<Instant>) -> bool {
         let parker = Parker::new(&self.reactor);
-        let mut driver = None;
+        let mut seat = Seat::new(self, &parker);
         loop {
             if self.live_tasks() == 0 {
                 return true;
@@ -563,11 +566,7 @@ impl Executor {
             if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 return false;
             }
-            if driver.is_none() {
-                driver = self.drive(&parker);
-            }
-            let more = driver.as_ref().is_some_and(|driver| driver.run_some());
-            if more {
+            if seat.run_some() {
                 parker.poll();
             } else if self.live_tasks() > 0 {
                 parker.park(deadline);
@@ -716,27 +715,65 @@ impl Schedule for OnBlocking {
     }
 }
 
+/// The place of a thread that waits for something of a runtime: if that is a current-thread one, it runs the queue meanwhile, or waits for
+/// its turn to.
+pub(crate) struct Seat<'a> {
+    executor: &'a Executor,
+    parker: &'a Parker,
+    driver: Option<Driver<'a>>,
+}
+
+impl<'a> Seat<'a> {
+    pub(crate) fn new(executor: &'a Executor, parker: &'a Parker) -> Self {
+        Self { executor, parker, driver: executor.drive(parker) }
+    }
+
+    /// If it is this thread's turn, runs tasks that are ready, a bounded number of them. Whether there are more.
+    pub(crate) fn run_some(&mut self) -> bool {
+        if self.driver.is_none() {
+            self.driver = self.executor.drive(self.parker);
+        }
+        self.driver.as_ref().is_some_and(Driver::run_some)
+    }
+}
+
+impl Drop for Seat<'_> {
+    fn drop(&mut self) {
+        if self.driver.is_none() && self.executor.flavor == Flavor::CurrentThread {
+            lock(&self.executor.drivers).waiting.retain(|waiting| !waiting.will_wake(self.parker.waker()));
+        }
+    }
+}
+
 /// This thread runs the queue of a current-thread runtime.
-pub(crate) struct Driver<'a>(&'a Executor);
+struct Driver<'a> {
+    executor: &'a Executor,
+    /// What `Drivers::current` was before: this same thread, further out.
+    outer: Option<(ThreadId, Waker)>,
+}
 
 impl Driver<'_> {
-    /// Runs tasks that are ready, a bounded number of them. Whether there are more.
-    pub(crate) fn run_some(&self) -> bool {
-        let _worker = context::set_worker(Some(Worker { runtime: self.0.runtime, index: 0, kind: Kind::Drives, may_block: false }));
+    fn run_some(&self) -> bool {
+        let executor = self.executor;
+        let _worker = context::set_worker(Some(Worker { runtime: executor.runtime, index: 0, kind: Kind::Drives, may_block: false }));
         for _ in 0..TASKS_BETWEEN_POLLS {
-            let Some(task) = self.0.queues.pop_shared() else { return false };
+            let Some(task) = executor.queues.pop_shared() else { return false };
             budget::with_full(|| task.run());
             local::process();
         }
-        !self.0.queues.shared_is_empty()
+        !executor.queues.shared_is_empty()
     }
 }
 
 impl Drop for Driver<'_> {
     fn drop(&mut self) {
         let waiting = {
-            let mut drivers = lock(&self.0.drivers);
-            drivers.current = None;
+            let mut drivers = lock(&self.executor.drivers);
+            drivers.current = self.outer.take();
+            // This thread goes on further out, and looks at the queue there.
+            if drivers.current.is_some() {
+                return;
+            }
             std::mem::take(&mut drivers.waiting)
         };
         waiting.into_iter().for_each(Waker::wake);
@@ -748,5 +785,10 @@ impl Executor {
     /// Workers that sleep, and threads that gave their place away.
     pub(crate) fn places(&self) -> (usize, usize) {
         (self.queues.sleeping(), self.lent.load(Ordering::SeqCst))
+    }
+
+    /// Threads in `block_on` that would run the queue if they could.
+    pub(crate) fn waiting_drivers(&self) -> usize {
+        lock(&self.drivers).waiting.len()
     }
 }
