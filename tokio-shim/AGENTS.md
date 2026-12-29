@@ -23,7 +23,8 @@ applies; this adds to it.
 ## Rules
 
 - **Here is only what snap does**: the traits of `backend`, each method a call of snap's. What is the same on any runtime belongs into the other
-  repository, which has its own rules and gate (`just verify` there). A change there is tested here, with the recipes above.
+  repository, which has its own rules and gate (`just verify` there). A change there is tested here before it is tagged: name
+  its folder by `path` in `[workspace.dependencies]` for that time, run the recipes above, then name the new tag.
 - **Only what the target needs** (rule 11). A missing item is an error of the compiler, which is wanted: add it there when `gatotkaca-web` or `reqwest`
   asks for it. Never add an item that compiles and does nothing or something else.
 - **No unsafe code**, but in the one test of `tests/shim.rs` that opens a socket without connecting it. `tokio!` exports the names of the budget, which counts as
