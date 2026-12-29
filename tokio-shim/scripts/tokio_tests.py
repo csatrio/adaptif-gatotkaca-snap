@@ -12,10 +12,18 @@ import os
 import pathlib
 import re
 import sys
+import tomllib
 
 SHIM = pathlib.Path(__file__).resolve().parent.parent
-# The tokio-util that goes with the shim.
-UTIL = SHIM.parent.parent / "adaptif-gatotkaca-tokio-shim" / "tokio-util"
+
+
+def util():
+    """The tokio-util that goes with the shim: from where the workspace takes `adaptif-gatotkaca-tokio-shim`, a tag or, for a time, a folder."""
+    origin = tomllib.loads((SHIM.parent / "Cargo.toml").read_text())["workspace"]["dependencies"]["adaptif-gatotkaca-tokio-shim"]
+    if "path" in origin:
+        origin = {"path": (SHIM.parent / origin["path"]).resolve().parent / "tokio-util"}
+    return ", ".join(f'{key} = "{value}"' for key, value in origin.items())
+
 
 FILES = """sync_notify sync_oneshot sync_mpsc sync_semaphore_owned sync_errors time_timeout time_sleep time_interval task_abort
 join_handle_panic rt_basic rt_common rt_worker_index task_yield_now udp uds_stream tcp_echo tcp_shutdown duplex_stream io_async_read
@@ -157,7 +165,7 @@ def main(directory):
         '[features]\ndefault = ["full", "codec", "compat", "fs", "io", "io-util", "join-map", "macros", "net", "rt", "rt-multi-thread", "sync", "time"]\n'
         'full = []\ncodec = []\ncompat = []\nfs = []\nio = []\nio-util = []\njoin-map = []\nmacros = []\nnet = []\nrt = []\nrt-multi-thread = []\nsync = []\ntime = []\n[dev-dependencies]\n'
         f'tokio = {{ path = "{SHIM}", {features} }}\ntokio-test = {{ path = "tokio-test" }}\n'
-        f'tokio-util = {{ path = "{UTIL}", features = ["full"] }}\n'
+        f'tokio-util = {{ {util()}, features = ["full"] }}\n'
         'async-stream = "0.3"\nbytes = "1"\nfutures = "0.3"\nfutures-core = "0.3"\nfutures-io = "0.3"\nfutures-sink = "0.3"\nfutures-test = "0.3"\n'
         'futures-util = "0.3"\nlibc = "0.2"\nrand = "0.9"\npin-project-lite = "0.2"\ntokio-stream = "0.1"\ntempfile = "3"\n'
         # The shim names snap by its version, which is that beside it and not the one on crates.io (docs/QA.md, R105).

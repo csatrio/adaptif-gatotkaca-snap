@@ -24,7 +24,8 @@ applies; this adds to it.
 
 - **Here is only what snap does**: the traits of `backend`, each method a call of snap's. What is the same on any runtime belongs into the other
   repository, which has its own rules and gate (`just verify` there). A change there is tested here before it is tagged: name
-  its folder by `path` in `[workspace.dependencies]` for that time, run the recipes above, then name the new tag.
+  its folder by `path` in `[workspace.dependencies]` for that time, and in `web-tests/salvo/Cargo.toml` those of `tokio-util` and `tokio-rustls`; run the
+  recipes above, then name the new tag in both.
 - **Only what the target needs** (rule 11). A missing item is an error of the compiler, which is wanted: add it there when `gatotkaca-web` or `reqwest`
   or `salvo` asks for it. Never add an item that compiles and does nothing or something else.
 - **A missing method can also compile, and call itself** (`docs/GOTCHAS.md`): `just test-salvo` looks for that.
