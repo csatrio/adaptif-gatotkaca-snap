@@ -257,7 +257,7 @@ desktop's programs open.
 | a timer while another task computes, 12 threads: late by, median, µs | 74.7 (53.2–108) | 298 (286–326) |
 
 One connection is faster beyond the spread; with 64 the difference is within it. Timers are later, as decided (R93). The figures for timers and for
-crates in the sections above are those of `polling`. The build times were not measured again.
+crates in the sections above are those of `polling`. The build times since are in "Build times on Linux, 2026-12-29".
 
 ## The timer wheel against a map (2026-12-29)
 
@@ -312,3 +312,21 @@ two runs, which gave the same order. Two processes of another project kept two o
 
 Snap reads at an offset in one call on the blocking pool. The files of tokio and smol have no such call: they seek first, and copy through a buffer
 of their own. smol cannot read into memory that is not initialized, so a new buffer is zeroed.
+
+## Build times on Linux, 2026-12-29
+
+`run.py build 3` in `web-tests/bench/`, with the Justfile's RUSTFLAGS (mold 2.30.0), on the machine of "Benchmark on Linux", Rust 1.100.1. Snap at
+`6184ef6`: `mio` in the place of `polling` and `rustix`, `adaptif-gatotkaca-threadpool` 0.5.0. tokio 1.55.0, smol 2.0.2. The median of 3 builds of
+a program that spawns one task, with the least and the most in brackets. Load before the run: 0.60.
+
+| | snap | tokio | smol |
+|---|---|---|---|
+| crates it depends on | 13 | 8 | 33 |
+| clean debug build, s | 2.63 (2.56–2.75) | 4.34 (4.34–4.50) | 4.31 (4.18–4.33) |
+| debug build after a change to the program, s | 0.21 (0.20–0.21) | 0.21 (0.21–0.24) | 0.22 (0.22–0.22) |
+| clean release build, s | 3.09 (3.09–3.10) | 5.84 (5.82–5.99) | 5.42 (5.42–5.46) |
+| clean debug build, sccache emptied before, s | 3.05 (3.05–3.09) | 5.37 (5.35–5.52) | 5.37 (5.34–5.54) |
+| clean debug build, everything in sccache, s | 1.85 (1.85–1.89) | 0.64 (0.63–0.64) | 0.64 (0.62–0.66) |
+
+On 2026-12-27 snap took 4.23 s in debug and 5.00 s in release, while tokio and smol took about what they take here. With everything in sccache
+snap is still the slowest: its crates are local paths here, which sccache does not keep.
