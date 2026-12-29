@@ -20,6 +20,9 @@ const MEASURE: Duration = Duration::from_millis(400);
 
 trait Runtime: Clone + Send + Sync + 'static {
     type Stream: Send + 'static;
+    /// What it reads into: a `BytesMut` where the runtime can fill one, else bytes that are initialized.
+    type Buffer: Send + 'static;
+    type File: Send + 'static;
 
     fn spawn<T: Send + 'static>(&self, future: impl Future<Output = T> + Send + 'static) -> impl Future<Output = T> + Send + 'static;
     fn blocking(&self, work: fn()) -> impl Future<Output = ()> + Send;
@@ -28,6 +31,12 @@ trait Runtime: Clone + Send + Sync + 'static {
     fn connections(&self, count: usize) -> impl Future<Output = io::Result<Vec<(Self::Stream, Self::Stream)>>> + Send;
     fn poll_read(stream: &mut Self::Stream, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<io::Result<usize>>;
     fn poll_write(stream: &mut Self::Stream, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>>;
+    fn buffer(room: usize) -> Self::Buffer;
+    /// One read into all the room of the buffer, over what the last one left there.
+    fn read_into(stream: &mut Self::Stream, buffer: &mut Self::Buffer) -> impl Future<Output = io::Result<usize>> + Send;
+    fn open(&self, path: &std::path::Path) -> impl Future<Output = io::Result<Self::File>> + Send;
+    /// Reads `len` bytes from `offset` on, or to the end of the file, into memory of their own. Says how many there were.
+    fn read_part(file: &mut Self::File, len: usize, offset: u64) -> impl Future<Output = io::Result<usize>> + Send;
 }
 
 const ANY_PORT: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
@@ -36,17 +45,21 @@ const ANY_PORT: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4
 
 mod snap {
     use super::*;
+    use adaptif_gatotkaca_runtime::bytes::BytesMut;
+    use adaptif_gatotkaca_runtime::fs::{GatotkacaFile, GatotkacaFs};
     use adaptif_gatotkaca_runtime::net::{
         GatotkacaAsyncRead, GatotkacaAsyncWrite, GatotkacaListener, GatotkacaNet, GatotkacaTcpStream, ListenOptions,
     };
     use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
-    use adaptif_gatotkaca_snap::{SnapHandle, SnapNet, net::TcpStream};
+    use adaptif_gatotkaca_snap::{SnapFs, SnapHandle, SnapNet, fs::File, net::TcpStream};
 
     #[derive(Clone)]
     pub struct Snap(pub SnapHandle);
 
     impl Runtime for Snap {
         type Stream = TcpStream;
+        type Buffer = BytesMut;
+        type File = File;
 
         fn spawn<T: Send + 'static>(&self, future: impl Future<Output = T> + Send + 'static) -> impl Future<Output = T> + Send + 'static {
             let task = self.0.spawn(future);
@@ -77,12 +90,27 @@ mod snap {
         fn poll_write(stream: &mut TcpStream, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
             Pin::new(stream).poll_write(cx, buf)
         }
+        fn buffer(room: usize) -> BytesMut {
+            BytesMut::with_capacity(room)
+        }
+        async fn read_into(stream: &mut TcpStream, buffer: &mut BytesMut) -> io::Result<usize> {
+            buffer.clear();
+            stream.read_buf(buffer).await
+        }
+        async fn open(&self, path: &std::path::Path) -> io::Result<File> {
+            SnapFs::new(&self.0).open(path).await
+        }
+        async fn read_part(file: &mut File, len: usize, offset: u64) -> io::Result<usize> {
+            file.read_bytes_at(len, offset).await.map(|bytes| black_box(bytes).len())
+        }
     }
 }
 
 mod tokio_ {
     use super::*;
-    use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+    use adaptif_gatotkaca_runtime::bytes::BytesMut;
+    use tokio::fs::File;
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, ReadBuf};
     use tokio::net::{TcpListener, TcpStream};
     use tokio::runtime::Handle;
 
@@ -91,6 +119,8 @@ mod tokio_ {
 
     impl Runtime for Tokio {
         type Stream = TcpStream;
+        type Buffer = BytesMut;
+        type File = File;
 
         fn spawn<T: Send + 'static>(&self, future: impl Future<Output = T> + Send + 'static) -> impl Future<Output = T> + Send + 'static {
             let task = self.0.spawn(future);
@@ -121,12 +151,29 @@ mod tokio_ {
         fn poll_write(stream: &mut TcpStream, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
             Pin::new(stream).poll_write(cx, buf)
         }
+        fn buffer(room: usize) -> BytesMut {
+            BytesMut::with_capacity(room)
+        }
+        async fn read_into(stream: &mut TcpStream, buffer: &mut BytesMut) -> io::Result<usize> {
+            buffer.clear();
+            stream.read_buf(buffer).await
+        }
+        async fn open(&self, path: &std::path::Path) -> io::Result<File> {
+            File::open(path).await
+        }
+        async fn read_part(file: &mut File, len: usize, offset: u64) -> io::Result<usize> {
+            let mut bytes = Vec::with_capacity(len);
+            file.seek(io::SeekFrom::Start(offset)).await?;
+            file.take(len as u64).read_to_end(&mut bytes).await?;
+            Ok(black_box(bytes).len())
+        }
     }
 }
 
 mod smol_ {
     use super::*;
-    use smol::io::{AsyncRead, AsyncWrite};
+    use smol::fs::File;
+    use smol::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite};
     use smol::net::{TcpListener, TcpStream};
 
     #[derive(Clone)]
@@ -134,6 +181,8 @@ mod smol_ {
 
     impl Runtime for Smol {
         type Stream = TcpStream;
+        type Buffer = Vec<u8>;
+        type File = File;
 
         fn spawn<T: Send + 'static>(&self, future: impl Future<Output = T> + Send + 'static) -> impl Future<Output = T> + Send + 'static {
             smol::spawn(future)
@@ -162,6 +211,21 @@ mod smol_ {
         fn poll_write(stream: &mut TcpStream, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
             Pin::new(stream).poll_write(cx, buf)
         }
+        fn buffer(room: usize) -> Vec<u8> {
+            vec![0; room]
+        }
+        async fn read_into(stream: &mut TcpStream, buffer: &mut Vec<u8>) -> io::Result<usize> {
+            stream.read(buffer).await
+        }
+        async fn open(&self, path: &std::path::Path) -> io::Result<File> {
+            File::open(path).await
+        }
+        async fn read_part(file: &mut File, len: usize, offset: u64) -> io::Result<usize> {
+            let mut bytes = Vec::with_capacity(len);
+            file.seek(io::SeekFrom::Start(offset)).await?;
+            file.take(len as u64).read_to_end(&mut bytes).await?;
+            Ok(black_box(bytes).len())
+        }
     }
 }
 
@@ -178,6 +242,36 @@ async fn per_operation<F: Future<Output = usize>>(mut batch: impl FnMut() -> F) 
         operations += batch().await;
     }
     start.elapsed().as_nanos() as f64 / operations as f64
+}
+
+/// For a case that keeps something between its operations: goes on through the warm-up and the measurement, and counts.
+struct Meter {
+    begin: Instant,
+    since: Option<Instant>,
+    operations: usize,
+}
+
+impl Meter {
+    fn new() -> Self {
+        Self { begin: Instant::now(), since: None, operations: 0 }
+    }
+
+    /// Asked before each operation.
+    fn goes_on(&mut self) -> bool {
+        let Some(since) = self.since else {
+            if self.begin.elapsed() >= WARM_UP {
+                self.since = Some(Instant::now());
+            }
+            return true;
+        };
+        self.operations += 1;
+        since.elapsed() < MEASURE
+    }
+
+    /// The nanoseconds of one operation.
+    fn each(&self) -> f64 {
+        self.since.unwrap().elapsed().as_nanos() as f64 / self.operations as f64
+    }
 }
 
 /// The value below which `part` of the samples are.
@@ -309,6 +403,36 @@ async fn round_trips<R: Runtime>(runtime: &R, count: usize) -> Vec<f64> {
     vec![percentile(&mut samples, 0.5), percentile(&mut samples, 0.99), each]
 }
 
+/// Sends a small message and reads it, by one task, so that it is there when it is read. The buffer has much more room than is needed, as a
+/// server's has that does not know what comes. `kept`: a new buffer for each message, as if the last one was handed on.
+async fn small_reads<R: Runtime>(runtime: &R, room: usize, kept: bool) -> f64 {
+    let (mut client, mut server) = runtime.connections(1).await.unwrap().remove(0);
+    let mut buffer = R::buffer(room);
+    let mut meter = Meter::new();
+    while meter.goes_on() {
+        write_all::<R>(&mut client, &[7; MESSAGE]).await.unwrap();
+        if kept {
+            buffer = R::buffer(room);
+        }
+        assert_eq!(R::read_into(&mut server, &mut buffer).await.unwrap(), MESSAGE);
+    }
+    meter.each()
+}
+
+/// Reads `len` bytes of a file that is in the page cache, of which there are only `there` before its end.
+async fn file_reads<R: Runtime>(runtime: &R, len: usize, there: usize) -> f64 {
+    const SIZE: usize = 4 << 20;
+    let path = std::env::temp_dir().join(format!("snap-bench-{}", std::process::id()));
+    std::fs::write(&path, vec![7; SIZE]).unwrap();
+    let mut file = runtime.open(&path).await.unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let mut meter = Meter::new();
+    while meter.goes_on() {
+        assert_eq!(R::read_part(&mut file, len, (SIZE - there) as u64).await.unwrap(), there);
+    }
+    meter.each() / 1000.0
+}
+
 async fn measure<R: Runtime>(runtime: R, case: String) -> Vec<f64> {
     match case.as_str() {
         "spawn" => {
@@ -438,6 +562,11 @@ async fn measure<R: Runtime>(runtime: R, case: String) -> Vec<f64> {
             };
             vec![per_operation(batch).await / 1000.0]
         }
+        "read-16k" => vec![small_reads(&runtime, 16 << 10, false).await],
+        "read-1m" => vec![small_reads(&runtime, 1 << 20, false).await],
+        "read-new-400k" => vec![small_reads(&runtime, 400 << 10, true).await],
+        "file-1m" => vec![file_reads(&runtime, 1 << 20, 1 << 20).await],
+        "file-end" => vec![file_reads(&runtime, 64 << 10, 100).await],
         _ => panic!("no case {case}"),
     }
 }

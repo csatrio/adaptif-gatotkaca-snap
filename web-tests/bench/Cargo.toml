@@ -9,4 +9,4 @@ adaptif-gatotkaca-runtime = "0.7.0"
 adaptif-gatotkaca-snap = { path = "../.." }
 smol = "2.0.2"
 # The real one: this workspace has no patch.
-tokio = { version = "1.55.0", features = ["net", "rt-multi-thread", "time"] }
+tokio = { version = "1.55.0", features = ["fs", "io-util", "net", "rt-multi-thread", "time"] }

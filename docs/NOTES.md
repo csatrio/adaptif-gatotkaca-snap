@@ -297,3 +297,18 @@ round trip or read, the median of three processes, each the median of nine round
 | `read_bytes_at` of 1 MiB | 106288 | 78417 |
 | `read_bytes_at` of 64 KiB, 100 bytes before the end | 23822 | 12510 |
 | shim: 64 bytes into a new `ReadBuf` of 400 KiB, never written | 15063 | 9988 |
+
+The same cases against the others, `run.py speed 4 read-16k read-1m read-new-400k file-1m file-end` in `web-tests/bench/`, on the machine of
+"Benchmark on Linux", 12 workers, tokio 1.55.0, smol 2.0.2. The median of 4 processes, with the least and the most in brackets. The second of
+two runs, which gave the same order. Two processes of another project kept two of the 12 threads busy all the time.
+
+| | snap | tokio | smol |
+|---|---|---|---|
+| send and read 64 bytes, a buffer of 16 KiB used again, ns | 9668 (9164–9858) | 10110 (9913–10815) | 8667 (8582–11643) |
+| the same, 1 MiB | 9638 (9210–9811) | 10294 (10120–10457) | 8724 (8580–9185) |
+| the same, a new buffer of 400 KiB each time | 9801 (9629–9889) | 10113 (9900–11444) | 15463 (15242–15582) |
+| read 1 MiB of a file, µs | 75.4 (74.7–84.5) | 176 (151–202) | 538 (473–584) |
+| read 64 KiB of a file, 100 bytes before its end, µs | 11.5 (11.0–12.9) | 37.4 (35.7–56.3) | 50.3 (49.3–71.1) |
+
+Snap reads at an offset in one call on the blocking pool. The files of tokio and smol have no such call: they seek first, and copy through a buffer
+of their own. smol cannot read into memory that is not initialized, so a new buffer is zeroed.

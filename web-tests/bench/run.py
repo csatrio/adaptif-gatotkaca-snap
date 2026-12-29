@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Compares snap with the real tokio and smol: `just bench`. About seven minutes; let the machine do nothing else meanwhile.
 
-    run.py speed|build [rounds]
+    run.py speed [rounds [case...]]
+    run.py build [rounds]
 
-`speed`: every case of src/main.rs, each time in a new process, the runtimes in turn. `build`: how long cargo takes for a small program on
+`speed`: every case of src/main.rs, or those that are named, each time in a new process, the runtimes in turn. `build`: how long cargo takes for a small program on
 each, without sccache, then with one of our own whose cache is emptied first, then with that cache full. Both print the median of the rounds
 and, in brackets, the least and the most.
 """
@@ -33,6 +34,11 @@ CASES = {
     "timers": ["10,000 timers: late by, median, µs", "10,000 timers: late by, 99th percentile, µs"],
     "timeout": ["a timeout that does not fire, ns"],
     "blocking": ["a blocking call, there and back, µs"],
+    "read-16k": ["send and read 64 bytes, a buffer of 16 KiB used again, ns"],
+    "read-1m": ["send and read 64 bytes, a buffer of 1 MiB used again, ns"],
+    "read-new-400k": ["send and read 64 bytes, a new buffer of 400 KiB each time, ns"],
+    "file-1m": ["read 1 MiB of a file, µs"],
+    "file-end": ["read 64 KiB of a file, 100 bytes before its end, µs"],
 }
 
 
@@ -50,13 +56,14 @@ def number(value):
     return f"{value:.0f}" if value >= 100 else f"{value:.1f}" if value >= 10 else f"{value:.2f}"
 
 
-def speed(rounds):
+def speed(rounds, *names):
+    cases = {name: CASES[name] for name in names or CASES}
     command = ["cargo", "build", "-q", "--release", "--manifest-path", str(HERE / "Cargo.toml"), "--target-dir", str(TARGET)]
     subprocess.run(command, check=True)
     results = {}
     for turn in range(rounds):
         for workers in WORKERS:
-            for case, metrics in CASES.items():
+            for case, metrics in cases.items():
                 # Another one is first in each round.
                 for runtime in RUNTIMES[turn % 3 :] + RUNTIMES[: turn % 3]:
                     environment = {**os.environ, "SMOL_THREADS": str(workers)}
@@ -143,4 +150,5 @@ def build(rounds):
 
 
 what, *rest = sys.argv[1:]
-{"speed": speed, "build": build}[what](*(int(argument) for argument in rest or ["5"]))
+rounds, *names = rest or ["5"]
+{"speed": speed, "build": build}[what](int(rounds), *names)
