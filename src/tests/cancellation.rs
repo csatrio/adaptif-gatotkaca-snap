@@ -93,3 +93,15 @@ fn a_waker_that_panics_keeps_nobody_from_being_woken() {
     assert!(child.is_cancelled());
     assert_eq!(wakes.0.load(Ordering::SeqCst), 2);
 }
+
+/// Each token keeps its parent: a long line of them must not be dropped one inside the other, on the stack.
+#[test]
+fn a_long_line_of_descendants_is_dropped_without_a_deep_stack() {
+    let root = CancellationToken::new();
+    let mut last = root.child_token();
+    for _ in 0..200_000 {
+        last = last.child_token();
+    }
+    drop(root);
+    drop(last);
+}

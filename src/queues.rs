@@ -27,7 +27,7 @@ use crate::sync::lock;
 /// Tasks that a worker's own queue holds at most.
 const OWN: usize = 512;
 /// How often a worker takes from the shared queue although its own has tasks.
-const SHARED_EVERY: usize = 64;
+pub(crate) const SHARED_EVERY: usize = 64;
 /// How many tasks a worker runs ahead of its queue because the one before woke them, as in tokio.
 const MAX_IN_ROW: usize = 3;
 
@@ -237,15 +237,16 @@ impl Queues {
     pub(crate) fn find(&self, search: &mut Search) -> Option<Runnable> {
         let task = self.look(search)?;
         self.stop_searching(search);
-        if std::mem::take(&mut search.moved) {
-            // Nobody saw these while they were on their way.
-            self.notify();
-        }
         search.found = search.found.wrapping_add(1);
         if search.found.is_multiple_of(SHARED_EVERY) {
             let room = OWN.saturating_sub(self.own_len(search.index));
             self.shared.take_half(room, &mut search.taken);
             self.keep_taken(search);
+        }
+        // After every move, also the one just above, and before the task is polled: that may take long.
+        if std::mem::take(&mut search.moved) {
+            // Nobody saw these while they were on their way.
+            self.notify();
         }
         Some(task)
     }

@@ -2,6 +2,21 @@
 
 What each tag changed, newest first.
 
+## Unreleased
+
+### Fixed
+Of the bug hunt of 2026-12-30, in the executor, the queues and the timers. Each has a test that failed before.
+- Dropping a `CancellationToken` at the end of a long line of `child_token`s, each the last owner of its parent, overflowed the stack and ended the process, with the
+  200,000 of the test on a thread of 2 MB. The parents are now dropped one after the other (`a_long_line_of_descendants_is_dropped_without_a_deep_stack`).
+- `gk-snap-timer`: a `LocalDriver` that was dropped while a `Suspended` of its thread lived panicked with "attempt to subtract with overflow", in a destructor; without
+  overflow checks the thread counted as one that drives its timers while it was suspended, so a local timer set then was in a wheel that nobody drove. The guards may now go
+  in any order (`a_driver_that_goes_while_the_thread_is_suspended_stays_gone`). Nothing of snap dropped them so.
+- A worker that takes tasks from the shared queue along, every 64th time, told the others of it only after it had polled its next task. A worker that fell asleep
+  while they were on their way slept through that poll, however long it took
+  (`what_a_worker_takes_from_the_shared_queue_in_passing_is_announced_before_its_next_poll`; found by reading, and the race itself was not reproduced).
+- A test of `gk-snap-timer`, `it_steps_in_for_threads_that_do_not_come_back`, failed in one of 36 runs of `just stress`: it expected a timer of a few milliseconds
+  to be still in the wheel of its thread a moment later (`docs/GOTCHAS.md`). The code was right.
+
 ## [0.2.0] - 2026-12-30
 
 ### Added

@@ -145,7 +145,8 @@ fn it_steps_in_for_threads_that_do_not_come_back() {
                     if timer.as_mut().poll(&mut Context::from_waker(&waker)).is_ready() {
                         continue;
                     }
-                    assert!(local::next_wake().is_some(), "it is not local");
+                    // Unless the timer thread has fired it already: this thread may wait longer than that for a CPU.
+                    assert!(local::next_wake().is_some() || timer.is_elapsed(), "it is not local");
                     let by = receiver.recv_timeout(PATIENCE).unwrap();
                     assert_eq!(by.as_deref(), Some("test-timer"));
                     assert!(Instant::now() >= timer.deadline(), "early");

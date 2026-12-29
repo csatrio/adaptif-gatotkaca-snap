@@ -16,7 +16,18 @@ pub struct CancellationToken(Arc<Node>);
 struct Node {
     state: Mutex<State>,
     /// Keeps the chain to the root in place while only a descendant is left.
-    _parent: Option<Arc<Node>>,
+    parent: Option<Arc<Node>>,
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        // One after the other. Left to the fields, a long line of tokens that each are the last owner of their parent is dropped one inside
+        // the other, and uses up the stack.
+        let mut next = self.parent.take();
+        while let Some(node) = next {
+            next = Arc::into_inner(node).and_then(|mut node| node.parent.take());
+        }
+    }
 }
 
 #[derive(Default)]
@@ -34,7 +45,7 @@ impl CancellationToken {
     }
 
     fn with(state: State, parent: Option<Arc<Node>>) -> Self {
-        Self(Arc::new(Node { state: Mutex::new(state), _parent: parent }))
+        Self(Arc::new(Node { state: Mutex::new(state), parent }))
     }
 
     /// Cancels this token, its clones and its children.

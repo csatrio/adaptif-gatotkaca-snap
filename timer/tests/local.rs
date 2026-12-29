@@ -194,3 +194,24 @@ fn none_is_lost_between_threads() {
         }
     });
 }
+
+/// The guards may go in any order: a driver that goes while the thread is suspended is not given back.
+#[test]
+fn a_driver_that_goes_while_the_thread_is_suspended_stays_gone() {
+    let global = global();
+    let (_, waker) = counter();
+    let driver = local::enter();
+    let blocks = local::suspend();
+    drop(driver);
+    {
+        let mut timer = timer(&global, TimerScope::Local, SOON);
+        assert!(poll(&mut timer, &waker).is_pending());
+        assert!(local::next_wake().is_none(), "the thread is suspended, and has a wheel");
+    }
+    drop(blocks);
+    // Nobody drives this thread's timers now: one that is polled here is a global one.
+    let mut timer = timer(&global, TimerScope::Local, SOON);
+    assert!(poll(&mut timer, &waker).is_pending());
+    assert!(global.next_wake().is_some(), "the timer is in a wheel that nobody drives");
+    assert!(local::next_wake().is_none());
+}

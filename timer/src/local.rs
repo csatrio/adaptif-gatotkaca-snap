@@ -17,6 +17,8 @@ use crate::driver::{Shared, wake_safely};
 struct Local {
     /// How many [`LocalDriver`]s there are. Without one nobody would drive the wheel.
     drivers: usize,
+    /// How many more there are that a [`Suspended`] holds back. With `drivers` it is the number of guards that live, in whatever order they go.
+    suspended: usize,
     /// Made with the first timer.
     wheel: Option<Arc<Shared>>,
     /// The global wheels whose threads look after this one.
@@ -24,7 +26,7 @@ struct Local {
 }
 
 thread_local! {
-    static LOCAL: RefCell<Local> = const { RefCell::new(Local { drivers: 0, wheel: None, watchers: Vec::new() }) };
+    static LOCAL: RefCell<Local> = const { RefCell::new(Local { drivers: 0, suspended: 0, wheel: None, watchers: Vec::new() }) };
 }
 
 /// The thread drives its own timers while it has one of these.
@@ -50,7 +52,11 @@ pub fn enter() -> LocalDriver {
 /// Says that this thread is about to block. Whoever waits for one of its timers is woken, as when it stops driving them; timers that are set
 /// here meanwhile are global.
 pub fn suspend() -> Suspended {
-    let drivers = change(|local| std::mem::take(&mut local.drivers));
+    let drivers = change(|local| {
+        let drivers = std::mem::take(&mut local.drivers);
+        local.suspended += drivers;
+        drivers
+    });
     Suspended { drivers, _thread: PhantomData }
 }
 
@@ -95,7 +101,7 @@ pub fn process() -> bool {
 pub(crate) fn other_wheel(at: &Arc<Shared>, global: &Arc<Shared>) -> Option<Arc<Shared>> {
     let choose = |right: &Arc<Shared>| (!Arc::ptr_eq(at, right)).then(|| right.clone());
     let chosen = LOCAL.try_with(|local| {
-        let Local { drivers, wheel, watchers } = &mut *local.borrow_mut();
+        let Local { drivers, wheel, watchers, .. } = &mut *local.borrow_mut();
         if *drivers == 0 {
             return choose(global);
         }
@@ -136,12 +142,21 @@ fn tell_watchers() {
 
 impl Drop for LocalDriver {
     fn drop(&mut self) {
-        change(|local| local.drivers -= 1);
+        // One that goes while the thread is suspended is among those that are held back: it is not given back later.
+        change(|local| match local.drivers.checked_sub(1) {
+            Some(left) => local.drivers = left,
+            None => local.suspended = local.suspended.saturating_sub(1),
+        });
     }
 }
 
 impl Drop for Suspended {
     fn drop(&mut self) {
-        change(|local| local.drivers += self.drivers);
+        // Only those that still live.
+        change(|local| {
+            let back = self.drivers.min(local.suspended);
+            local.suspended -= back;
+            local.drivers += back;
+        });
     }
 }
