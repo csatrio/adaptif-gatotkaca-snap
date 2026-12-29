@@ -10,6 +10,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use gk_snap_timer::TimerScope::Global;
 use gk_snap_timer::{Stopped, Timer, TimerWheel};
 
 /// Counts its wake-ups.
@@ -48,7 +49,7 @@ impl Bench {
     }
 
     fn timer(&self, millis: u64) -> Pin<Box<Timer>> {
-        Box::pin(Timer::new(&self.wheel, self.at(millis)))
+        Box::pin(Timer::new(&self.wheel.handle(), Global, self.at(millis)))
     }
 
     /// Processes up to a time and wakes at once.
@@ -63,6 +64,13 @@ impl Bench {
 
 fn poll(timer: &mut Pin<Box<Timer>>, waker: &Waker) -> Poll<Result<(), Stopped>> {
     timer.as_mut().poll(&mut Context::from_waker(waker))
+}
+
+/// With nothing set.
+fn idle(wheel: &TimerWheel) -> Pin<Box<Timer>> {
+    let mut timer = Box::pin(Timer::new(&wheel.handle(), Global, Instant::now()));
+    timer.as_mut().disarm();
+    timer
 }
 
 fn counter() -> (Arc<Count>, Waker) {
@@ -110,7 +118,7 @@ fn fires_at_its_time_on_every_level() {
 fn a_started_millisecond_counts_as_a_whole_one() {
     let bench = Bench::new();
     let deadline = bench.at(5) + Duration::from_nanos(1);
-    let mut timer = Box::pin(Timer::new(&bench.wheel, deadline));
+    let mut timer = Box::pin(Timer::new(&bench.wheel.handle(), Global, deadline));
     assert!(poll(&mut timer, Waker::noop()).is_pending());
     bench.wheel.process(bench.at(6) - Duration::from_nanos(1), Waker::wake);
     assert!(!timer.is_elapsed());
@@ -121,7 +129,7 @@ fn a_started_millisecond_counts_as_a_whole_one() {
 #[test]
 fn a_time_that_has_passed_is_ready_at_once() {
     let bench = Bench::new();
-    let mut before = Box::pin(Timer::new(&bench.wheel, bench.start));
+    let mut before = Box::pin(Timer::new(&bench.wheel.handle(), Global, bench.start));
     assert_eq!(poll(&mut before, Waker::noop()), READY);
     let mut mover = bench.timer(100);
     let _ = poll(&mut mover, Waker::noop());
@@ -134,7 +142,7 @@ fn a_time_that_has_passed_is_ready_at_once() {
 fn far_away_is_no_error() {
     let bench = Bench::new();
     // About as far as every system's clock goes.
-    let mut timer = Box::pin(Timer::new(&bench.wheel, bench.start + Duration::from_secs(1 << 32)));
+    let mut timer = Box::pin(Timer::new(&bench.wheel.handle(), Global, bench.start + Duration::from_secs(1 << 32)));
     assert!(poll(&mut timer, Waker::noop()).is_pending());
     // Makes the wheel look at its slots.
     let _ = poll(&mut bench.timer(1), Waker::noop());
@@ -241,7 +249,7 @@ fn a_disarmed_timer_leaves_in_silence() {
 #[test]
 fn a_timer_can_begin_with_nothing_set() {
     let bench = Bench::new();
-    let mut timer = Box::pin(Timer::disarmed(&bench.wheel));
+    let mut timer = idle(&bench.wheel);
     assert!(!timer.is_armed());
     assert!(poll(&mut timer, Waker::noop()).is_pending());
     assert_eq!(bench.next(), None);
@@ -351,7 +359,7 @@ fn stop_wakes_all_and_leaves_what_has_fired() {
         let _ = poll(timer, &waker);
     }
     let mut unpolled = bench.timer(7);
-    let mut idle = Box::pin(Timer::disarmed(&bench.wheel));
+    let mut idle = idle(&bench.wheel);
     let start = bench.start;
 
     // `drop` stops it.
@@ -482,7 +490,7 @@ fn timers_change_threads_while_others_fire() {
             thread::spawn(move || {
                 let mut random = Random(index as u64 + 77);
                 for _ in 0..rounds {
-                    let mut timer = receiver.try_recv().unwrap_or_else(|_| Box::pin(Timer::disarmed(&bench.wheel)));
+                    let mut timer = receiver.try_recv().unwrap_or_else(|_| idle(&bench.wheel));
                     let when = clock.load(SeqCst) as u64 + random.below(100);
                     timer.as_mut().reset(bench.at(when));
                     let (_, waker) = counter();
@@ -552,7 +560,7 @@ fn whoever_waits_hears_of_every_first_timer() {
     let waker = Waker::from(Arc::new(Unpark(thread::current())));
     for _ in 0..rounds {
         let begin = Instant::now();
-        let mut timer = Box::pin(Timer::new(&wheel, begin + Duration::from_micros(300)));
+        let mut timer = Box::pin(Timer::new(&wheel.handle(), Global, begin + Duration::from_micros(300)));
         while poll(&mut timer, &waker).is_pending() {
             // Without a wake-up lost this never takes that long.
             assert!(begin.elapsed() < Duration::from_secs(20), "nobody fired the timer");

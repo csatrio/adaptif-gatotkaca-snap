@@ -20,7 +20,7 @@ use crate::sync::lock;
 #[derive(Debug)]
 pub struct SnapRuntime {
     handle: SnapHandle,
-    /// The thread that waits for I/O, timers and signals when no other does. `None` once it was joined.
+    /// The thread that waits for I/O and signals when no other does. `None` once it was joined.
     admin: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
@@ -102,8 +102,9 @@ impl SnapRuntime {
         executor.shutdown.cancel();
         let clean = executor.drain(deadline);
         executor.stop(clean);
-        // Last, so that I/O and timers work while the tasks flush. It has nothing to wait for, so it ends at once.
+        // Last, so that I/O and timers work while the tasks flush. Neither thread has anything to wait for, so they end at once.
         executor.reactor.stop();
+        executor.timer.stop();
         if let Some(admin) = lock(&self.admin).take()
             && admin.thread().id() != thread::current().id()
         {

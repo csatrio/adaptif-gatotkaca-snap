@@ -1,15 +1,20 @@
-//! Sleeps, timeouts, intervals and timed callbacks, on the timers of the runtime's reactor.
+//! Sleeps, timeouts, intervals and timed callbacks.
+//!
+//! Each has a [`TimerScope`]. Those that bound an operation of a socket are local: [`Timeout`] and [`Deadline`] are driven by the thread that
+//! polls the task, at no cost to others, and are late while that thread computes. The others are global: [`Sleep`], [`Interval`] and the timed
+//! callbacks are driven by the runtime's timer thread. `with_scope` changes it.
 
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
-use std::sync::Arc;
-use std::task::{Context, Poll, Waker, ready};
+use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer, GatotkacaTimerTask};
 use adaptif_gatotkaca_snap_contracts::task::TaskHandle;
-use adaptif_gatotkaca_snap_io::Reactor;
+use gk_snap_timer::{Timer, TimerHandle};
+
+pub use gk_snap_timer::TimerScope;
 
 use crate::budget;
 use crate::handle::{JoinHandle, SnapHandle};
@@ -20,33 +25,39 @@ const LATE: Duration = Duration::from_millis(5);
 /// Completes at an instant. From [`GatotkacaTimer::sleep`].
 #[must_use = "futures do nothing unless polled"]
 pub struct Sleep {
-    reactor: Arc<Reactor>,
+    timers: TimerHandle,
+    scope: TimerScope,
     /// `None`: so far away that the clock cannot tell it. It never completes.
     when: Option<Instant>,
-    /// The timer that is set, and whom it wakes.
-    set: Option<(Instant, u64, Waker)>,
+    /// Made by the first poll that has to wait. The wheel links it where it is, so it is boxed: pinning it in place would need unsafe code.
+    /// If it is armed and has not fired, it is set for `when`.
+    timer: Option<Pin<Box<Timer>>>,
 }
 
 impl Sleep {
-    pub(crate) fn new(handle: &SnapHandle, when: Option<Instant>) -> Self {
-        Self { reactor: handle.executor.reactor.clone(), when, set: None }
+    pub(crate) fn new(handle: &SnapHandle, scope: TimerScope, when: Option<Instant>) -> Self {
+        Self { timers: handle.executor.timer.handle(), scope, when, timer: None }
+    }
+
+    /// Has it driven by the thread that polls it, or by the runtime's timer thread, which is the default.
+    pub fn with_scope(mut self, scope: TimerScope) -> Self {
+        self.scope = scope;
+        self.timer = None;
+        self
     }
 
     /// Completes at `when` instead. `None`: never.
     pub fn reset(&mut self, when: Option<Instant>) {
         self.when = when;
-        // The timer that is set stays: if it fires too early the next poll sets the right one. If the new time is earlier the timer moves
-        // there. It wakes nobody before that, as in tokio: a poll for nothing would run on another thread, in the middle of what this task or
-        // another one is doing.
-        if let Some((set_for, ..)) = &self.set
-            && when.is_none_or(|when| when < *set_for)
-            && let Some(waker) = self.unset()
-            && let Some(when) = when
+        // Only a timer that somebody waits for: else the next poll sets it. The task is woken at the new time and not before, as in tokio: a
+        // poll for nothing would run on another thread, in the middle of what this task or another one is doing.
+        if let Some(timer) = &mut self.timer
+            && timer.is_armed()
+            && !timer.is_elapsed()
         {
-            match self.reactor.insert_timer(when, &waker) {
-                Ok(id) => self.set = Some((when, id, waker)),
-                // Shut down: the next poll says so.
-                Err(_) => waker.wake(),
+            match when {
+                Some(when) => timer.as_mut().reset(when),
+                None => timer.as_mut().disarm(),
             }
         }
     }
@@ -61,29 +72,31 @@ impl Sleep {
         self.when.is_some_and(|when| Instant::now() >= when)
     }
 
-    fn unset(&mut self) -> Option<Waker> {
-        let (when, id, waker) = self.set.take()?;
-        self.reactor.remove_timer(when, id);
-        Some(waker)
+    /// Wakes nobody any more, until it is polled again.
+    fn disarm(&mut self) {
+        if let Some(timer) = &mut self.timer {
+            timer.as_mut().disarm();
+        }
     }
 
     /// As `poll`, without taking from the budget.
     pub(crate) fn poll_elapsed(&mut self, cx: &mut Context<'_>) -> Poll<()> {
         let Some(when) = self.when else { return Poll::Pending };
         if Instant::now() >= when {
-            self.unset();
+            self.disarm();
             return Poll::Ready(());
         }
-        if self.set.as_ref().is_some_and(|(set_for, _, waker)| *set_for == when && waker.will_wake(cx.waker())) {
-            return Poll::Pending;
+        let timer = self.timer.get_or_insert_with(|| Box::pin(Timer::new(&self.timers, self.scope, when)));
+        if !timer.is_armed() || timer.is_elapsed() {
+            // It was for an earlier use.
+            timer.as_mut().reset(when);
         }
-        self.unset();
-        match self.reactor.insert_timer(when, cx.waker()) {
-            Ok(id) => self.set = Some((when, id, cx.waker().clone())),
+        match timer.as_mut().poll(cx) {
+            Poll::Ready(Ok(())) => Poll::Ready(()),
             // Nothing would ever wake the task: say so instead of hanging.
-            Err(_) => panic!("a timer was polled after its runtime was shut down"),
+            Poll::Ready(Err(_)) => panic!("a timer was polled after its runtime was shut down"),
+            Poll::Pending => Poll::Pending,
         }
-        Poll::Pending
     }
 }
 
@@ -100,15 +113,9 @@ impl Future for Sleep {
     }
 }
 
-impl Drop for Sleep {
-    fn drop(&mut self) {
-        self.unset();
-    }
-}
-
 impl fmt::Debug for Sleep {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Sleep").field("deadline", &self.when).finish_non_exhaustive()
+        f.debug_struct("Sleep").field("scope", &self.scope).field("deadline", &self.when).finish_non_exhaustive()
     }
 }
 
@@ -152,6 +159,12 @@ impl<F: Future> Timeout<F> {
     pub(crate) fn new(sleep: Sleep, future: F) -> Self {
         Self { future: Box::pin(future), sleep }
     }
+
+    /// Has the time measured by the thread that polls it, which is the default, or by the runtime's timer thread.
+    pub fn with_scope(mut self, scope: TimerScope) -> Self {
+        self.sleep = self.sleep.with_scope(scope);
+        self
+    }
 }
 
 impl<F: Future> Future for Timeout<F> {
@@ -177,7 +190,13 @@ pub struct Interval {
 impl Interval {
     pub(crate) fn new(handle: &SnapHandle, start: Instant, period: Duration) -> Self {
         assert!(!period.is_zero(), "`period` must be non-zero");
-        Self { sleep: Sleep::new(handle, Some(start)), period }
+        Self { sleep: Sleep::new(handle, TimerScope::Global, Some(start)), period }
+    }
+
+    /// Has it driven by the thread that polls it, or by the runtime's timer thread, which is the default.
+    pub fn with_scope(mut self, scope: TimerScope) -> Self {
+        self.sleep = self.sleep.with_scope(scope);
+        self
     }
 
     /// Completes at the next tick, with the instant it was due. Ticks that were missed are skipped; the schedule stays.
@@ -220,6 +239,15 @@ pub struct Deadline {
     armed: bool,
 }
 
+impl Deadline {
+    /// Has it driven by the thread that polls it, which is the default, or by the runtime's timer thread. It is disarmed then.
+    pub fn with_scope(mut self, scope: TimerScope) -> Self {
+        self.sleep = self.sleep.with_scope(scope);
+        self.armed = false;
+        self
+    }
+}
+
 impl GatotkacaDeadline for Deadline {
     fn arm(mut self: Pin<&mut Self>, after: Duration) {
         self.sleep.reset(Instant::now().checked_add(after));
@@ -231,9 +259,10 @@ impl GatotkacaDeadline for Deadline {
         self.armed = true;
     }
 
-    /// A store: the timer behind it may still fire, and then wakes for nothing.
+    /// The timer behind it stays in the wheel, and leaves without waking anybody if it is not armed again in time.
     fn disarm(mut self: Pin<&mut Self>) {
         self.armed = false;
+        self.sleep.disarm();
     }
 
     fn is_armed(&self) -> bool {
@@ -280,19 +309,19 @@ impl GatotkacaTimer for SnapHandle {
     type Deadline = Deadline;
 
     fn deadline(&self) -> Deadline {
-        Deadline { sleep: Sleep::new(self, None), armed: false }
+        Deadline { sleep: Sleep::new(self, TimerScope::Local, None), armed: false }
     }
 
     fn sleep(&self, duration: Duration) -> Sleep {
-        Sleep::new(self, Instant::now().checked_add(duration))
+        Sleep::new(self, TimerScope::Global, Instant::now().checked_add(duration))
     }
 
     fn sleep_until(&self, deadline: Instant) -> Sleep {
-        Sleep::new(self, Some(deadline))
+        Sleep::new(self, TimerScope::Global, Some(deadline))
     }
 
     fn timeout<F: Future>(&self, duration: Duration, future: F) -> Timeout<F> {
-        Timeout::new(self.sleep(duration), future)
+        Timeout::new(self.sleep(duration).with_scope(TimerScope::Local), future)
     }
 
     fn interval(&self, period: Duration) -> Interval {

@@ -21,6 +21,7 @@ dependencies = [
  "adaptif-gatotkaca-snap-io",
  "adaptif-gatotkaca-snap-task",
  "adaptif-gatotkaca-threadpool",
+ "gk-snap-timer",
 ]
 
 [[package]]
@@ -32,6 +33,7 @@ name = "adaptif-gatotkaca-snap-io"
 version = "0.1.1"
 dependencies = [
  "adaptif-gatotkaca-runtime",
+ "gk-snap-timer",
  "libc",
  "mio",
  "windows-sys 0.61.2",
@@ -289,6 +291,13 @@ dependencies = [
  "futures-io",
  "parking",
  "pin-project-lite",
+]
+
+[[package]]
+name = "gk-snap-timer"
+version = "0.1.1"
+dependencies = [
+ "mio",
 ]
 
 [[package]]

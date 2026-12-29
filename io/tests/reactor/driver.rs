@@ -1,14 +1,18 @@
 //! Who polls the reactor (`PARITY.md`, T1 and T5).
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "in a test, a missing value is the failure")]
 
+use std::future::Future;
+use std::net::UdpSocket;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
-use std::task::{Wake, Waker};
+use std::task::{Context, Wake, Waker};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
-use adaptif_gatotkaca_snap_io::{Parker, Reactor};
+use adaptif_gatotkaca_snap_io::{Async, Parker, Reactor};
+use gk_snap_timer::{Timer, TimerScope, TimerWheel};
 
 /// The longest a test waits. Only a failure takes it.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -49,6 +53,18 @@ impl Wake for WokenOn {
     }
 }
 
+/// A timer that `waker` waits for, of the thread that calls this.
+fn local_timer(when: Instant, waker: &Waker) -> Pin<Box<Timer>> {
+    // Nobody drives this wheel: a timer that got there would never fire.
+    let nowhere = TimerWheel::new(Instant::now(), || panic!("it is not local"));
+    let mut timer = Box::pin(Timer::new(&nowhere.handle(), TimerScope::Local, when));
+    if timer.as_mut().poll(&mut Context::from_waker(waker)).is_ready() {
+        // The time had passed already.
+        waker.wake_by_ref();
+    }
+    timer
+}
+
 /// Nobody is in `Reactor::run`: only the waiting thread itself can fire the timer.
 #[test]
 fn a_waiting_thread_fires_its_timers_itself() {
@@ -57,7 +73,7 @@ fn a_waiting_thread_fires_its_timers_itself() {
     let woken = WokenOn::new(Some(parker.waker()));
     // Soon: after a while it would leave the polling to the reactor's own thread, which is missing.
     let when = Instant::now() + Duration::from_micros(300);
-    reactor.insert_timer(when, &Waker::from(woken.clone())).expect("it runs");
+    let _timer = local_timer(when, &Waker::from(woken.clone()));
     parker.park(Some(Instant::now() + PATIENCE));
     assert!(Instant::now() >= when);
     assert_eq!(woken.thread(), Some(thread::current().id()));
@@ -97,8 +113,11 @@ fn the_thread_of_the_reactor_steps_in_when_the_others_are_busy() {
     for _ in 0..20 {
         parker.park(Some(Instant::now() + Duration::from_micros(200)));
         let woken = WokenOn::new(None);
-        reactor.insert_timer(Instant::now() + Duration::from_millis(1), &Waker::from(woken.clone())).expect("it runs");
-        eventually("the timer fires without this thread", || woken.thread().is_some());
+        let (receiver, sender) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
+        let receiver = Async::new(&reactor, receiver).unwrap();
+        assert!(receiver.poll_readable(&mut Context::from_waker(&Waker::from(woken.clone()))).is_pending());
+        sender.send_to(b"now", receiver.get_ref().local_addr().unwrap()).unwrap();
+        eventually("the event is seen without this thread", || woken.thread().is_some());
         assert_eq!(woken.thread(), Some(run.thread().id()));
     }
     reactor.stop();
@@ -137,7 +156,7 @@ fn the_reactor_stops_while_other_threads_poll_it() {
     }
 }
 
-/// Many threads that wait and are woken by each other's events: none is forgotten.
+/// Many threads that wait, one of them with the turn: each fires its own timers, wherever it waits.
 #[test]
 fn threads_that_take_turns_lose_no_timer() {
     let (reactor, run) = running();
@@ -150,7 +169,7 @@ fn threads_that_take_turns_lose_no_timer() {
                 for round in 0..300_u64 {
                     let woken = WokenOn::new(Some(parker.waker()));
                     let time = Duration::from_micros((number * 131 + round * 37) % 900);
-                    reactor.insert_timer(Instant::now() + time, &Waker::from(woken.clone())).expect("it runs");
+                    let _timer = local_timer(Instant::now() + time, &Waker::from(woken.clone()));
                     let start = Instant::now();
                     while woken.thread().is_none() {
                         parker.park(Some(start + PATIENCE));

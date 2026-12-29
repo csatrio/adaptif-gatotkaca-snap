@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
-use adaptif_gatotkaca_snap::timers::Sleep as Timer;
+use adaptif_gatotkaca_snap::timers::{Sleep as Timer, TimerScope};
 
 use super::{Duration, Instant, far_future};
 
@@ -40,10 +40,11 @@ pub fn sleep(duration: Duration) -> Sleep {
 }
 
 impl Sleep {
-    /// For [`timeout`](super::timeout()).
+    /// For [`timeout`](super::timeout()), which mostly bounds an operation of a socket: driven by the thread that polls it.
     #[track_caller]
     pub(super) fn new_timeout(deadline: Instant, _: Option<&'static Location<'static>>) -> Self {
-        sleep_until(deadline)
+        let Self { timer, deadline } = sleep_until(deadline);
+        Self { timer: timer.with_scope(TimerScope::Local), deadline }
     }
 
     /// When it completes.

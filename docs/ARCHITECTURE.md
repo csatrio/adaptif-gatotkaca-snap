@@ -5,9 +5,14 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 
 ## Threads
 
-- Whoever waits polls: a worker without a task, a thread of local tasks, or one in `block_on` waits for I/O, timers and signals itself, and
+- Whoever waits polls: a worker without a task, a thread of local tasks, or one in `block_on` waits for I/O and signals itself, and
   goes on with what it saw. One at a time does; the others sleep. After 500 µs without an event of its own a thread leaves it to the next.
 - `snap-admin`, one thread for each runtime: polls when nobody else does, for example while every worker computes.
+- Each of these threads has a timer wheel of its own for local timers: timeouts and deadlines, which mostly bound an operation of a socket. It
+  waits no longer than until the first, and looks after each task. A local timer moves to the thread that polls it next. If a thread
+  blocks in place or ends, the tasks that wait for its timers are woken and register them elsewhere.
+- `snap-timer`, one thread for each runtime: the same wheel for global timers, which are sleeps, intervals and timed callbacks. It waits in
+  mio's poll, on a poller of its own.
 - `snap-task`, a `GkThreadPool`: polls tasks. `workers` long jobs of it, one for each CPU by default, started with the first task, each take a task, poll
   it once and take the next. A task woken by a running one is next on the same thread. A task that waits holds no thread, so one thread
   serves any number of them.
@@ -48,10 +53,10 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 
 - `task/`: what an executor is built from. `spawn` gives a `Runnable` (one poll) and a `JoinHandle`; a `Schedule` receives the task
   whenever it is woken, and is told when its future is gone.
-- `io/`: the reactor, and the `Parker` with which a thread waits and polls it, adapted from async-io on `mio`: `Async` sockets, timers, signals, and the interface's
+- `io/`: the reactor, and the `Parker` with which a thread waits and polls it, adapted from async-io on `mio`: `Async` sockets, signals, and the interface's
   readiness. Only `poller.rs` and `sys.rs` know `mio`. It starts no thread.
-- `timer/`: `gk-snap-timer`, a hashed timer wheel (`TimerWheel`, `Timer`), adapted from tokio's by way of monoio-gatotkaca. It has no
-  dependency and nothing uses it yet: the timers of `io` are in a map.
+- `timer/`: `gk-snap-timer`, a hashed timer wheel adapted from tokio's by way of monoio-gatotkaca. `Timer` with its `TimerScope`; `local`, the
+  wheel of a thread; `GlobalTimer`, the one with a thread of its own.
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. `io` and most of `time` are tokio's files; `sync` is written on std's locks;
   `runtime`, `task`, `net`, `fs` (reading only) and `Sleep` are thin over snap. Nothing depends on it, and `cargo build` leaves it out.
 - `contracts/`: `RuntimeConfig`, `JoinError`, `TaskHandle`, `Spawn`.

@@ -97,7 +97,9 @@ What is missing is an error of the compiler, not a surprise at run time, with on
 - **smol's code, adapted onto the standard library.** [PARITY.md](PARITY.md) lists how smol works and what snap does. No smol crate is a
   dependency; [`mio`](https://crates.io/crates/mio) waits for the system's events.
 - **Threads:** a pool for async tasks, where one thread serves any number of waiting tasks; a pool for blocking calls. A thread that waits
-  polls for I/O, timers and signals itself, as in smol, and one more steps in when all are busy.
+  polls for I/O and signals itself, as in smol, and one more steps in when all are busy.
+- **Timers on timer wheels:** timeouts and deadlines are driven by the thread that polls them, sleeps and intervals by a timer thread;
+  `with_scope(TimerScope::Local)` or `Global` changes that.
 - **One worker for each CPU by default.** `RuntimeConfig::worker_threads` sets another number. With one, a task that blocks its thread stops
   them all.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
@@ -112,9 +114,9 @@ What is missing is an error of the compiler, not a surprise at run time, with on
 | `adaptif-gatotkaca-snap` | `.` | the library |
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, standard library only |
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
-| `gk-snap-timer` | `timer/` | a timer wheel, adapted from tokio's; not used yet, nor published |
+| `gk-snap-timer` | `timer/` | the timers: a timer wheel for each thread, and one for all, adapted from tokio's |
 | `tokio` (not on crates.io) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap |
-| `adaptif-gatotkaca-snap-io` | `io/` | sockets, timers and signals, adapted from async-io and async-net |
+| `adaptif-gatotkaca-snap-io` | `io/` | sockets and signals, adapted from async-io and async-net |
 
 ## Development
 

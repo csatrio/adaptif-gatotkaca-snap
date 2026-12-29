@@ -1,4 +1,4 @@
-//! The reactor of Gatotkaca Snap: sockets, timers and signals, watched by whichever thread has nothing else to do.
+//! The reactor of Gatotkaca Snap: sockets and signals, watched by whichever thread has nothing else to do.
 //!
 //! Adapted from [`async-io`](https://github.com/smol-rs/async-io) and [`async-net`](https://github.com/smol-rs/async-net), whose behaviour it
 //! keeps. The differences: a [`Reactor`] is a value and not a static, and it can be stopped.

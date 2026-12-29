@@ -12,13 +12,15 @@ keywords = ["timer", "wheel", "async", "timeout", "gatotkaca"]
 categories = ["asynchronous", "data-structures"]
 # Rules for work on the repository, not part of the crate.
 exclude = ["AGENTS.md", "CLAUDE.md"]
-# Nothing uses it yet (docs/QA.md, R95).
-publish = false
 
 # Its tests are in `tests/`. Without these cargo builds and starts two empty runs for it (`just check-tests` sees that they stay empty).
 [lib]
 test = false
 doctest = false
+
+# How the thread of the global timer waits. `io` has it in the tree already.
+[dependencies]
+mio.workspace = true
 
 # Unsafe code is allowed here (AGENTS.md, rule 4), so the crate has its own table instead of the workspace's.
 [lints.rust]

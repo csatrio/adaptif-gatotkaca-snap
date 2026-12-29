@@ -8,45 +8,70 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Instant;
 
-use crate::Stopped;
-use crate::driver::{After, Shared, TimerWheel};
+use crate::driver::{After, Shared, TimerHandle};
 use crate::entry::Entry;
+use crate::{Stopped, local};
 
-/// A deadline on a [`TimerWheel`]: ready once it has passed, and from then on until it is set again or disarmed.
+/// Who drives a timer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TimerScope {
+    /// The thread that polls it, between its other polls: for a timeout of a socket, which that thread serves anyway. It costs no other
+    /// thread anything. But while the thread computes, or blocks, the timer is late.
+    ///
+    /// If another thread polls it later, it moves there. On a thread that drives no timers ([`local::enter`]) it is a global one.
+    Local,
+    /// The wheel it was made for, whatever thread polls it; with a [`GlobalTimer`](crate::GlobalTimer) that is a thread of its own. For what
+    /// has to be in time whatever the others do.
+    Global,
+}
+
+/// A deadline: ready once it has passed, and from then on until it is set again or disarmed.
 ///
 /// It serves as a sleep, and as a timeout that is set and disarmed around each of many requests: [`reset`](Self::reset) to a later time
 /// and [`disarm`](Self::disarm) leave the timer where it is in the wheel. It is registered by the first poll or `reset`, and has to be
 /// pinned for both.
 ///
-/// Its output is [`Stopped`] if the wheel was stopped before the time had come. While nothing is set it is pending and keeps no waker: poll
-/// it again after a `reset`.
+/// Its output is [`Stopped`] if the global wheel was stopped before the time had come. While nothing is set it is pending and keeps no
+/// waker: poll it again after a `reset`.
 #[must_use = "futures do nothing unless polled"]
 pub struct Timer {
+    /// The wheel it is in, or was last.
     shared: Arc<Shared>,
+    /// Of a local timer: where it goes on a thread that drives none.
+    global: Option<Arc<Shared>>,
+    deadline: Instant,
     entry: Entry,
 }
 
 impl Timer {
     /// A timer for `deadline`. The first poll puts it into the wheel.
-    pub fn new(wheel: &TimerWheel, deadline: Instant) -> Self {
-        let entry = Entry::new(wheel.shared.tick_for(deadline));
-        Self { shared: wheel.shared.clone(), entry }
+    pub fn new(handle: &TimerHandle, scope: TimerScope, deadline: Instant) -> Self {
+        let global = (scope == TimerScope::Local).then(|| handle.shared.clone());
+        Self { shared: handle.shared.clone(), global, deadline, entry: Entry::new() }
     }
 
-    /// A timer with nothing set.
-    pub fn disarmed(wheel: &TimerWheel) -> Self {
-        Self { shared: wheel.shared.clone(), entry: Entry::idle() }
+    /// Who drives it.
+    pub fn scope(&self) -> TimerScope {
+        if self.global.is_some() { TimerScope::Local } else { TimerScope::Global }
+    }
+
+    /// What it was last set to, also if it is disarmed.
+    pub fn deadline(&self) -> Instant {
+        self.deadline
     }
 
     /// Sets it to `deadline`, whatever it was before. The task that polled it last is woken then, or at once if the time has passed.
-    pub fn reset(self: Pin<&mut Self>, deadline: Instant) {
+    pub fn reset(mut self: Pin<&mut Self>, deadline: Instant) {
+        self.as_mut().settle();
+        // SAFETY: nothing is moved out, and `entry` is not touched.
+        unsafe { self.as_mut().get_unchecked_mut() }.deadline = deadline;
         let tick = self.shared.tick_for(deadline);
         let after = {
             let mut locked = self.shared.lock();
             if self.entry.move_expiration(tick) {
                 return;
             }
-            // SAFETY: the lock is that of the only wheel it is ever in. It is pinned, and `drop` takes it out.
+            // SAFETY: the lock is that of the wheel it is in, if it is in one. It is pinned, and `drop` takes it out.
             unsafe { self.shared.register(&mut locked.wheel, tick, &self.entry) }
         };
         self.shared.finish(after);
@@ -67,12 +92,29 @@ impl Timer {
     pub fn is_elapsed(&self) -> bool {
         self.entry.is_fired()
     }
+
+    /// Takes a local timer out of its wheel if that is not the one of this thread. If it is set the next poll or `reset` registers it.
+    fn settle(self: Pin<&mut Self>) {
+        let Some(global) = &self.global else { return };
+        let Some(right) = local::other_wheel(&self.shared, global) else { return };
+        {
+            let mut locked = self.shared.lock();
+            if self.entry.is_registered() {
+                // SAFETY: registered, and `shared` is the wheel it is in.
+                unsafe { locked.wheel.remove(NonNull::from(&self.entry)) };
+            }
+            self.entry.leave();
+        }
+        // SAFETY: nothing is moved out, and `entry` is not touched.
+        unsafe { self.get_unchecked_mut() }.shared = right;
+    }
 }
 
 impl Future for Timer {
     type Output = Result<(), Stopped>;
 
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.as_mut().settle();
         let mut after = After::default();
         let (polled, replaced) = {
             let mut locked = self.shared.lock();
@@ -80,7 +122,8 @@ impl Future for Timer {
                 // Nothing would ever wake the task.
                 return Poll::Ready(Err(Stopped));
             }
-            if let Some(tick) = self.entry.unregistered_tick() {
+            if self.entry.is_new() {
+                let tick = self.shared.tick_for(self.deadline);
                 // SAFETY: as in `reset`.
                 after = unsafe { self.shared.register(&mut locked.wheel, tick, &self.entry) };
             }
@@ -98,7 +141,7 @@ impl Drop for Timer {
         // Under the lock even to look: the wheel may be firing it at this moment. Its waker goes afterwards, with the field.
         let mut locked = self.shared.lock();
         if self.entry.is_registered() {
-            // SAFETY: registered, and only ever with this wheel.
+            // SAFETY: registered, and `shared` is the wheel it is in.
             unsafe { locked.wheel.remove(NonNull::from(&self.entry)) };
         }
     }
@@ -106,6 +149,8 @@ impl Drop for Timer {
 
 impl fmt::Debug for Timer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Timer").field("is_armed", &self.is_armed()).field("is_elapsed", &self.is_elapsed()).finish_non_exhaustive()
+        let mut debug = f.debug_struct("Timer");
+        debug.field("scope", &self.scope()).field("deadline", &self.deadline);
+        debug.field("is_armed", &self.is_armed()).field("is_elapsed", &self.is_elapsed()).finish_non_exhaustive()
     }
 }

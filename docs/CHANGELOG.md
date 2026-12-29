@@ -5,13 +5,20 @@ What each tag changed, newest first.
 ## [Unreleased]
 
 ### Added
-- `gk-snap-timer` (`timer/`), a timer wheel ported from monoio-gatotkaca. Nothing uses it yet, and it is not published (`docs/QA.md`, R95).
+- `gk-snap-timer` (`timer/`): a timer wheel ported from monoio-gatotkaca (`docs/QA.md`, R95), for each thread and for all.
+- `timers::TimerScope`, and `with_scope` on `Sleep`, `Timeout`, `Interval` and `Deadline`: whether the thread that polls it drives a timer, or
+  the runtime's timer thread (R96).
 
 ### Changed
 - The reactor polls with `mio` 1.2.6 instead of `polling` (`docs/QA.md`, R92). Nothing of the interface changed.
-- On Linux a timer may be up to about 1 ms late, where it was some µs: `mio` counts whole milliseconds there (R93).
+- Timers are on timer wheels. Timeouts and deadlines are driven by the thread that polls them, and are late while it computes; sleeps, intervals
+  and timed callbacks by a new thread, `snap-timer` (R96).
+- On Linux a timer may be up to about 2 ms late, where it was some µs: the wheel and `mio` count whole milliseconds (R93, R96).
 - `io` calls `libc` instead of `rustix` on unix (R94).
-- Snap's build on Linux has 10 crates, itself and its members included. `polling`, `rustix` and what only they brought are gone.
+- Snap's build on Linux has 11 crates, itself and its members included. `polling`, `rustix` and what only they brought are gone.
+
+### Removed
+- `io`: `Reactor::insert_timer` and `remove_timer`. `gk-snap-timer` has the timers.
 
 ## [0.1.1] - 2026-12-27
 

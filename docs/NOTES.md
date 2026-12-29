@@ -268,3 +268,17 @@ One thread, Linux, release, the best of 7 rounds of a million. "Map": a `Mutex<B
 | 0 | 46 ns | 39 ns | 21 ns |
 | 1000 | 44 ns | 76 ns | 21 ns |
 | 100000 | 44 ns | 100 ns | 21 ns |
+
+## Local and global timers against the map in the reactor (2026-12-29)
+
+`web-tests/bench`, Linux, 6 rounds, medians. Before: commit d584834.
+
+| | 1 worker, before | after | 12 workers, before | after |
+|---|---|---|---|---|
+| a timeout that does not fire, ns (local) | 137 | 125 | 135 | 125 |
+| 10,000 sleeps: late by, median, µs (global) | 565 | 1165 | 573 | 1177 |
+| the same, 99th percentile, µs | 1143 | 2105 | 1552 | 2123 |
+| a sleep while another task computes: late by, median, µs | 17330 | 18210 | 337 | 1258 |
+| TCP round trip, 1 connection, median, µs | 14.2 | 14.2 | 14.3 | 14.4 |
+
+The added millisecond is the wheel's: it rounds a deadline up to its tick, and epoll then rounds the wait up again.

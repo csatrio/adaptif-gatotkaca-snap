@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 use adaptif_gatotkaca_snap_io::{Parker, Reactor};
 use adaptif_gatotkaca_snap_task::{self as task, AbortHandle, JoinHandle, Runnable, Schedule};
 use adaptif_gatotkaca_threadpool::GkThreadPool;
+use gk_snap_timer::{GlobalTimer, local};
 
 use crate::budget;
 use crate::cancellation::CancellationToken;
@@ -71,6 +72,8 @@ pub(crate) struct Executor {
     pub(crate) shutdown: CancellationToken,
     /// Polled by whoever waits, else by the admin thread.
     pub(crate) reactor: Arc<Reactor>,
+    /// For timers that are not of one thread. Those are driven by the thread's `Parker`, and here after each task.
+    pub(crate) timer: GlobalTimer,
     /// Both pools: built with a pool runtime, so that a refused thread is an error there;
     /// a current-thread runtime builds each at its first use.
     task_pool: OnceLock<GkThreadPool>,
@@ -130,6 +133,7 @@ struct Entry {
 impl Executor {
     pub(crate) fn new(flavor: Flavor, workers: usize, max_blocking: Option<usize>) -> io::Result<Arc<Self>> {
         let reactor = Reactor::new()?;
+        let timer = GlobalTimer::start("snap-timer")?;
         static RUNTIMES: AtomicU64 = AtomicU64::new(1);
         let this = Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -139,6 +143,7 @@ impl Executor {
             max_blocking: max_blocking.unwrap_or(DEFAULT_BLOCKING_THREADS),
             shutdown: CancellationToken::new(),
             reactor: reactor.clone(),
+            timer,
             task_pool: OnceLock::new(),
             blocking_pool: OnceLock::new(),
             queues: Queues::new(workers),
@@ -318,6 +323,9 @@ impl Executor {
                     return;
                 }
                 context::update_worker(|worker| worker.kind = Kind::Idle);
+                if local::process() {
+                    self.share_events(index);
+                }
                 tasks += 1;
                 if tasks == TASKS_BETWEEN_EVENTS {
                     tasks = 0;
@@ -400,6 +408,8 @@ impl Executor {
     /// Runs `work`, which may block. If this thread is a worker it gives its place away first, for the rest of the poll.
     pub(crate) fn block_in_place<R>(&self, work: impl FnOnce() -> R) -> R {
         let Some(worker) = context::worker() else { return work() };
+        // The tasks whose timers this thread drives would wait for as long, too: they are woken, and have them driven by another thread.
+        let _timers = local::suspend();
         if worker.runtime == self.runtime && worker.kind == Kind::Polls {
             // It would wait for as long as this thread blocks.
             if let Some(next) = self.queues.give_up_next(worker.index) {
@@ -457,6 +467,7 @@ impl Executor {
             if let Some(task) = state.queue.pop_front() {
                 drop(state);
                 budget::with_full(|| task.run());
+                local::process();
                 polls += 1;
                 if polls.is_multiple_of(TASKS_BETWEEN_EVENTS) {
                     parker.poll();
@@ -673,6 +684,7 @@ impl Driver<'_> {
         for _ in 0..TASKS_BETWEEN_POLLS {
             let Some(task) = self.0.queues.pop_shared() else { return false };
             budget::with_full(|| task.run());
+            local::process();
         }
         !self.0.queues.shared_is_empty()
     }

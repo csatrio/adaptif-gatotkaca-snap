@@ -3,6 +3,9 @@
 //! A thread that has nothing to do polls the reactor itself while it waits ([`Parker`]), so the thread that sees an event is the one that
 //! handles it. One thread at a time polls; the others sleep. [`Reactor::run`] is the thread of the reactor's own, which steps in when nobody
 //! else has polled for a while.
+//!
+//! A thread with a `Parker` also drives its own timers (`gk_snap_timer::local`), with or without the turn: it waits no longer than until the
+//! first of them.
 
 use std::cell::Cell;
 use std::ptr;
@@ -11,6 +14,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::task::{Wake, Waker};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
+
+use gk_snap_timer::local;
 
 use crate::lock;
 use crate::reactor::Reactor;
@@ -89,15 +94,15 @@ impl Reactor {
     }
 }
 
-/// Lets the thread that made it wait, and polls the reactor meanwhile if nobody else does.
+/// Lets the thread that made it wait, and polls the reactor meanwhile if nobody else does. The thread drives its own timers while it has one.
 ///
 /// While there is one, the reactor's own thread holds back.
 #[derive(Debug)]
 pub struct Parker {
     state: Arc<State>,
     waker: Waker,
-    /// It parks the thread that made it.
-    _thread: std::marker::PhantomData<*const ()>,
+    /// It keeps the parker on the thread that made it, too.
+    _local: local::LocalDriver,
 }
 
 #[derive(Debug)]
@@ -164,7 +169,7 @@ impl Parker {
             woken: AtomicBool::new(false),
             polls: AtomicBool::new(false),
         });
-        Self { waker: Waker::from(state.clone()), state, _thread: std::marker::PhantomData }
+        Self { waker: Waker::from(state.clone()), state, _local: local::enter() }
     }
 
     /// Ends [`park`](Self::park), or keeps the next one from waiting.
@@ -172,13 +177,14 @@ impl Parker {
         &self.waker
     }
 
-    /// Handles the events and timers that are there, unless another thread is at it. Does not wait.
+    /// Handles the events that are there, unless another thread is at it, and the timers of this thread. Does not wait.
     pub fn poll(&self) {
         let reactor = &*self.state.reactor;
         if let Some(mut turn) = reactor.try_lock() {
             let _polling = Polling::start(reactor);
             let _ = turn.react(Some(Duration::ZERO));
         }
+        local::process();
     }
 
     /// Waits until the waker is woken, at most until `deadline`. If it was woken already, only [`poll`](Self::poll)s.
@@ -200,16 +206,15 @@ impl Parker {
             Polled::NotMine => {}
         }
         while !state.take_woken() {
-            match deadline {
-                None => thread::park(),
-                Some(deadline) => {
-                    let left = deadline.saturating_duration_since(Instant::now());
-                    if left.is_zero() {
-                        return;
-                    }
-                    thread::park_timeout(left);
-                }
+            let now = Instant::now();
+            if deadline.is_some_and(|deadline| deadline <= now) {
+                return;
             }
+            match until_next(deadline, now) {
+                None => thread::park(),
+                Some(left) => thread::park_timeout(left),
+            }
+            local::process();
         }
     }
 
@@ -221,17 +226,19 @@ impl Parker {
             if state.reactor.is_stopped() {
                 return Polled::NotMine;
             }
-            let limit = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+            let now = Instant::now();
+            let out_of_time = deadline.is_some_and(|deadline| deadline <= now);
             {
                 let _polling = Polling::start(&state.reactor);
                 state.polls.store(true, Ordering::SeqCst);
                 // Who woke it before that has not notified the poller.
                 if !state.woken.load(Ordering::SeqCst) {
-                    let _ = turn.react(limit);
+                    let _ = turn.react(until_next(deadline, now));
                 }
                 state.polls.store(false, Ordering::SeqCst);
             }
-            if state.take_woken() || limit == Some(Duration::ZERO) {
+            local::process();
+            if state.take_woken() || out_of_time {
                 return Polled::Done;
             }
             if start.elapsed() > HOGGING {
@@ -239,6 +246,12 @@ impl Parker {
             }
         }
     }
+}
+
+/// How long the thread may wait: until `deadline` or its own first timer.
+fn until_next(deadline: Option<Instant>, now: Instant) -> Option<Duration> {
+    let next = [deadline, local::next_wake()].into_iter().flatten().min();
+    next.map(|next| next.saturating_duration_since(now))
 }
 
 /// How a thread's turn at polling ended.

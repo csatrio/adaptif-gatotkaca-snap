@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "in a test, a missing value is the failure")]
 
 use std::collections::HashSet;
+use std::future::Future;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,6 +18,7 @@ use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer};
 use adaptif_gatotkaca_snap::contracts::task::{Spawn, TaskHandle};
 use adaptif_gatotkaca_snap::net::TcpStream;
+use adaptif_gatotkaca_snap::timers::TimerScope;
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapNet, SnapRuntime};
 
 fn config(workers: usize) -> RuntimeConfig {
@@ -272,6 +274,75 @@ fn a_timer_that_is_set_to_an_earlier_time_wakes_its_task_then_and_not_before() {
         thread::sleep(Duration::from_millis(1));
     }
     assert!(deadline.as_mut().poll_expired(cx).is_ready());
+}
+
+/// Remembers the name of the thread it is woken on.
+#[derive(Default)]
+struct WokenOn(Mutex<Option<String>>);
+
+impl Wake for WokenOn {
+    fn wake(self: Arc<Self>) {
+        *self.0.lock().unwrap() = thread::current().name().map(String::from);
+    }
+}
+
+/// Polls `timer` once in a task, and returns the thread that wakes it.
+fn who_wakes(rt: &SnapRuntime, mut timer: impl Future + Unpin + Send + 'static) -> String {
+    let woken = Arc::new(WokenOn::default());
+    let waker = Waker::from(woken.clone());
+    let handle = rt.handle();
+    rt.block_on(rt.handle().spawn(async move {
+        assert!(std::pin::Pin::new(&mut timer).poll(&mut Context::from_waker(&waker)).is_pending());
+        // It stays alive in this task, which something else wakes, on the thread that is asked for.
+        let start = Instant::now();
+        while woken.0.lock().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10), "nobody was woken");
+            adaptif_gatotkaca_runtime::runtime::GatotkacaRuntimeHandle::yield_now(&handle).await;
+        }
+        woken.0.lock().unwrap().take().unwrap()
+    }))
+    .unwrap()
+}
+
+/// A timeout is driven by the thread of its task, a sleep by the timer thread, and each can be told otherwise.
+#[test]
+fn timeouts_are_local_and_sleeps_are_global() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let timer = rt.handle();
+    let time = Duration::from_millis(10);
+    assert_eq!(who_wakes(&rt, timer.sleep(time)), "snap-timer");
+    assert!(who_wakes(&rt, timer.sleep(time).with_scope(TimerScope::Local)).starts_with("snap-task"));
+    assert!(who_wakes(&rt, timer.timeout(time, std::future::pending::<()>())).starts_with("snap-task"));
+    let global = timer.timeout(time, std::future::pending::<()>()).with_scope(TimerScope::Global);
+    assert_eq!(who_wakes(&rt, global), "snap-timer");
+}
+
+/// The thread that drives the timer blocks: whoever takes its place drives it from then on.
+#[test]
+fn a_timeout_is_in_time_while_its_thread_blocks_in_place() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let handle = rt.handle();
+    let (armed, is_armed) = std::sync::mpsc::channel();
+    let start = Instant::now();
+    let waiting = handle.spawn({
+        let timer = handle.clone();
+        async move {
+            let first_poll = std::future::poll_fn(move |_| {
+                let _ = armed.send(());
+                std::task::Poll::<()>::Pending
+            });
+            assert!(timer.timeout(Duration::from_millis(50), first_poll).await.is_err());
+            start.elapsed()
+        }
+    });
+    is_armed.recv().unwrap();
+    let blocking = handle.spawn({
+        let handle = handle.clone();
+        async move { handle.block_in_place(|| thread::sleep(Duration::from_secs(2))) }
+    });
+    let took = rt.block_on(waiting).unwrap();
+    assert!((Duration::from_millis(50)..Duration::from_secs(1)).contains(&took), "{took:?}");
+    rt.block_on(blocking).unwrap();
 }
 
 /// What the interface says of a datagram that does not fit: it is cut to the spare capacity, its rest lost, and without spare capacity it is

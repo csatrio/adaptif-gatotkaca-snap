@@ -1,7 +1,7 @@
 //! Gatotkaca Snap: a desktop-oriented mock runtime for Gatotkaca products, built for short compile times.
 //!
 //! Tasks run on one pool of threads, each of which serves any number of waiting tasks, and blocking calls on another. A thread that has no
-//! task to run, or is in `block_on`, waits for I/O, timers and signals itself, as in smol; one more thread does so when they are all busy.
+//! task to run, or is in `block_on`, waits for I/O and signals itself, as in smol; one more thread does so when they are all busy.
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

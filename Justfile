@@ -99,7 +99,8 @@ miri:
     miri -p gk-snap-timer --test wheel -- does_what_a_plain_map_does; \
     export MIRIFLAGS="$MIRIFLAGS -Zmiri-many-seeds=0..8"; \
     miri -p adaptif-gatotkaca-snap-task --test task; \
-    miri -p gk-snap-timer --test wheel -- --skip does_what_a_plain_map_does
+    miri -p gk-snap-timer --test wheel -- --skip does_what_a_plain_map_does; \
+    miri -p gk-snap-timer --test local
 
 # The same cases on smol's async-net and on `io` (PARITY.md).
 test-parity:

@@ -13,5 +13,7 @@ Scope: `adaptif-gatotkaca-snap-io`. The root `AGENTS.md` applies as well.
 - Whoever holds the `Turn` polls: a thread that waits in a `Parker`, or the one in `Reactor::run` when nobody else does (`driver.rs`, from
   async-io's). Before it waits, a thread with the turn checks `is_stopped`: `stop` notifies the poller once, and it may reach any of them.
   Nothing here starts a thread.
+- **No timers here** (`docs/QA.md`, R96). A `Parker` drives those of its thread (`gk_snap_timer::local`), with or without the turn: whatever
+  waits in it waits no longer than until the first, and calls `local::process` after.
 - Lock order: the table of sources, then the state of a source. Wakers are woken, and dropped, under neither; the turn is still held then, as in smol.
 - `readiness.rs` is the runtime interface's readiness on top of a source; it adds the "ready until cleared" flag and nothing else.

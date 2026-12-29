@@ -45,8 +45,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `src/`: the library, `adaptif-gatotkaca-snap`. `README.md` says what it offers; this file how to develop it.
 - `contracts/`: shared structs and traits. Rules: `contracts/AGENTS.md`.
 - `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
-- `io/`: the reactor, sockets, timers and signals. Rules: `io/AGENTS.md`.
-- `timer/`: the timer wheel, `gk-snap-timer`, with its unsafe code. Nothing uses it yet. Rules: `timer/AGENTS.md`.
+- `io/`: the reactor, sockets and signals. Rules: `io/AGENTS.md`.
+- `timer/`: the timers, `gk-snap-timer`: a timer wheel, for each thread and for all, with its unsafe code. Rules: `timer/AGENTS.md`.
 - `tests/runtime/`, `io/tests/reactor/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
   needs a process of its own (`io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io`, `task` and `timer` have no tests in `src/`.
 - `tokio-shim/`: the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap. Rules: `tokio-shim/AGENTS.md`.
@@ -118,8 +118,10 @@ User decisions (2026-12-26) unless marked otherwise.
 2. **Standard library first, then smol's code adapted to it.** No smol crate is a dependency. What polls the OS is
    `mio` (user, 2026-12-29: `docs/QA.md`, R92). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `task/`, `io/` or `timer/`, which are published on their own.
 3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: two pools of `adaptif-gatotkaca-threadpool`,
-   one for async tasks and one for blocking calls. As in smol, a thread that waits polls for I/O, timers and signals itself, and one
+   one for async tasks and one for blocking calls. As in smol, a thread that waits polls for I/O and signals itself, and one
    admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
+   Timers are not smol's (user, 2026-12-29: `docs/QA.md`, R96): a timer wheel for each thread, driven by its polls, for timeouts of sockets,
+   and one on a timer thread that waits with `mio`, for the rest.
 4. **No unsafe code** unless justified, and then only in a crate made for that purpose: `task/` (adapted from
    `async-task`), `io/`, `timer/` (`docs/QA.md`, R95), and the vendored files of `tokio-shim/`. Every other crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
    `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.

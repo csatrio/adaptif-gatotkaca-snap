@@ -1,12 +1,11 @@
-//! Waits for I/O events and timers, and wakes the tasks that wait for them. Adapted from async-io's `reactor.rs`.
+//! Waits for I/O events, and wakes the tasks that wait for them. Adapted from async-io's `reactor.rs`.
 
-use std::collections::BTreeMap;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::task::Waker;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::driver::Helper;
 use crate::lock;
@@ -34,25 +33,15 @@ pub struct Reactor {
     ticker: AtomicUsize,
     /// Waits, and holds what the poller reports. Who holds the lock is the one that polls.
     waiter: Mutex<Waiter>,
-    /// A thread waits for events, or is about to: it has to be told of an earlier timer.
-    waits: AtomicBool,
     /// How many [`Parker`](crate::Parker)s there are.
     pub(crate) parkers: AtomicUsize,
     /// For the thread in [`run`](Self::run).
     pub(crate) helper: Helper,
     sources: Mutex<Slab<Arc<Source>>>,
-    /// The timers, in the order they fire. The number tells apart those of the same instant.
-    timers: Mutex<Timers>,
     pub(crate) signals: SignalHub,
     /// Set when the runtime begins to shut down: the interface's `register` fails from then on.
     refuses: AtomicBool,
     stopped: AtomicBool,
-}
-
-#[derive(Debug, Default)]
-struct Timers {
-    next: u64,
-    waiting: BTreeMap<(Instant, u64), Waker>,
 }
 
 impl Reactor {
@@ -67,18 +56,16 @@ impl Reactor {
             poller,
             ticker: AtomicUsize::new(0),
             waiter: Mutex::new(waiter),
-            waits: AtomicBool::new(false),
             parkers: AtomicUsize::new(0),
             helper: Helper::default(),
             sources: Mutex::new(Slab::new()),
-            timers: Mutex::default(),
             signals: SignalHub::default(),
             refuses: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
         }))
     }
 
-    /// Ends [`run`](Self::run). Whoever waits for a source is woken and gets an error; a timer is woken and finds the reactor stopped.
+    /// Ends [`run`](Self::run). Whoever waits for a source is woken and gets an error.
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
         self.notify();
@@ -109,7 +96,6 @@ impl Reactor {
         for source in lock(&self.sources).iter() {
             source.drain_into(&mut wakers);
         }
-        wakers.extend(std::mem::take(&mut lock(&self.timers).waiting).into_values());
         self.signals.drain_into(&mut wakers);
         wake_all(wakers);
     }
@@ -151,52 +137,6 @@ impl Reactor {
         source.remove(&self.poller);
         drop(sources);
         drop(removed);
-    }
-
-    // ===== timers =====
-
-    /// Wakes `waker` at `when`, once. The number takes the timer out again.
-    ///
-    /// # Errors
-    ///
-    /// If the reactor has been stopped.
-    pub fn insert_timer(&self, when: Instant, waker: &Waker) -> Result<u64, Stopped> {
-        let mut timers = lock(&self.timers);
-        // Under the lock: `run` clears the timers after it saw the flag.
-        if self.is_stopped() {
-            return Err(Stopped);
-        }
-        timers.next += 1;
-        let id = timers.next;
-        timers.waiting.insert((when, id), waker.clone());
-        let is_first = timers.waiting.first_key_value().is_some_and(|(key, _)| *key == (when, id));
-        drop(timers);
-        // Whoever waits does so until the first timer. Who begins after this sees the new one.
-        if is_first && self.waits.load(Ordering::SeqCst) {
-            self.notify();
-        }
-        Ok(id)
-    }
-
-    /// Takes a timer out. One that has fired is gone already.
-    pub fn remove_timer(&self, when: Instant, id: u64) {
-        let waker = lock(&self.timers).waiting.remove(&(when, id));
-        drop(waker);
-    }
-
-    /// Collects the wakers of the timers that are due. Returns how long to wait for the next one, zero if some were due.
-    fn process_timers(&self, wakers: &mut Vec<Waker>) -> Option<Duration> {
-        let mut timers = lock(&self.timers);
-        let now = Instant::now();
-        // Just after `now`, so that a timer set for exactly `now` is due.
-        let later = timers.waiting.split_off(&(now + Duration::from_nanos(1), 0));
-        let due = std::mem::replace(&mut timers.waiting, later);
-        if due.is_empty() {
-            return timers.waiting.keys().next().map(|(when, _)| when.saturating_duration_since(now));
-        }
-        drop(timers);
-        wakers.extend(due.into_values());
-        Some(Duration::ZERO)
     }
 
     // ===== polling =====
@@ -242,27 +182,13 @@ pub(crate) struct Turn<'a> {
 }
 
 impl Turn<'_> {
-    /// One round: fires timers, waits for events, at most for `limit`, and wakes who waits for them.
+    /// One round: waits for events, at most for `limit`, and wakes who waits for them.
     pub(crate) fn react(&mut self, limit: Option<Duration>) -> io::Result<()> {
         let reactor = self.reactor;
         let mut wakers = Vec::new();
-        // Before the look at the timers.
-        reactor.waits.store(true, Ordering::SeqCst);
-        let next = reactor.process_timers(&mut wakers);
-        let timeout = match (next, limit) {
-            (Some(next), Some(limit)) => Some(next.min(limit)),
-            (next, limit) => next.or(limit),
-        };
         let tick = reactor.ticker.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
-        let waited = self.waiter.wait(timeout);
-        reactor.waits.store(false, Ordering::SeqCst);
-        let result = match waited {
-            Ok(false) => {
-                if timeout != Some(Duration::ZERO) {
-                    reactor.process_timers(&mut wakers);
-                }
-                Ok(())
-            }
+        let result = match self.waiter.wait(limit) {
+            Ok(false) => Ok(()),
             Ok(true) => reactor.dispatch(&self.waiter, tick, &mut wakers),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(()),
             Err(error) => Err(error),

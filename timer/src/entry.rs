@@ -33,7 +33,7 @@ use crate::list::Links;
 const FIRED: u64 = u64::MAX;
 /// Not in the wheel: nothing is set.
 const IDLE: u64 = u64::MAX - 1;
-/// Not in the wheel yet: the first poll registers it, at the tick in `cached_when`.
+/// In no wheel, but set: the next poll registers it. So it begins, and so it is when it leaves one wheel for another.
 const NEW: u64 = u64::MAX - 2;
 /// In the list of what fires in this pass.
 const PENDING_FIRE: u64 = u64::MAX - 3;
@@ -75,9 +75,9 @@ impl Entry {
         }
     }
 
-    /// An entry that its first poll registers for `tick`.
-    pub(crate) fn new(tick: u64) -> Self {
-        Self { state: AtomicU64::new(NEW), cached_when: AtomicU64::new(tick), ..Self::idle() }
+    /// An entry that its first poll registers.
+    pub(crate) fn new() -> Self {
+        Self { state: AtomicU64::new(NEW), ..Self::idle() }
     }
 
     fn state(&self) -> u64 {
@@ -102,9 +102,20 @@ impl Entry {
         self.state() <= PENDING_FIRE
     }
 
-    /// The tick for which the first poll has to register it.
-    pub(crate) fn unregistered_tick(&self) -> Option<u64> {
-        (self.state() == NEW).then(|| self.cached_when())
+    /// Whether a poll has to register it.
+    pub(crate) fn is_new(&self) -> bool {
+        self.state() == NEW
+    }
+
+    /// It has been taken out of its wheel, for another one. What was due counts as fired. Its waker stays. Under the lock.
+    pub(crate) fn leave(&self) {
+        let state = match self.state() {
+            PENDING_FIRE => FIRED,
+            NEVER | PENDING_SILENT => IDLE,
+            tick if tick <= MAX_TICK => NEW,
+            unregistered => unregistered,
+        };
+        self.state.store(state, Relaxed);
     }
 
     /// Sets the expiration of an entry that is in no list. Under the lock.

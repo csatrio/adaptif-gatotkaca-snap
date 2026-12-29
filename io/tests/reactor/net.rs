@@ -7,7 +7,6 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::channel;
 use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
@@ -500,37 +499,6 @@ fn stopping_ends_every_wait() -> io::Result<()> {
     run.join().expect("no panic");
     assert!(waiting.join().expect("no panic").is_err());
     assert!(block_on(read(&first, &mut [0; 8])).is_err());
-    assert!(reactor.insert_timer(Instant::now(), Waker::noop()).is_err());
     assert!(Async::new(&reactor, UdpSocket::bind(("127.0.0.1", 0))?).is_err());
     Ok(())
-}
-
-/// R9 to R11: timers fire in order, not early, and a waker that panics harms nobody.
-#[test]
-fn timers_fire_in_order_and_can_be_removed() {
-    struct Send(std::sync::Mutex<std::sync::mpsc::Sender<(u32, Instant)>>, u32);
-    impl Wake for Send {
-        fn wake(self: Arc<Self>) {
-            let _ = self.0.lock().map(|sender| sender.send((self.1, Instant::now())));
-            assert_ne!(self.1, 1, "on purpose: a waker that panics");
-        }
-    }
-    let (sender, receiver) = channel();
-    let start = Instant::now();
-    let set = |number: u32, millis: u64| {
-        let when = start + Duration::from_millis(millis);
-        let waker = Waker::from(Arc::new(Send(std::sync::Mutex::new(sender.clone()), number)));
-        (when, reactor().insert_timer(when, &waker).expect("it runs"))
-    };
-    // The later ones first: the thread has to be told of an earlier one.
-    let _third = set(3, 60);
-    let removed = set(9, 45);
-    let _second = set(2, 30);
-    let _first = set(1, 10);
-    reactor().remove_timer(removed.0, removed.1);
-    for (number, millis) in [(1, 10), (2, 30), (3, 60)] {
-        let (came, at) = receiver.recv_timeout(PATIENCE).expect("it fires");
-        assert_eq!(came, number);
-        assert!(at >= start + Duration::from_millis(millis));
-    }
 }
