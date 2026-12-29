@@ -40,10 +40,10 @@ check-rust:
 check-contracts:
     test "$(cargo tree -q -p adaptif-gatotkaca-snap-contracts --edges normal,build,dev --target all --prefix none | wc -l)" -eq 1
 
-# That no test is left out in silence: `contracts`, `io` and `task` have `test = false`, so a test or an example in their sources would not
+# That no test is left out in silence: `contracts`, `io`, `task` and `timer` have `test = false`, so a test or an example in their sources would not
 # run, and a file beside a `main.rs` in `tests/` is only a test if that names it.
 check-tests:
-    @found="$(grep -rnE '#\[test\]|cfg\(test\)|^ *//[/!] *```' contracts/src io/src task/src || true)"; \
+    @found="$(grep -rnE '#\[test\]|cfg\(test\)|^ *//[/!] *```' contracts/src io/src task/src timer/src || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  tests of these crates go in tests/:"; echo "$found"; exit 1; }
     @for main in tests/*/main.rs */tests/*/main.rs; do for file in "${main%main.rs}"*.rs; do name="$(basename "$file" .rs)"; \
         [[ "$name" == main ]] || grep -qx "mod $name;" "$main" || { echo "FAIL  $main does not name $file"; exit 1; }; \
@@ -91,9 +91,15 @@ web-baseline mode="normal":
 stress seconds="45":
     scripts/repeat_tests.sh {{ seconds }}
 
-# The unsafe code of `task` under Miri, over several thread schedules. Needs a nightly toolchain with the miri component.
+# The unsafe code of `task` and `timer` under Miri, over several thread schedules. Needs a nightly toolchain with the miri component.
+# The comparison with a map has one thread, so one schedule.
 miri:
-    MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-many-seeds=0..8" cargo +nightly miri test -q -p adaptif-gatotkaca-snap-task --test task --target-dir target/miri
+    export MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check"; \
+    miri() { cargo +nightly miri test -q --target-dir target/miri "$@"; }; \
+    miri -p gk-snap-timer --test wheel -- does_what_a_plain_map_does; \
+    export MIRIFLAGS="$MIRIFLAGS -Zmiri-many-seeds=0..8"; \
+    miri -p adaptif-gatotkaca-snap-task --test task; \
+    miri -p gk-snap-timer --test wheel -- --skip does_what_a_plain_map_does
 
 # The same cases on smol's async-net and on `io` (PARITY.md).
 test-parity:

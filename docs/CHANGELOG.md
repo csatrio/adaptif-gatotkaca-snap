@@ -4,6 +4,9 @@ What each tag changed, newest first.
 
 ## [Unreleased]
 
+### Added
+- `gk-snap-timer` (`timer/`), a timer wheel ported from monoio-gatotkaca. Nothing uses it yet, and it is not published (`docs/QA.md`, R95).
+
 ### Changed
 - The reactor polls with `mio` 1.2.6 instead of `polling` (`docs/QA.md`, R92). Nothing of the interface changed.
 - On Linux a timer may be up to about 1 ms late, where it was some µs: `mio` counts whole milliseconds there (R93).

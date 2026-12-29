@@ -1,0 +1,32 @@
+[package]
+name = "gk-snap-timer"
+description = "The timer wheel of Gatotkaca Snap: millisecond timers that cost the same however many there are. Adapted from tokio's, by way of monoio-gatotkaca."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["timer", "wheel", "async", "timeout", "gatotkaca"]
+categories = ["asynchronous", "data-structures"]
+# Rules for work on the repository, not part of the crate.
+exclude = ["AGENTS.md", "CLAUDE.md"]
+# Nothing uses it yet (docs/QA.md, R95).
+publish = false
+
+# Its tests are in `tests/`. Without these cargo builds and starts two empty runs for it (`just check-tests` sees that they stay empty).
+[lib]
+test = false
+doctest = false
+
+# Unsafe code is allowed here (AGENTS.md, rule 4), so the crate has its own table instead of the workspace's.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+unwrap_used = "deny"
+expect_used = "deny"

@@ -50,6 +50,8 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
   whenever it is woken, and is told when its future is gone.
 - `io/`: the reactor, and the `Parker` with which a thread waits and polls it, adapted from async-io on `mio`: `Async` sockets, timers, signals, and the interface's
   readiness. Only `poller.rs` and `sys.rs` know `mio`. It starts no thread.
+- `timer/`: `gk-snap-timer`, a hashed timer wheel (`TimerWheel`, `Timer`), adapted from tokio's by way of monoio-gatotkaca. It has no
+  dependency and nothing uses it yet: the timers of `io` are in a map.
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. `io` and most of `time` are tokio's files; `sync` is written on std's locks;
   `runtime`, `task`, `net`, `fs` (reading only) and `Sleep` are thin over snap. Nothing depends on it, and `cargo build` leaves it out.
 - `contracts/`: `RuntimeConfig`, `JoinError`, `TaskHandle`, `Spawn`.

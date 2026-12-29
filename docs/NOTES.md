@@ -258,3 +258,13 @@ desktop's programs open.
 
 One connection is faster beyond the spread; with 64 the difference is within it. Timers are later, as decided (R93). The figures for timers and for
 crates in the sections above are those of `polling`. The build times were not measured again.
+
+## The timer wheel against a map (2026-12-29)
+
+One thread, Linux, release, the best of 7 rounds of a million. "Map": a `Mutex<BTreeMap<(Instant, u64), Waker>>`, as in `io`.
+
+| Other timers | Wheel: set and drop | Map: set and drop | Wheel: reset and disarm |
+|---|---|---|---|
+| 0 | 46 ns | 39 ns | 21 ns |
+| 1000 | 44 ns | 76 ns | 21 ns |
+| 100000 | 44 ns | 100 ns | 21 ns |

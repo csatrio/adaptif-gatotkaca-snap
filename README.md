@@ -103,7 +103,7 @@ What is missing is an error of the compiler, not a surprise at run time, with on
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
 - **No TLS.** `SnapNet` has no TLS acceptor; an application puts a TLS library over a `TcpStream`.
 - **Both thread pools:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
-- **No unsafe code**, except in the crates made for it, `task/` and `io/`, and in the files of tokio in `tokio-shim/`.
+- **No unsafe code**, except in the crates made for it, `task/`, `io/` and `timer/`, and in the files of tokio in `tokio-shim/`.
 
 ## Workspace
 
@@ -112,6 +112,7 @@ What is missing is an error of the compiler, not a surprise at run time, with on
 | `adaptif-gatotkaca-snap` | `.` | the library |
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, standard library only |
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
+| `gk-snap-timer` | `timer/` | a timer wheel, adapted from tokio's; not used yet, nor published |
 | `tokio` (not on crates.io) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap |
 | `adaptif-gatotkaca-snap-io` | `io/` | sockets, timers and signals, adapted from async-io and async-net |
 

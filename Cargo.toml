@@ -1,6 +1,6 @@
 [workspace]
-members = ["contracts", "io", "task", "tokio-shim"]
-# Without the shim: nothing of snap needs it.
+members = ["contracts", "io", "task", "timer", "tokio-shim"]
+# Without the shim and `timer`: nothing of snap needs them.
 default-members = [".", "contracts", "io", "task"]
 resolver = "3"
 
