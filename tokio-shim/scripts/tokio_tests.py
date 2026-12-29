@@ -3,8 +3,8 @@
 
     python3 -I tokio-shim/scripts/tokio_tests.py <directory>    # writes the crate there
 
-They are taken from the sources of tokio and tokio-test that cargo has unpacked, so that no copy of them is kept here. What is changed:
-`#[tokio::test]`, which needs tokio's macros, becomes `#[test]` with a runtime, and the calls in REPLACE. Left out are the tests that use what
+They are taken from the sources of tokio and tokio-test that cargo has unpacked, so that no copy of them is kept here. What is changed
+are the calls in REPLACE. Left out are the tests that use what
 the shim lacks on purpose (MISSING), and those in SKIP, each with its reason.
 """
 import glob
@@ -19,11 +19,12 @@ FILES = """sync_notify sync_oneshot sync_mpsc sync_semaphore_owned sync_errors t
 join_handle_panic rt_basic rt_common rt_worker_index task_yield_now udp uds_stream tcp_echo tcp_shutdown duplex_stream io_async_read
 io_buf_reader io_buf_writer io_chain io_copy io_copy_buf io_join io_lines io_mem_stream io_read
 io_read_buf io_read_exact io_read_int io_read_line io_read_to_end io_read_to_string io_read_until io_repeat io_sink io_split io_take
-io_util_empty io_write io_write_all io_write_all_buf io_write_buf io_write_int""".split()
+io_util_empty io_write io_write_all io_write_all_buf io_write_buf io_write_int macros_join macros_pin macros_rename_test macros_select
+macros_test macros_try_join task_local""".split()
 
 # What gatotkaca-web does not need, and the shim therefore does not have. A test that uses one of these is left out.
 MISSING = [
-    r"(select|join)!|yield_defers_until_park_inner|(?<!std::)sync::Barrier|sync::watch|LocalSet|start_paused|time::pause|[^_]advance\(ms|stream_with_interval",
+    r"yield_defers_until_park_inner|(?<!std::)sync::Barrier|sync::watch|LocalSet|start_paused|time::pause|[^_]advance\(ms|stream_with_interval",
     r"\.(try_)?reserve(_many)?\(|\.try_reserve_owned\(|\.(recv|poll_recv)_many\(|\.(blocking_\w+|send_timeout|max_capacity|downgrade)\(",
     r"rx\.(is_closed|is_empty|len|is_terminated)\(|\.(merge|split)\(|\.notified_owned\(",
     r"handle(\(\))?\s*\.block_on\(|\.(peek|poll_peek|try_peek)\w*\(|tokio::fs|TrackPolls|\.on_thread_\w+\(|\.name\(|zero_linger",
@@ -75,13 +76,6 @@ SUPPORT = """
 #[allow(dead_code)]
 mod snap_support {
     use std::io;
-    pub fn block_on<F: std::future::Future>(threads: Option<usize>, future: F) -> F::Output {
-        let mut builder = match threads {
-            None => tokio::runtime::Builder::new_current_thread(),
-            Some(threads) => { let mut b = tokio::runtime::Builder::new_multi_thread(); b.worker_threads(threads); b }
-        };
-        builder.enable_all().build().unwrap().block_on(future)
-    }
     pub fn bind_udp(addr: impl std::net::ToSocketAddrs) -> io::Result<tokio::net::UdpSocket> {
         tokio::net::UdpSocket::from_std(std::net::UdpSocket::bind(addr)?)
     }
@@ -123,7 +117,8 @@ def source(name):
     sys.exit(f"FAIL  no sources of {name}: cargo has not fetched them")
 
 
-ATTRIBUTE = re.compile(r"^(\s*)#\[(?:(test)|(?:tokio::test|maybe_tokio_test)(?:\((.*)\))?)\]\s*$")
+ATTRIBUTE = re.compile(r"^(\s*)#\[(?:test|(?:tokio::test|maybe_tokio_test)(?:\(.*\))?)\]\s*$")
+FUNCTION = re.compile(r"\s*(pub )?(async )?fn ")
 
 
 def without_inner_attributes(text):
@@ -138,7 +133,7 @@ def without_inner_attributes(text):
 
 
 def convert(name, text):
-    """`text` without the skipped tests, and with a plain `#[test]` on the others."""
+    """`text` without the skipped tests."""
     skip = dict(SKIP.get(name, {}))
     lines, out, at, ran, left = text.splitlines(), [], 0, 0, 0
     while at < len(lines):
@@ -147,11 +142,12 @@ def convert(name, text):
             out.append(lines[at])
             at += 1
             continue
-        indent, plain, options = attribute.groups()
-        end = next(i for i in range(at, len(lines)) if lines[i].rstrip() == indent + "}")
+        indent = attribute.group(1)
+        head = next(i for i in range(at + 1, len(lines)) if FUNCTION.match(lines[i]))
+        # A test may stand on one line.
+        end = head if lines[head].endswith("}") else next(i for i in range(head, len(lines)) if lines[i].rstrip() == indent + "}")
         body = lines[at + 1 : end + 1]
-        head = next(i for i, line in enumerate(body) if re.match(r"\s*(async )?fn ", line))
-        test = re.search(r"fn ([$\w]+)", body[head]).group(1)
+        test = re.search(r"fn ([$\w]+)", lines[head]).group(1)
         at = end + 1
         whole = "\n".join(lines[at - len(body) - 1 : at])
         if skip.pop(test, None) or any(re.search(missing, whole) for missing in [*MISSING, MISSING_IN.get(name, "$.")]):
@@ -160,20 +156,10 @@ def convert(name, text):
                 out.pop()
             continue
         ran += 1
-        if not plain:
-            open_at = next(i for i in range(head, len(body)) if body[i].rstrip().endswith("{"))
-            threads = "None"
-            if "multi_thread" in (options or ""):
-                count = re.search(r"worker_threads = (\d+)", options)
-                threads = f"Some({count.group(1) if count else 4})"
-            body[head] = body[head].replace("async fn", "fn", 1)
-            body[open_at] += f" crate::snap_support::block_on({threads}, async move {{"
-            body[-1] = indent + "}) }"
-        out += [indent + "#[test]"] + body
+        out += [lines[at - len(body) - 1], *body]
     if skip:
         sys.exit(f"FAIL  {name}: SKIP names tests that are not there: {' '.join(skip)}")
     text = re.sub(HELPERS, "", "\n".join(out), flags=re.M | re.S)
-    text = re.sub(r"^use tokio::test as maybe_tokio_test;$", "", text, flags=re.M)
     # Assertions about types that the shim does not have.
     text = re.sub(r"^impl<.*> Assert\w+ for mpsc::(Permit|PermitIterator|WeakSender|WeakUnboundedSender)<.*\{\}$", "", text, flags=re.M)
     for pattern, by in REPLACE:
@@ -192,7 +178,7 @@ def main(directory):
         if not path.exists() or path.read_text() != text:
             path.write_text(text)
 
-    features = 'features = ["io-util", "net", "rt-multi-thread", "sync", "time"]'
+    features = 'features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"]'
     package = 'version = "0.0.0"\nedition = "2021"\npublish = false\n'
     write(
         "Cargo.toml",

@@ -21,6 +21,7 @@ doctest = false
 default = []
 fs = ["adaptif-gatotkaca-tokio-shim/fs"]
 io-util = ["adaptif-gatotkaca-tokio-shim/io-util"]
+macros = ["adaptif-gatotkaca-tokio-shim/macros"]
 net = ["adaptif-gatotkaca-tokio-shim/net"]
 rt = ["adaptif-gatotkaca-tokio-shim/rt"]
 rt-multi-thread = ["rt", "adaptif-gatotkaca-tokio-shim/rt-multi-thread"]

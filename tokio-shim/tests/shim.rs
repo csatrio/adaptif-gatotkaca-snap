@@ -224,6 +224,28 @@ fn spawning_needs_a_runtime() {
     drop(tokio::spawn(async {}));
 }
 
+// ===== macros: tokio's own tests of them run too, but not of this flavour =====
+
+#[cfg(feature = "macros")]
+#[tokio::test(flavor = "local")]
+async fn a_test_of_the_local_flavour_spawns_what_is_not_send() {
+    let shared = std::rc::Rc::new(3);
+    let theirs = shared.clone();
+    let task = tokio::task::spawn_local(async move { *theirs });
+    let limit = tokio::time::sleep(Duration::from_secs(5));
+    let output = tokio::select! {
+        output = task => output.unwrap(),
+        () = limit => panic!("the task did not run"),
+    };
+    assert_eq!(output, *shared);
+}
+
+#[test]
+#[should_panic(expected = "multi_thread is not supported for LocalRuntime")]
+fn a_local_runtime_has_no_pool() {
+    drop(tokio::runtime::Builder::new_multi_thread().build_local(tokio::runtime::LocalOptions::default()));
+}
+
 // ===== sockets =====
 
 #[test]

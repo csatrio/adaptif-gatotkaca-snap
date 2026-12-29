@@ -59,7 +59,7 @@ test-rust:
 
 # The shim with each of its features alone.
 check-shim:
-    for feature in fs io-util net rt rt-multi-thread sync time; do \
+    for feature in fs io-util macros net rt rt-multi-thread sync time; do \
         cargo clippy -q -p tokio --features "$feature" --message-format=short -- -D warnings; \
     done
 

@@ -11,7 +11,7 @@ publish = false
 
 [dev-dependencies]
 adaptif-gatotkaca-snap = { path = "../.." }
-# All but `http3` and `hickory-dns`, which need tokio's feature `macros` (docs/QA.md, R90), and `native-tls`, which needs OpenSSL on Linux.
+# All but `http3` and `hickory-dns`, which need more of tokio than the shim has (docs/QA.md, R90), and `native-tls`, which needs OpenSSL on Linux.
 reqwest = { version = "0.13.5", features = [
     "blocking", "brotli", "cookies", "deflate", "form", "gzip", "json", "multipart", "query", "socks", "stream", "zstd",
 ] }

@@ -18,6 +18,8 @@ What each tag changed, newest first.
 - `contracts::socket`, with `SocketOptions` for TCP, UDP and Unix sockets, and `net::ApplyOptions` to set them on any socket (R102). In `io`: `listen_tcp`,
   `bind_udp`, `listen_unix`, `bind_unix_datagram`, `open_tcp`, `open_unix`, `start_unix`, `accept_tcp`, `time_limits`, `Reactor::with_timers`.
 - `contracts::error::SnapError`: every error that snap's own code makes (R103).
+- `tokio-shim`: tokio's macros. `select!`, `join!`, `try_join!`, `#[tokio::main]` and `#[tokio::test]` by the new feature `macros`, `task_local!` by `rt`; also
+  `runtime::Builder::build_local` (R106). `just test-tokio` runs 498 of tokio's tests, 101 more, with their own `#[tokio::test]`.
 - `JoinError::refusal`: why there was no thread for a task that was cancelled for that; also its `source`, and in its text. `task`:
   `Runnable::refuse`.
 

@@ -99,13 +99,13 @@ cargo update tokio adaptif-gatotkaca-snap    # an existing Cargo.lock still name
 cargo tree -i tokio                          # must show one version, which ends in +snap.3
 ```
 
-If it still shows the real one, a crate asks for a feature of tokio that the shim lacks. It has `fs`, `io-util`, `net`, `rt`,
+If it still shows the real one, a crate asks for a feature of tokio that the shim lacks. It has `fs`, `io-util`, `macros`, `net`, `rt`,
 `rt-multi-thread`, `sync` and `time`.
 
 What is missing is an error of the compiler, not a surprise at run time, with one exception, the last of these:
 
-- `macros`: no `#[tokio::main]`, `#[tokio::test]`, `select!` or `join!`. Therefore not `reqwest`'s features `http3` and `hickory-dns` either;
-  its others work.
+- The macros are all there, but `#[tokio::main]` and `#[tokio::test]` take only the options `flavor`, `worker_threads` and `crate`.
+- `reqwest`'s features `http3` and `hickory-dns` do not compile: they need `watch::error::SendError` and `JoinSet`. Its others work.
 - `tokio::fs::File` only reads, which is what a request's body needs.
 - On Windows, opening a named pipe (`reqwest`'s `windows_named_pipe`) gives the error `Unsupported`.
 

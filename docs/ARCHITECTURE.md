@@ -83,7 +83,7 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. The API is in `adaptif-gatotkaca-tokio-shim`, a crate of a repository of its own that
   knows no runtime: `io`, `sync`, and `runtime`, `task`, `net`, `time` and `fs` (reading only), generic over traits. `Backend` implements those
   on `SnapHandle` (`runtime_impl.rs`, `task_impl.rs`, `net_impl.rs`), and `tokio!` writes tokio's modules with it, as type aliases and thin
-  functions. The linker joins the budget of that crate to snap's. Nothing depends on `tokio-shim`, and `cargo build` leaves it out:
+  functions, and exports its macros. The feature `macros` brings `tokio-macros` and `syn` 3 (`docs/QA.md`, R106). The linker joins the budget of that crate to snap's. Nothing depends on `tokio-shim`, and `cargo build` leaves it out:
 
   ```text
   application ──> tokio (tokio-shim/) ──> adaptif-gatotkaca-tokio-shim ──> bytes, pin-project-lite
