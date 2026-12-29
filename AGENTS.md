@@ -98,6 +98,47 @@ the session by reading it. Find the academy with `git config --get gatotkaca.aca
 finds sections for a task. Before porting code from another project, read `<academy>/general/modernization/porting.md`.
 This file and the nested one decide the rules; a page never outranks them.
 
+## Bug hunting
+
+Rule 15 says when. A round covers every crate, and looks for four things: locks, races, use after free, silent failures.
+
+**Method**
+
+1. Read the academy's `rust/silent-failure-hunter.md` with `general/silent-failure-hunter.md`, and `rust/concurrency/lock-free-reviewer.md`;
+   `general/code-simplifier.md` for the fixes.
+2. Read the files below whole, not by search. For each pair of operations that can overlap, walk both orders.
+3. A suspect becomes a bug with a test that fails or hangs on the code as it is. Write that test first, with a time limit, so that a hang is a
+   failure. What was only read, and not reproduced, is reported as such.
+4. Fix it, see the test pass, and run `just verify`, `just check-cross`, `just stress`, and the recipe of each crate that was touched ("Commands").
+5. A bug gets its line in `docs/CHANGELOG.md`, and a row in `docs/GOTCHAS.md` if its symptom is far from its cause; one that smol has, too, in
+   `PARITY.md` (rule 13). What stays open goes to `docs/TODO.md`.
+
+**Where to look**
+
+| Area | Files | Ask |
+|---|---|---|
+| Task state and memory | `task/src/raw.rs`, `cell.rs`, `local.rs` | who owns the future, the output and the awaiter in each state; who frees |
+| Timer wheel | `timer/src/entry.rs`, `list.rs`, `wheel.rs`, `level.rs`, `timer.rs` | does an entry leave its wheel before it goes; is every access under the lock of that wheel |
+| Timer threads | `timer/src/driver.rs`, `global.rs`, `local.rs` | does whoever waits hear of an earlier timer; what ends the thread |
+| Reactor | `io/src/reactor.rs`, `source.rs`, `driver.rs`, `readiness.rs` | is every waiter armed, woken or told of an error; what runs under `sources` |
+| Descriptors and signals | `io/src/poller.rs`, `sys.rs`, `connect.rs`, `signals.rs` | does the source leave the poller before it is closed; is the handler async-signal-safe |
+| Scheduling | `src/executor.rs`, `queues.rs`, `block_on.rs`, `context.rs` | who runs a task that was just queued, for each `Kind` of thread and both flavours |
+| Shutdown | `src/runtime.rs`, `executor.rs` (`stop`, `drain`), `cancellation.rs` | is every task dropped and every waiter woken, also one that comes while it runs |
+| The shim | `tokio-shim/src/sync/`, `net/`, `fs.rs`, `task/` | permits given back, wakers of dropped futures; the files copied from tokio only by `just check-vendored` |
+
+**What earlier rounds taught** (2026-12-29). Keep to these in new code, and look for breaches first:
+
+- **A waker is foreign code.** Take it out under the lock, and wake or drop it after every lock is released. Once the queues are closed, waking
+  a task drops it on the spot, with its sockets and timers.
+- **A waker may panic, when woken and when dropped.** One that does must not stop the others, a thread that others depend on, or a shutdown.
+- **"Another thread looks at the queue next" holds for one kind of thread only.** Leave out a wake-up for exactly that `Kind`, never for "any
+  worker". A new kind of thread, or a new use of one, needs each match on `Kind` looked at again.
+- **What was queued for a thread that never starts is cancelled.** Starting a thread, or a pool, can fail, and a job can be dropped by a pool that
+  was shut down.
+- **A wait that was refused leaves nothing behind.** A waker that stays makes the next one believe that the poller was asked. If asking again
+  fails for those who still wait, wake them: they get the error.
+- **`let _ =`, `.ok()` and `drop(...)` of a result say in a comment who else hears of the failure**, or why nobody needs to.
+
 ## Tools
 
 `rg` and `fd` to search, `jq` and `yq` for one field of a manifest, `git --no-pager diff --stat` before a whole diff,
@@ -146,3 +187,5 @@ User decisions (2026-12-26) unless marked otherwise.
 14. **No CI workflow.** GitHub Actions is strictly forbidden in this repository, and so is the configuration of any other
     hosted CI (user, 2026-12-27): no `.github/workflows/`, no file that makes a service build or test a push. The gates are
     the `just` recipes, run on our own machines.
+15. **Hunt for bugs in every crate** (user, 2026-12-29), as "Bug hunting" says: when asked, and before a release. A change to one of the areas
+    in its table is checked against that row and the lessons before the work is called done.
