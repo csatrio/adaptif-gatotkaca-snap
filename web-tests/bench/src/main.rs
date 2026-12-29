@@ -80,7 +80,7 @@ mod snap {
                 let (server, _) = listener.accept().await?;
                 client.set_nodelay(true)?;
                 server.set_nodelay(true)?;
-                all.push((client, server));
+                all.push((client.into(), server.into()));
             }
             Ok(all)
         }

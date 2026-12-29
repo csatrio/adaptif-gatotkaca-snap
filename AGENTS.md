@@ -47,6 +47,7 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
 - `io/`: the reactor, sockets and signals. Rules: `io/AGENTS.md`.
 - `timer/`: the timers, `gk-snap-timer`: a timer wheel, for each thread and for all, with its unsafe code. Rules: `timer/AGENTS.md`.
+- `src/net/`: the sockets, a file for each kind. A method named as in std gets a step in `tests/runtime/as_std/scenarios.rs`, which runs on std and on snap.
 - `tests/runtime/`, `io/tests/reactor/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
   needs a process of its own (`io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io`, `task` and `timer` have no tests in `src/`.
 - `tokio-shim/`: the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap. Rules: `tokio-shim/AGENTS.md`.
@@ -122,6 +123,7 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 | Timer threads | `timer/src/driver.rs`, `global.rs`, `local.rs` | does whoever waits hear of an earlier timer; what ends the thread |
 | Reactor | `io/src/reactor.rs`, `source.rs`, `driver.rs`, `readiness.rs` | is every waiter armed, woken or told of an error; what runs under `sources` |
 | Descriptors and signals | `io/src/poller.rs`, `sys.rs`, `connect.rs`, `signals.rs` | does the source leave the poller before it is closed; is the handler async-signal-safe |
+| Calls with a limit | `src/net/shared.rs` | does the limit count from the start of the call; does a duplicate share it; who wakes a call whose limit is over, or whose runtime ended |
 | Buffers | `io/src/buf.rs`, `src/fs.rs` (`with_spare`, `fill_spare`) | is a byte counted that nobody wrote; what does the buffer hold after an error |
 | Scheduling | `src/executor.rs`, `queues.rs`, `block_on.rs`, `context.rs` | who runs a task that was just queued, for each `Kind` of thread and both flavours |
 | Shutdown | `src/runtime.rs`, `executor.rs` (`stop`, `drain`), `cancellation.rs` | is every task dropped and every waiter woken, also one that comes while it runs |
@@ -187,7 +189,7 @@ User decisions (2026-12-26) unless marked otherwise.
     cases may be borrowed; that repository is never edited from here. Do not add a tokio API or a feature that this target
     does not need, unless the user asks. Asked for (user, 2026-12-27): what `reqwest` needs to build and run (`docs/QA.md`, R90).
 12. **Networking follows smol to the letter**: the behaviour of `async-io` and `async-net`, quirks included. Only what the
-    runtime interface demands may sit on top, and `mio` underneath (rule 2). A difference needs the user's decision, recorded in `docs/QA.md`.
+    runtime interface demands may sit on top, and `mio` underneath (rule 2). The calls of `src/net/` that are named as in std follow std instead (user, 2026-12-29: `docs/QA.md`, R101). A difference needs the user's decision, recorded in `docs/QA.md`.
 13. **Port the features, not the bugs** (user, 2026-12-26), networking included. A bug found in the original is fixed here, gets
     its row in `PARITY.md` with what goes wrong there, and is named in the report. In doubt whether it is a bug: ask.
 14. **No CI workflow.** GitHub Actions is strictly forbidden in this repository, and so is the configuration of any other

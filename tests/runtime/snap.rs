@@ -20,9 +20,11 @@ use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use adaptif_gatotkaca_runtime::task_local::GatotkacaTaskLocal;
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer};
 use adaptif_gatotkaca_snap::contracts::task::{Spawn, TaskHandle};
-use adaptif_gatotkaca_snap::net::TcpStream;
 use adaptif_gatotkaca_snap::timers::TimerScope;
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapHandle, SnapNet, SnapRuntime, task_local};
+
+/// What the interface hands out.
+type TcpStream = <SnapNet as GatotkacaNet>::TcpStream;
 
 fn config(workers: usize) -> RuntimeConfig {
     RuntimeConfig { worker_threads: NonZeroUsize::new(workers), max_blocking_threads: NonZeroUsize::new(4) }
@@ -206,7 +208,7 @@ fn shutting_a_stream_down_twice_is_no_error() {
     {
         let (client, server) = std::os::unix::net::UnixStream::pair().unwrap();
         let socket = adaptif_gatotkaca_snap_io::Async::new(rt.handle().reactor(), client).unwrap();
-        let mut client = adaptif_gatotkaca_snap::net::UnixStream::new(socket);
+        let mut client = <SnapNet as GatotkacaNet>::UnixStream::new(socket);
         drop(server);
         rt.block_on(async {
             client.shutdown().await.unwrap();
@@ -410,7 +412,7 @@ fn a_stream_is_read_into_the_free_room_of_a_buffer() {
     let handle = rt.handle();
     let (mut client, server) = pair(&rt, &SnapNet::new(&handle));
     let test = async {
-        let mut server = server;
+        let server = server;
         let mut buf = BytesMut::with_capacity(64);
         buf.extend_from_slice(b"old ");
         let place = buf.as_ptr();
@@ -460,7 +462,7 @@ fn a_stream_is_read_into_the_free_room_of_a_buffer() {
 fn a_read_that_is_dropped_while_it_waits_loses_nothing() {
     let rt = SnapRuntime::new(&config(1)).unwrap();
     let handle = rt.handle();
-    let (mut client, mut server) = pair(&rt, &SnapNet::new(&handle));
+    let (mut client, server) = pair(&rt, &SnapNet::new(&handle));
     let test = async {
         let mut buf = BytesMut::from(&b"kept "[..]);
         buf.reserve(32);

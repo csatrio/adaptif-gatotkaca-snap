@@ -12,6 +12,11 @@ What each tag changed, newest first.
 - `read_buf` and `poll_read_buf` on streams and their read halves, `recv_buf` and `recv_buf_from` on datagram sockets, `read_buf` and
   `read_buf_at` on `fs::File`: into a `BytesMut` (on sockets any `BufMut`), without zeroing and without a copy (`docs/QA.md`, R98). In `io`
   the functions beneath: `recv_buf`, `recv_buf_from`, `recv_buf_from_unix`, `read_buf`, `read_buf_at`.
+- The sockets of `net` have the methods of std's, `async` where they can wait, and are made by `bind`, `connect`, `pair`, `unbound` and `from_std` of their own
+  (`docs/QA.md`, R101). Also: `Clone`, `try_clone`, `into_std`, limits of time, `set_nonblocking`, `readable`, `writable` and their `poll_` forms, `AsFd` or
+  `AsSocket`.
+- `contracts::socket`, with `SocketOptions` for TCP, UDP and Unix sockets, and `net::ApplyOptions` to set them on any socket (R102). In `io`: `listen_tcp`,
+  `bind_udp`, `listen_unix`, `bind_unix_datagram`, `open_tcp`, `open_unix`, `start_unix`, `accept_tcp`, `time_limits`, `Reactor::with_timers`.
 - `JoinError::refusal`: why there was no thread for a task that was cancelled for that; also its `source`, and in its text. `task`:
   `Runnable::refuse`.
 
@@ -20,6 +25,14 @@ What each tag changed, newest first.
 - Timers are on timer wheels. Timeouts and deadlines are driven by the thread that polls them, and are late while it computes; sleeps, intervals
   and timed callbacks by a new thread, `snap-timer` (R96).
 - On Linux a timer may be up to about 2 ms late, where it was some µs: the wheel and `mio` count whole milliseconds (R93, R96).
+- **Breaking:** `net::TcpStream`, `TcpListener`, `UdpSocket` and the Unix ones are the sockets in the shape of std's. What `SnapNet` makes is the same socket in the shape of the
+  interface (`net::AsInterface`), with the calls it had. Whoever names the type of such a socket writes `<SnapNet as GatotkacaNet>::TcpStream`, or turns it into the other
+  with `into()`. An error of the compiler says where.
+- **Breaking:** `Stream::socket` gives the `Async` itself, not an `Arc` of it. In `io`, `bind_tcp` takes `&SocketOptions` and a backlog; `ListenConfig`, `TcpOption` and
+  `set_tcp_option` are gone, and `SocketOptions` does their work.
+- A TCP connection within the machine is not waited for, as it is there when `connect` returns (unix), and on Linux and FreeBSD an accepted or opened socket is non-blocking from the
+  start: about four system calls less for each connection, counted with strace.
+- On Windows the `backlog` of a listener counts.
 - `io` calls `libc` instead of `rustix` on unix (R94).
 - `adaptif-gatotkaca-runtime` 0.7.0 and `adaptif-gatotkaca-threadpool` 0.5.0 (`docs/QA.md`, R100). `BlockingExecutor` is now in
   `adaptif-gatotkaca-threadpool-interface`, so whoever calls `blocking_pool()` takes the trait from there.
@@ -33,6 +46,8 @@ What each tag changed, newest first.
 - `io`, on Windows: `recv_cut` and `recv_from_cut` take a `BufMut` instead of a slice.
 
 ### Fixed
+- A message for a Unix datagram socket that was full, from one that is not connected to it, was tried again without a pause until there was room: tens of thousands of times a
+  second, at the cost of a whole CPU. smol does the same (`PARITY.md`, N15).
 - A shutdown could hang for ever if a task held a socket that another task waited for: the socket woke that task under a lock of the
   reactor, and the task was dropped right there, with a socket of its own.
 - On a current-thread runtime a local task (`spawn_local`) that woke another task did not wake the thread in `block_on`, which slept on.

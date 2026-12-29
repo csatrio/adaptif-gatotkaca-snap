@@ -330,3 +330,21 @@ a program that spawns one task, with the least and the most in brackets. Load be
 
 On 2026-12-27 snap took 4.23 s in debug and 5.00 s in release, while tokio and smol took about what they take here. With everything in sccache
 snap is still the slowest: its crates are local paths here, which sccache does not keep.
+
+## Sockets in the shape of std's (2026-12-29)
+
+The Linux machine, 12 workers. `base` is commit `249ab21`, the two in turns, medians with the least and the most. Lower is better.
+
+| | base | now |
+|---|---|---|
+| send and read 64 bytes, a buffer of 16 KiB, µs (7 rounds) | 9.87 (9.46–12.0) | 9.91 (8.91–10.2) |
+| the same, 1 MiB (7) | 9.41 (8.92–9.77) | 9.45 (9.30–10.4) |
+| TCP round trip, 1 connection, median, µs (7) | 14.5 (14.4–14.5) | 14.4 (14.3–14.4) |
+| time per round trip, 64 connections together, µs (7) | 6.74 (5.10–10.0) | 6.29 (5.77–7.50) |
+| connect, accept and close, µs (25, in a network of its own) | 52.1 (49.4–56.6) | 49.4 (46.3–54.3) |
+
+No difference is outside the spread. That to connect was the same in an earlier run (54.0 and 51.2). tokio needs 50.0 (47.3–56.0) for it. By strace, on one worker, 2100 connections took
+4200 fewer `ioctl`, 2318 fewer `epoll_ctl` and 3070 fewer `epoll_wait`, and 2100 `getpeername` in the place of as many `getsockopt`.
+
+The calls beside each other in one task, sending 64 bytes and reading them, the medians of two runs in ns: `poll_write` and `poll_read` of the interface 9293 and 9326,
+`write_all` and `read` 9631 and 9204, std's own calls on the same non-blocking sockets 9681 and 9332. So the shape costs nothing that shows beside the system calls.

@@ -9,7 +9,11 @@ Scope: `adaptif-gatotkaca-snap-io`. The root `AGENTS.md` applies as well.
   semantics: every wait that begins has to call `Poller::arm`, which registers the source again and so asks for the state of the moment.
   Never leave that out because the source "is registered already": what was ready before is then not reported.
 - **Unsafe is allowed here**, with a `// SAFETY:` comment on every block. Keep it out of `reactor.rs`: the calls that need it are in
-  `buf.rs`, `poller.rs`, `source.rs`, `connect.rs`, `signals.rs` and `sys.rs`.
+  `buf.rs`, `poller.rs`, `source.rs`, `socket.rs`, `connect.rs`, `options.rs`, `signals.rs` and `sys.rs`.
+- **`options.rs` sets the options of `contracts::socket`.** The numbers are `libc`'s and `windows-sys`'s. An option gets a line in each `match`, and a case in
+  `tests/reactor/options.rs`, which reads it back. Those that need a right are only read back as root of a namespace:
+  `unshare -rn sh -c 'ip link set lo up; cargo test --offline -p adaptif-gatotkaca-snap-io --test reactor options'`. `connect.rs` takes the steps of std's
+  `bind` with the options in between; without an option it calls std's.
 - **`buf.rs` receives into memory that was never written** (`docs/QA.md`, R98). A buffer's length grows by the count that the system returned,
   and by nothing else. A `BufMut` is foreign code: call it under no lock. A `Vec` without room makes some as a `BufMut`, where the interface
   wants none: the library's `with_spare` sees to that.

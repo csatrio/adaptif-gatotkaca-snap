@@ -25,7 +25,7 @@ pub use connect::{bind_tcp, bind_udp, listen_tcp, open_tcp};
 #[cfg(unix)]
 pub use connect::{bind_unix_datagram, listen_unix, open_unix, start_unix};
 pub use driver::Parker;
-pub use options::{ApplyOptions, AsSocketHandle};
+pub use options::{ApplyOptions, AsSocketHandle, time_limits};
 pub use reactor::{Reactor, Stopped};
 pub use readiness::{Readiness, Registration};
 pub use signals::SignalListener;

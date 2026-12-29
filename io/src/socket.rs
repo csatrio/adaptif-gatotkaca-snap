@@ -25,7 +25,7 @@ mod sealed {
 use sealed::Sealed;
 
 /// The sockets of std that [`Async`] takes.
-pub trait Socket: Sealed + Send + Sync + 'static {}
+pub trait Socket: Sealed + crate::options::AsSocketHandle + Send + Sync + 'static {}
 
 macro_rules! sockets {
     ($($(#[$cfg:meta])* $socket:ty),*) => {$(

@@ -35,6 +35,27 @@ assert_eq!(runtime.block_on(task)?, 42);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+A socket is used as in the standard library, with the runtime's handle first and the options last:
+
+```rust
+use adaptif_gatotkaca_snap::net::{SocketOptions, TcpListener, TcpStream};
+use adaptif_gatotkaca_snap::{RuntimeConfig, SnapRuntime};
+
+let runtime = SnapRuntime::new(&RuntimeConfig::default())?;
+let handle = &runtime.handle();
+let answer = runtime.block_on(async {
+    let listener = TcpListener::bind(handle, "127.0.0.1:0", &SocketOptions::new())?;
+    let client = TcpStream::connect(handle, listener.local_addr()?, &SocketOptions::new().tcp_nodelay(true)).await?;
+    let (server, _address) = listener.accept().await?;
+    client.write_all(b"ping").await?;
+    let mut buf = [0; 16];
+    let count = server.read(&mut buf).await?;
+    std::io::Result::Ok(buf[..count].to_vec())
+})?;
+assert_eq!(answer, b"ping");
+# Ok::<(), std::io::Error>(())
+```
+
 ## Crates that need tokio
 
 `tokio-shim/` is a package named `tokio`: the part of tokio 1.55's API that `gatotkaca-web`, `reqwest` and their dependencies use, on snap.
@@ -98,6 +119,9 @@ What is missing is an error of the compiler, not a surprise at run time, with on
   dependency; [`mio`](https://crates.io/crates/mio) waits for the system's events.
 - **Threads:** a pool for async tasks, where one thread serves any number of waiting tasks; a pool for blocking calls. A thread that waits
   polls for I/O and signals itself, as in smol, and one more steps in when all are busy.
+- **Sockets like those of the standard library:** `net::{TcpStream, TcpListener, UdpSocket}`, and the Unix ones, have its methods with the same names, arguments,
+  results and errors; what can wait is `async`. `bind` and `connect` take `SocketOptions`, with the options of TCP, UDP and Unix sockets that std cannot
+  set. The documentation of the module `net` says what differs.
 - **I/O into `BytesMut`:** `read_buf` and `recv_buf` have the system write into the buffer's free room, without zeroing it or copying. To send
   one, `freeze` it.
 - **Timers on timer wheels:** timeouts and deadlines are driven by the thread that polls them, sleeps and intervals by a timer thread;

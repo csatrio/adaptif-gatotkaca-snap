@@ -42,6 +42,19 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 - Out: from the slice, the `Vec` or the `Bytes` itself. A `BytesMut` is sent with `freeze`.
 - Files take the buffer by value, since the blocking pool has it meanwhile, and hand it back.
 
+## Sockets
+
+- `net::Stream`, `Listener` and `Datagram` are handles of one `Shared`: the socket of `io` and its modes. `Clone` gives another handle. Their `Shape` says whether
+  their methods are those of std (`net::TcpStream`) or only the traits of the interface (`SnapNet::TcpStream`), and is nothing at run time.
+- An `async` call named as in std goes through `Shared::run`: it takes one operation from the budget and tries the call of std on the non-blocking socket. Only if
+  that says `WouldBlock` does it wait for the reactor.
+- The modes (limits of time, non-blocking) are looked at after that `WouldBlock`, but for one load before it. They do not exist until somebody sets one, and
+  `try_clone` shares them, as the system does. A limit is a local timer, set when the call first has to wait. When it is over the call is tried once more, so
+  the error is the system's own.
+- The poll calls of the interface do not look at the modes: they keep their `Ready` between polls and nobody can tell when such a call began.
+- What is made with options takes the steps of std's `bind` itself, in `io/src/connect.rs`, with the options in between; without any it is std's `bind`.
+- A Unix socket whose peer or listener is full can be told nothing by the system: `Pauses` tries again after 1, 2, 4 and then every 8 ms.
+
 ## Modules
 
 | Module | Holds |
@@ -54,7 +67,8 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 | `cancellation` | tokens |
 | `sync` | locks that ignore poisoning: nothing runs user code under them |
 | `timers`, `task_local` | sleeps, timeouts, intervals, deadlines, timed callbacks; the `task_local!` macro |
-| `fs`, `net` | `std::fs` on the blocking pool; the sockets of `io` in the shape of the interface |
+| `fs` | `std::fs` on the blocking pool |
+| `net` | the sockets of `io` in the shape of std's and in that of the interface: `stream`, `listener`, `datagram`; `shape` is the mark on their types, `shared` what the handles of a socket have in common |
 | `interface` | the interface's traits on the types of this crate, signals, the blocking pool |
 | `handle`, `runtime` | the public types |
 
@@ -68,7 +82,7 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
   wheel of a thread; `GlobalTimer`, the one with a thread of its own.
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. `io` and most of `time` are tokio's files; `sync` is written on std's locks;
   `runtime`, `task`, `net`, `fs` (reading only) and `Sleep` are thin over snap. Nothing depends on it, and `cargo build` leaves it out.
-- `contracts/`: `RuntimeConfig`, `JoinError`, `TaskHandle`, `Spawn`.
+- `contracts/`: `config` with `RuntimeConfig`; `socket` with `SocketOptions`, which is data; `task` with `JoinError`, `TaskHandle`, `Spawn`.
 
 `web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
 `just test-reqwest` sends requests of `reqwest`, on the shim, to a server of std's; `web-tests/reqwest/` is a workspace of its own for it.
@@ -77,4 +91,5 @@ tests bring, so their servers use `SnapRuntime`, `SnapNet` and `SnapFs` and only
 times with tokio and smol.
 
 Build and test: `just build`, `just test`, `just miri`, `just check-cross`, `just stress`. `tests/runtime/interface.rs` holds
-the interface crate's own behaviour tests, `tests/runtime/snap.rs` what snap promises beyond them.
+the interface crate's own behaviour tests, `tests/runtime/snap.rs` what snap promises beyond them. `tests/runtime/as_std.rs` runs the same scenarios on the sockets
+of std and on ours and compares what they saw (`SHOW=1` with `--nocapture` prints it); `tests/runtime/sockets.rs` has what that cannot see.

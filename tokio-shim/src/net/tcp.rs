@@ -5,7 +5,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use adaptif_gatotkaca_runtime::net::{GatotkacaListener, GatotkacaNet, GatotkacaTcpStream};
+use adaptif_gatotkaca_runtime::net::GatotkacaNet;
 use adaptif_gatotkaca_snap::contracts::socket::SocketOptions;
 use adaptif_gatotkaca_snap::{SnapNet, net};
 use adaptif_gatotkaca_snap_io::{ApplyOptions, Async, bind_tcp};
@@ -29,7 +29,7 @@ impl TcpStream {
         let mut last = None;
         for addr in addrs {
             match net.connect_tcp(addr).await {
-                Ok(stream) => return Ok(Self(stream)),
+                Ok(stream) => return Ok(Self(stream.into())),
                 Err(error) => last = Some(error),
             }
         }

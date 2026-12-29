@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use adaptif_gatotkaca_runtime::net::{GatotkacaListener, GatotkacaNet, GatotkacaUnixStream, UnixCredentials};
+use adaptif_gatotkaca_runtime::net::{GatotkacaNet, GatotkacaUnixStream, UnixCredentials};
 use adaptif_gatotkaca_snap::{SnapNet, net};
 use adaptif_gatotkaca_snap_io::Async;
 
@@ -97,7 +97,7 @@ impl UnixStream {
     ///
     /// The system's error.
     pub async fn connect_addr(addr: &SocketAddr) -> io::Result<Self> {
-        SnapNet::new(&crate::current()).connect_unix(&addr.0).await.map(Self)
+        SnapNet::new(&crate::current()).connect_unix(&addr.0).await.map(|stream| Self(stream.into()))
     }
 
     /// Two streams connected to each other.
@@ -111,7 +111,7 @@ impl UnixStream {
     /// Panics outside a runtime.
     #[track_caller]
     pub fn pair() -> io::Result<(Self, Self)> {
-        SnapNet::new(&crate::current()).unix_stream_pair().map(|(left, right)| (Self(left), Self(right)))
+        SnapNet::new(&crate::current()).unix_stream_pair().map(|(left, right)| (Self(left.into()), Self(right.into())))
     }
 
     /// This end's address.

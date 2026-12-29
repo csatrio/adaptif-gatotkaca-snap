@@ -4,6 +4,8 @@
 //! not have, or where it was not looked up, is `Unsupported`.
 
 use std::io;
+use std::mem::ManuallyDrop;
+use std::net::TcpStream;
 use std::time::Duration;
 
 use adaptif_gatotkaca_snap_contracts::socket::{Refused, SocketOptions};
@@ -30,6 +32,28 @@ impl ApplyOptions for SocketOptions {
     fn apply(&self, socket: &impl AsSocketHandle) -> Result<(), Refused> {
         self.list().iter().try_for_each(|option| imp::set(socket, option).map_err(|error| Refused::new(option, error)))
     }
+}
+
+/// How long a blocking receive and a blocking send of a socket would wait, as the system has noted it. `None`: as long as it takes.
+///
+/// # Errors
+///
+/// The system's error.
+pub fn time_limits(socket: &impl AsSocketHandle) -> io::Result<(Option<Duration>, Option<Duration>)> {
+    // Of every socket std asks the same.
+    // SAFETY: the borrow keeps it open, and `ManuallyDrop` never closes it.
+    #[cfg(unix)]
+    let any = unsafe {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        ManuallyDrop::new(TcpStream::from_raw_fd(socket.as_fd().as_raw_fd()))
+    };
+    // SAFETY: as above.
+    #[cfg(windows)]
+    let any = unsafe {
+        use std::os::windows::io::{AsRawSocket, FromRawSocket};
+        ManuallyDrop::new(TcpStream::from_raw_socket(socket.as_socket().as_raw_socket()))
+    };
+    Ok((any.read_timeout()?, any.write_timeout()?))
 }
 
 /// Any other value would be read as another than the caller's.

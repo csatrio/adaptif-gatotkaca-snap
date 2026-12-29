@@ -11,7 +11,7 @@ use adaptif_gatotkaca_runtime::net::{
     TlsAcceptError, UnixSocketAddr,
 };
 use adaptif_gatotkaca_snap::fs::File;
-use adaptif_gatotkaca_snap::{SnapNet, net};
+use adaptif_gatotkaca_snap::SnapNet;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf, ReadHalf, WriteHalf};
 
 use super::Handle;
@@ -28,24 +28,24 @@ impl Net {
 
 impl GatotkacaNet for Net {
     type File = File;
-    type TcpListener = net::TcpListener;
-    type TcpStream = net::TcpStream;
-    type UdpSocket = net::UdpSocket;
-    type UnixListener = net::UnixListener;
-    type UnixStream = net::UnixStream;
-    type UnixDatagram = net::UnixDatagram;
+    type TcpListener = <SnapNet as GatotkacaNet>::TcpListener;
+    type TcpStream = <SnapNet as GatotkacaNet>::TcpStream;
+    type UdpSocket = <SnapNet as GatotkacaNet>::UdpSocket;
+    type UnixListener = <SnapNet as GatotkacaNet>::UnixListener;
+    type UnixStream = <SnapNet as GatotkacaNet>::UnixStream;
+    type UnixDatagram = <SnapNet as GatotkacaNet>::UnixDatagram;
     type TlsAcceptor = TlsAcceptor;
     type TlsStream = TlsStream;
 
-    async fn bind_tcp(&self, addr: SocketAddr, options: ListenOptions) -> io::Result<net::TcpListener> {
+    async fn bind_tcp(&self, addr: SocketAddr, options: ListenOptions) -> io::Result<Self::TcpListener> {
         self.0.bind_tcp(addr, options).await
     }
 
-    async fn connect_tcp(&self, addr: SocketAddr) -> io::Result<net::TcpStream> {
+    async fn connect_tcp(&self, addr: SocketAddr) -> io::Result<Self::TcpStream> {
         self.0.connect_tcp(addr).await
     }
 
-    async fn bind_udp(&self, addr: SocketAddr) -> io::Result<net::UdpSocket> {
+    async fn bind_udp(&self, addr: SocketAddr) -> io::Result<Self::UdpSocket> {
         self.0.bind_udp(addr).await
     }
 
@@ -53,31 +53,31 @@ impl GatotkacaNet for Net {
         self.0.resolve(host, port).await
     }
 
-    async fn bind_unix(&self, addr: &UnixSocketAddr) -> io::Result<net::UnixListener> {
+    async fn bind_unix(&self, addr: &UnixSocketAddr) -> io::Result<Self::UnixListener> {
         self.0.bind_unix(addr).await
     }
 
-    async fn connect_unix(&self, addr: &UnixSocketAddr) -> io::Result<net::UnixStream> {
+    async fn connect_unix(&self, addr: &UnixSocketAddr) -> io::Result<Self::UnixStream> {
         self.0.connect_unix(addr).await
     }
 
-    fn unix_stream_pair(&self) -> io::Result<(net::UnixStream, net::UnixStream)> {
+    fn unix_stream_pair(&self) -> io::Result<(Self::UnixStream, Self::UnixStream)> {
         self.0.unix_stream_pair()
     }
 
-    async fn bind_unix_datagram(&self, addr: &UnixSocketAddr) -> io::Result<net::UnixDatagram> {
+    async fn bind_unix_datagram(&self, addr: &UnixSocketAddr) -> io::Result<Self::UnixDatagram> {
         self.0.bind_unix_datagram(addr).await
     }
 
-    fn unbound_unix_datagram(&self) -> io::Result<net::UnixDatagram> {
+    fn unbound_unix_datagram(&self) -> io::Result<Self::UnixDatagram> {
         self.0.unbound_unix_datagram()
     }
 
-    fn unix_datagram_pair(&self) -> io::Result<(net::UnixDatagram, net::UnixDatagram)> {
+    fn unix_datagram_pair(&self) -> io::Result<(Self::UnixDatagram, Self::UnixDatagram)> {
         self.0.unix_datagram_pair()
     }
 
-    async fn accept_tls(&self, acceptor: &TlsAcceptor, stream: net::TcpStream) -> Result<TlsStream, TlsAcceptError<net::TcpStream>> {
+    async fn accept_tls(&self, acceptor: &TlsAcceptor, stream: Self::TcpStream) -> Result<TlsStream, TlsAcceptError<Self::TcpStream>> {
         // The handshake takes the socket, so a failure does not give it back.
         acceptor.0.accept(Tcp(stream)).await.map(Tls).map_err(|error| TlsAcceptError { error, stream: None })
     }
@@ -94,7 +94,7 @@ impl From<tokio_rustls::TlsAcceptor> for TlsAcceptor {
 }
 
 /// Snap's stream under the traits of tokio, for `tokio-rustls` alone.
-pub(crate) struct Tcp(net::TcpStream);
+pub(crate) struct Tcp(<SnapNet as GatotkacaNet>::TcpStream);
 
 impl AsyncRead for Tcp {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
