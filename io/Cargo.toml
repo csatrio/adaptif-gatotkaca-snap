@@ -20,6 +20,7 @@ doctest = false
 
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true
+adaptif-gatotkaca-snap-contracts.workspace = true
 gk-snap-timer.workspace = true
 
 # The socket calls that std does not have: `libc` and `windows-sys`, both in the tree of `mio` already.

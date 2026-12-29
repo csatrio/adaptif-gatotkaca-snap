@@ -15,9 +15,10 @@ use adaptif_gatotkaca_runtime::net::{
 };
 #[cfg(unix)]
 use adaptif_gatotkaca_runtime::net::{GatotkacaUnixStream, UnixCredentials, UnixSocketAddr};
+use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
 #[cfg(unix)]
 use adaptif_gatotkaca_snap_io::recv_buf_from_unix;
-use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Ready, Socket, bind_tcp, recv_buf};
+use adaptif_gatotkaca_snap_io::{Async, Ready, Socket, bind_tcp, recv_buf};
 // What the interface wants of a datagram that is longer than the buffer, which is that it is cut, needs calls of our own on Windows.
 #[cfg(not(windows))]
 use adaptif_gatotkaca_snap_io::{recv_buf as recv_cut, recv_buf_from as recv_from_cut};
@@ -78,8 +79,8 @@ impl GatotkacaNet for SnapNet {
     type TlsStream = TcpStream;
 
     async fn bind_tcp(&self, addr: SocketAddr, options: ListenOptions) -> io::Result<TcpListener> {
-        let config = ListenConfig { reuse_port: options.reuse_port, backlog: options.backlog };
-        bind_tcp(&self.0.executor.reactor, addr, config).map(Listener)
+        let set = if options.reuse_port { SocketOptions::new().reuse_port(true) } else { SocketOptions::new() };
+        bind_tcp(&self.0.executor.reactor, addr, &set, options.backlog).map(Listener)
     }
 
     async fn connect_tcp(&self, addr: SocketAddr) -> io::Result<TcpStream> {

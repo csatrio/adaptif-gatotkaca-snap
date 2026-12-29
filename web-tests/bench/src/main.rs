@@ -403,6 +403,18 @@ async fn round_trips<R: Runtime>(runtime: &R, count: usize) -> Vec<f64> {
     vec![percentile(&mut samples, 0.5), percentile(&mut samples, 0.99), each]
 }
 
+/// Connects, accepts and closes, one after the other, in microseconds. A fixed number and not a time: each leaves an entry in the tables of the
+/// system for a minute or two, which must not fill up. So the listener is a new one now and then, for ports to be free.
+async fn connects<R: Runtime>(runtime: &R) -> f64 {
+    const EACH: usize = 100;
+    drop(runtime.connections(EACH).await.unwrap());
+    let start = Instant::now();
+    for _ in 0..20 {
+        drop(runtime.connections(EACH).await.unwrap());
+    }
+    start.elapsed().as_nanos() as f64 / (20 * EACH) as f64 / 1000.0
+}
+
 /// Sends a small message and reads it, by one task, so that it is there when it is read. The buffer has much more room than is needed, as a
 /// server's has that does not know what comes. `kept`: a new buffer for each message, as if the last one was handed on.
 async fn small_reads<R: Runtime>(runtime: &R, room: usize, kept: bool) -> f64 {
@@ -565,6 +577,7 @@ async fn measure<R: Runtime>(runtime: R, case: String) -> Vec<f64> {
         "read-16k" => vec![small_reads(&runtime, 16 << 10, false).await],
         "read-1m" => vec![small_reads(&runtime, 1 << 20, false).await],
         "read-new-400k" => vec![small_reads(&runtime, 400 << 10, true).await],
+        "connect" => vec![connects(&runtime).await],
         "file-1m" => vec![file_reads(&runtime, 1 << 20, 1 << 20).await],
         "file-end" => vec![file_reads(&runtime, 64 << 10, 100).await],
         _ => panic!("no case {case}"),

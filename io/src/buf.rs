@@ -133,6 +133,9 @@ unsafe fn zeroed<R>(
     Ok((count(&result).min(len), result))
 }
 
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+pub(crate) use imp::socket_addr;
+
 #[cfg(unix)]
 mod imp {
     use std::fs::File;
@@ -172,22 +175,26 @@ mod imp {
         // and the size of that room.
         let received =
             check(unsafe { libc::recvfrom(socket.as_raw_fd(), room.cast(), len, 0, (&raw mut from).cast(), &raw mut from_len) })?;
-        let from = match i32::from(from.ss_family) {
+        Ok((received, socket_addr(&from)?))
+    }
+
+    /// An address that the system wrote, of the other end of an IP socket.
+    pub(crate) fn socket_addr(raw: &libc::sockaddr_storage) -> io::Result<SocketAddr> {
+        Ok(match i32::from(raw.ss_family) {
             libc::AF_INET => {
                 // SAFETY: a `sockaddr_storage` has the size and the alignment for each kind of address, all its bytes are initialised, and any
                 // bytes are a valid `sockaddr_in`.
-                let from = unsafe { (&raw const from).cast::<libc::sockaddr_in>().read() };
-                SocketAddrV4::new(Ipv4Addr::from(from.sin_addr.s_addr.to_ne_bytes()), u16::from_be(from.sin_port)).into()
+                let raw = unsafe { (&raw const *raw).cast::<libc::sockaddr_in>().read() };
+                SocketAddrV4::new(Ipv4Addr::from(raw.sin_addr.s_addr.to_ne_bytes()), u16::from_be(raw.sin_port)).into()
             }
             libc::AF_INET6 => {
                 // SAFETY: as above, for a `sockaddr_in6`.
-                let from = unsafe { (&raw const from).cast::<libc::sockaddr_in6>().read() };
-                let ip = Ipv6Addr::from(from.sin6_addr.s6_addr);
-                SocketAddrV6::new(ip, u16::from_be(from.sin6_port), from.sin6_flowinfo, from.sin6_scope_id).into()
+                let raw = unsafe { (&raw const *raw).cast::<libc::sockaddr_in6>().read() };
+                let ip = Ipv6Addr::from(raw.sin6_addr.s6_addr);
+                SocketAddrV6::new(ip, u16::from_be(raw.sin6_port), raw.sin6_flowinfo, raw.sin6_scope_id).into()
             }
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "a sender that is neither IPv4 nor IPv6")),
-        };
-        Ok((received, from))
+            _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "an address that is neither IPv4 nor IPv6")),
+        })
     }
 
     /// # Safety

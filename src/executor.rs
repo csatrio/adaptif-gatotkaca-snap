@@ -162,8 +162,8 @@ struct Entry {
 
 impl Executor {
     pub(crate) fn new(flavor: Flavor, workers: usize, max_blocking: Option<usize>) -> io::Result<Arc<Self>> {
-        let reactor = Reactor::new()?;
         let timer = GlobalTimer::start("snap-timer")?;
+        let reactor = Reactor::with_timers(timer.handle())?;
         static RUNTIMES: AtomicU64 = AtomicU64::new(1);
         let this = Arc::new_cyclic(|me| Self {
             me: me.clone(),

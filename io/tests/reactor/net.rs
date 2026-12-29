@@ -12,7 +12,8 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Reactor, Socket, bind_tcp};
+use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
+use adaptif_gatotkaca_snap_io::{Async, Reactor, Socket, bind_tcp};
 
 const TEXT: &[u8] = b"Lorem ipsum dolor sit amet, consectetur adipiscing elit.";
 /// The longest a test waits. Only a failure takes it.
@@ -117,7 +118,7 @@ where
 }
 
 fn listener() -> io::Result<(Async<TcpListener>, SocketAddr)> {
-    let listener = bind_tcp(reactor(), ([127, 0, 0, 1], 0).into(), ListenConfig::default())?;
+    let listener = bind_tcp(reactor(), ([127, 0, 0, 1], 0).into(), &SocketOptions::new(), None)?;
     let addr = listener.get_ref().local_addr()?;
     Ok((listener, addr))
 }
@@ -451,14 +452,14 @@ fn a_connect_may_be_dropped_while_it_waits() {
 /// N4: the options of the interface.
 #[test]
 fn listening_with_options() -> io::Result<()> {
-    let config = ListenConfig { reuse_port: cfg!(unix), backlog: Some(4) };
-    let first = bind_tcp(reactor(), ([127, 0, 0, 1], 0).into(), config)?;
+    let options = if cfg!(unix) { SocketOptions::new().reuse_port(true) } else { SocketOptions::new() };
+    let first = bind_tcp(reactor(), ([127, 0, 0, 1], 0).into(), &options, Some(4))?;
     let addr = first.get_ref().local_addr()?;
     let client = block_on(both(Async::<TcpStream>::connect(reactor(), addr), first.accept()));
     assert!(client.0.is_ok() && client.1.is_ok());
-    let second = bind_tcp(reactor(), addr, config);
+    let second = bind_tcp(reactor(), addr, &options, Some(4));
     assert_eq!(second.is_ok(), cfg!(unix));
-    let third = bind_tcp(reactor(), addr, ListenConfig::default());
+    let third = bind_tcp(reactor(), addr, &SocketOptions::new(), None);
     assert_eq!(third.expect_err("the port is taken").kind(), io::ErrorKind::AddrInUse);
     Ok(())
 }
@@ -484,7 +485,7 @@ fn stopping_ends_every_wait() -> io::Result<()> {
     let running = reactor.clone();
     let run = thread::spawn(move || running.run());
     let (first, _second) = {
-        let listener = bind_tcp(&reactor, ([127, 0, 0, 1], 0).into(), ListenConfig::default())?;
+        let listener = bind_tcp(&reactor, ([127, 0, 0, 1], 0).into(), &SocketOptions::new(), None)?;
         let addr = listener.get_ref().local_addr()?;
         let (client, server) = block_on(both(Async::<TcpStream>::connect(&reactor, addr), listener.accept()));
         (client?, server?)

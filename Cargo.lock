@@ -40,6 +40,7 @@ name = "adaptif-gatotkaca-snap-io"
 version = "0.1.1"
 dependencies = [
  "adaptif-gatotkaca-runtime",
+ "adaptif-gatotkaca-snap-contracts",
  "gk-snap-timer",
  "libc",
  "mio",

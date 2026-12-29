@@ -6,10 +6,9 @@ use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use adaptif_gatotkaca_runtime::net::{GatotkacaListener, GatotkacaNet, GatotkacaTcpStream};
+use adaptif_gatotkaca_snap::contracts::socket::SocketOptions;
 use adaptif_gatotkaca_snap::{SnapNet, net};
-use adaptif_gatotkaca_snap_io::{Async, ListenConfig, bind_tcp};
-#[cfg(any(unix, windows))]
-use adaptif_gatotkaca_snap_io::{TcpOption, set_tcp_option};
+use adaptif_gatotkaca_snap_io::{ApplyOptions, Async, bind_tcp};
 
 use super::addr::{ToSocketAddrs, resolve};
 
@@ -193,7 +192,7 @@ impl TcpSocket {
         match &self.0 {
             Kind::New { options, .. } => lock(options).reuse_addr = reuseaddr,
             #[cfg(any(unix, windows))]
-            Kind::Opened(socket) => set_tcp_option(socket, TcpOption::ReuseAddress(reuseaddr))?,
+            Kind::Opened(socket) => SocketOptions::new().reuse_address(reuseaddr).apply(socket)?,
         }
         Ok(())
     }
@@ -219,7 +218,7 @@ impl TcpSocket {
     /// The system's error. `Unsupported` for a socket that the caller did not open.
     #[cfg(any(unix, windows))]
     pub fn set_send_buffer_size(&self, size: u32) -> io::Result<()> {
-        self.set_opened(TcpOption::SendBuffer(size))
+        self.set_opened(SocketOptions::new().send_buffer_size(size))
     }
 
     /// The size of the system's buffer for what is received.
@@ -229,14 +228,14 @@ impl TcpSocket {
     /// The system's error. `Unsupported` for a socket that the caller did not open.
     #[cfg(any(unix, windows))]
     pub fn set_recv_buffer_size(&self, size: u32) -> io::Result<()> {
-        self.set_opened(TcpOption::ReceiveBuffer(size))
+        self.set_opened(SocketOptions::new().recv_buffer_size(size))
     }
 
     #[cfg(any(unix, windows))]
-    fn set_opened(&self, option: TcpOption) -> io::Result<()> {
+    fn set_opened(&self, options: SocketOptions) -> io::Result<()> {
         match &self.0 {
             Kind::New { .. } => unsupported("only a socket from `from_std_stream` has buffer sizes"),
-            Kind::Opened(socket) => set_tcp_option(socket, option),
+            Kind::Opened(socket) => Ok(options.apply(socket)?),
         }
     }
 
@@ -292,7 +291,8 @@ impl TcpSocket {
         if reuse_addr != cfg!(unix) {
             return unsupported("SO_REUSEADDR is on for every listener on unix, and off elsewhere");
         }
-        let listener = bind_tcp(crate::current().reactor(), addr, ListenConfig { reuse_port, backlog: Some(backlog) })?;
+        let options = if reuse_port { SocketOptions::new().reuse_port(true) } else { SocketOptions::new() };
+        let listener = bind_tcp(crate::current().reactor(), addr, &options, Some(backlog))?;
         Ok(TcpListener(listener.into()))
     }
 }

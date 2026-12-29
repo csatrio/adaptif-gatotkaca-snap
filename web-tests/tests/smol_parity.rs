@@ -13,7 +13,8 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-use adaptif_gatotkaca_snap_io::{Async, ListenConfig, Reactor, Ready, Socket, bind_tcp};
+use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
+use adaptif_gatotkaca_snap_io::{Async, Reactor, Ready, Socket, bind_tcp};
 use futures_lite::future::{block_on, zip};
 use futures_lite::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -51,7 +52,7 @@ where
 }
 
 fn snap_pair() -> (Snap<TcpStream>, Snap<TcpStream>, SocketAddr) {
-    let listener = bind_tcp(reactor(), ([127, 0, 0, 1], 0).into(), ListenConfig::default()).unwrap();
+    let listener = bind_tcp(reactor(), ([127, 0, 0, 1], 0).into(), &SocketOptions::new(), None).unwrap();
     let addr = listener.get_ref().local_addr().unwrap();
     let (client, server) = block_on(zip(Async::<TcpStream>::connect(reactor(), addr), listener.accept()));
     (Snap::new(client.unwrap()), Snap::new(server.unwrap().0), addr)
@@ -100,7 +101,7 @@ fn binding_twice() {
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = taken.local_addr().unwrap();
     let smol = kind(block_on(async_net::TcpListener::bind(addr)));
-    let snap = kind(bind_tcp(reactor(), addr, ListenConfig::default()));
+    let snap = kind(bind_tcp(reactor(), addr, &SocketOptions::new(), None));
     assert_eq!(smol, Err(io::ErrorKind::AddrInUse));
     assert_eq!(snap, smol);
 }

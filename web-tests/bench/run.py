@@ -37,6 +37,7 @@ CASES = {
     "read-16k": ["send and read 64 bytes, a buffer of 16 KiB used again, ns"],
     "read-1m": ["send and read 64 bytes, a buffer of 1 MiB used again, ns"],
     "read-new-400k": ["send and read 64 bytes, a new buffer of 400 KiB each time, ns"],
+    "connect": ["connect, accept and close, µs"],
     "file-1m": ["read 1 MiB of a file, µs"],
     "file-end": ["read 64 KiB of a file, 100 bytes before its end, µs"],
 }

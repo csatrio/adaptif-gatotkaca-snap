@@ -83,11 +83,15 @@ impl<T: Socket> Async<T> {
     /// The system's error, for example if the same socket is there already.
     pub fn new(reactor: &Arc<Reactor>, io: T) -> io::Result<Self> {
         io.set_nonblocking()?;
-        Self::new_nonblocking(reactor, io)
+        Self::from_nonblocking(reactor, io)
     }
 
-    /// For a socket that is non-blocking already.
-    pub(crate) fn new_nonblocking(reactor: &Arc<Reactor>, io: T) -> io::Result<Self> {
+    /// As [`new`](Self::new), for a socket that is non-blocking already. One that is not would block the threads that use it.
+    ///
+    /// # Errors
+    ///
+    /// As [`new`](Self::new).
+    pub fn from_nonblocking(reactor: &Arc<Reactor>, io: T) -> io::Result<Self> {
         let raw = io.raw();
         // SAFETY: `raw` belongs to `io`, which this value keeps open, and never replaces, until `registered` has taken the source out: that
         // field is dropped first, also in `into_inner`. Only std's sockets are allowed, and their shared methods do not change it.
@@ -98,6 +102,11 @@ impl<T: Socket> Async<T> {
     /// The socket itself, for calls that do not wait.
     pub fn get_ref(&self) -> &T {
         &self.io
+    }
+
+    /// The reactor it is in.
+    pub fn reactor(&self) -> &Arc<Reactor> {
+        &self.registered.reactor
     }
 
     /// Takes the socket out of the reactor. It stays non-blocking.
@@ -201,11 +210,66 @@ impl<T: Socket> Async<T> {
     }
 }
 
+#[cfg(unix)]
+impl<T: Socket + std::os::fd::AsFd> std::os::fd::AsFd for Async<T> {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.io.as_fd()
+    }
+}
+
+#[cfg(windows)]
+impl<T: Socket + std::os::windows::io::AsSocket> std::os::windows::io::AsSocket for Async<T> {
+    fn as_socket(&self) -> std::os::windows::io::BorrowedSocket<'_> {
+        self.io.as_socket()
+    }
+}
+
 /// Waits for one wake-up, and then takes it that the source is ready: the operation will tell.
 async fn optimistic(ready: Ready) -> io::Result<()> {
     let mut ready = pin!(ready);
     let mut polled = false;
     poll_fn(|cx| if std::mem::replace(&mut polled, true) { Poll::Ready(Ok(())) } else { ready.as_mut().poll(cx) }).await
+}
+
+/// The next connection of a listener, non-blocking whether the listener is or not.
+///
+/// # Errors
+///
+/// The system's error, `WouldBlock` if there is none and the listener does not block.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+pub fn accept_tcp(listener: &TcpListener) -> io::Result<(TcpStream, SocketAddr)> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // As std's `accept`, but with one more flag, which saves a call for each connection.
+    let flags = libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
+    loop {
+        // SAFETY: all zeros is a valid `sockaddr_storage`.
+        let mut peer: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+        let mut len = size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+        // SAFETY: a socket that the borrow keeps open, and pointers to two live locals: room for an address, and the size of that room.
+        let raw = unsafe { libc::accept4(listener.as_raw_fd(), (&raw mut peer).cast(), &raw mut len, flags) };
+        if raw == -1 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        // SAFETY: a new socket that nobody else has.
+        let stream = TcpStream::from(unsafe { OwnedFd::from_raw_fd(raw) });
+        return Ok((stream, crate::buf::socket_addr(&peer)?));
+    }
+}
+
+/// The next connection of a listener, non-blocking whether the listener is or not.
+///
+/// # Errors
+///
+/// The system's error, `WouldBlock` if there is none and the listener does not block.
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "freebsd")))]
+pub fn accept_tcp(listener: &TcpListener) -> io::Result<(TcpStream, SocketAddr)> {
+    let (stream, addr) = listener.accept()?;
+    stream.set_nonblocking(true)?;
+    Ok((stream, addr))
 }
 
 impl Async<TcpListener> {
@@ -215,8 +279,8 @@ impl Async<TcpListener> {
     ///
     /// The error of the call, or of the reactor.
     pub async fn accept(&self) -> io::Result<(Async<TcpStream>, SocketAddr)> {
-        let (stream, addr) = self.read_with(TcpListener::accept).await?;
-        Ok((Async::new(&self.registered.reactor, stream)?, addr))
+        let (stream, addr) = self.read_with(accept_tcp).await?;
+        Ok((Async::from_nonblocking(self.reactor(), stream)?, addr))
     }
 }
 

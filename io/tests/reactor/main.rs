@@ -2,4 +2,6 @@
 
 mod driver;
 mod net;
+#[cfg(target_os = "linux")]
+mod options;
 mod readiness;

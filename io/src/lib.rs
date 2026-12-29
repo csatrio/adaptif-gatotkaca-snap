@@ -6,6 +6,7 @@
 mod buf;
 mod connect;
 mod driver;
+mod options;
 mod poller;
 mod reactor;
 mod readiness;
@@ -20,14 +21,15 @@ pub use buf::recv_buf_from_unix;
 pub use buf::{read_buf, read_buf_at, recv_buf, recv_buf_from};
 #[cfg(windows)]
 pub use buf::{recv_cut, recv_from_cut};
-pub use connect::{ListenConfig, bind_tcp};
-#[cfg(any(unix, windows))]
-pub use connect::{TcpOption, set_tcp_option};
+pub use connect::{bind_tcp, bind_udp, listen_tcp, open_tcp};
+#[cfg(unix)]
+pub use connect::{bind_unix_datagram, listen_unix, open_unix, start_unix};
 pub use driver::Parker;
+pub use options::{ApplyOptions, AsSocketHandle};
 pub use reactor::{Reactor, Stopped};
 pub use readiness::{Readiness, Registration};
 pub use signals::SignalListener;
-pub use socket::{Async, Socket};
+pub use socket::{Async, Socket, accept_tcp};
 pub use source::Ready;
 #[cfg(unix)]
 pub use sys::peer_credentials;

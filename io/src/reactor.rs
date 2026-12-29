@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::task::Waker;
 use std::time::Duration;
 
+use gk_snap_timer::TimerHandle;
+
 use crate::driver::Helper;
 use crate::lock;
 use crate::poller::{Poller, SIGNAL_KEY, Waiter};
@@ -39,6 +41,8 @@ pub struct Reactor {
     pub(crate) helper: Helper,
     sources: Mutex<Slab<Arc<Source>>>,
     pub(crate) signals: SignalHub,
+    /// For the limits of time of the sockets here, wherever they are polled.
+    timers: Option<TimerHandle>,
     /// Set when the runtime begins to shut down: the interface's `register` fails from then on.
     refuses: AtomicBool,
     stopped: AtomicBool,
@@ -51,6 +55,19 @@ impl Reactor {
     ///
     /// The system's error if it gives no poller.
     pub fn new() -> io::Result<Arc<Self>> {
+        Self::make(None)
+    }
+
+    /// As [`new`](Self::new), with timers for whoever limits the time that a socket waits.
+    ///
+    /// # Errors
+    ///
+    /// As [`new`](Self::new).
+    pub fn with_timers(timers: TimerHandle) -> io::Result<Arc<Self>> {
+        Self::make(Some(timers))
+    }
+
+    fn make(timers: Option<TimerHandle>) -> io::Result<Arc<Self>> {
         let (poller, waiter) = Poller::new()?;
         Ok(Arc::new(Self {
             poller,
@@ -60,9 +77,15 @@ impl Reactor {
             helper: Helper::default(),
             sources: Mutex::new(Slab::new()),
             signals: SignalHub::default(),
+            timers,
             refuses: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
         }))
+    }
+
+    /// Its timers, if it was given any.
+    pub fn timers(&self) -> Option<&TimerHandle> {
+        self.timers.as_ref()
     }
 
     /// Ends [`run`](Self::run). Whoever waits for a source is woken and gets an error.
