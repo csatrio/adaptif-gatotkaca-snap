@@ -786,6 +786,75 @@ fn no_task_waits_for_ever_while_threads_are_refused() {
     });
 }
 
+/// It waits in place for a task that only its successor could run, and the system refuses that one.
+#[test]
+#[ignore = "hangs: tasks wait for the thread that gave its place away, and that one waits for them. Needs a decision (docs/QA.md, R97)"]
+fn a_wait_in_place_for_a_task_ends_when_the_successor_is_refused() {
+    in_time(|| {
+        let rt = runtime_with_task_threads(1, 1);
+        let handle = rt.handle();
+        let outer = rt.handle().spawn(async move { handle.block_in_place(|| handle.block_on(handle.spawn(async { 7 }))).is_ok() });
+        // Whether it ran or was refused: whoever waits for it hears of it.
+        assert!(rt.block_on(outer).is_ok());
+    });
+}
+
+/// A number without a bound is one, too.
+#[test]
+fn any_number_of_blocking_threads_may_be_allowed() {
+    in_time(|| {
+        let rt = runtime(1, usize::MAX);
+        assert_eq!(rt.block_on(rt.handle().spawn(async { 1 })).expect("it ends"), 1);
+        assert_eq!(rt.block_on(rt.handle().spawn_local(|| async { 2 })).expect("a thread of its own"), 2);
+        assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+    });
+}
+
+/// A thread that gave its place away still ends its last poll, held up by a waker, when the next one gives its place away. All threads that the
+/// pool may have are busy for a moment, and none was refused.
+#[test]
+fn a_local_task_waits_for_a_thread_that_is_about_to_leave() {
+    struct Slow(Mutex<Receiver<()>>, Sender<()>);
+    impl Wake for Slow {
+        fn wake(self: Arc<Self>) {
+            let _ = self.1.send(());
+            let _ = lock(&self.0).recv();
+        }
+    }
+    in_time(|| {
+        let rt = runtime(1, 1);
+        let ((leave, may_leave), (tell, leaves)) = (channel(), channel());
+        let waker = Waker::from(Arc::new(Slow(Mutex::new(may_leave), tell)));
+        let handle = rt.handle();
+        let first = rt.handle().spawn(async move {
+            handle.block_in_place(|| ());
+            // Of this thread, which wakes whoever waits for its timers when it stops being a worker.
+            let mut sleep = handle.sleep(PATIENCE).with_scope(crate::timers::TimerScope::Local);
+            assert!(Pin::new(&mut sleep).poll(&mut Context::from_waker(&waker)).is_pending());
+            // Kept: a timer that is dropped wakes nobody.
+            Some(sleep)
+        });
+        let sleep = rt.block_on(first).expect("it ends");
+        leaves.recv().expect("the first thread is on its way out");
+        let ((release, wait), (tell, blocks), handle) = (channel::<()>(), channel(), rt.handle());
+        let second = rt.handle().spawn(async move {
+            handle.block_in_place(|| {
+                let _ = tell.send(());
+                wait.recv().is_err()
+            })
+        });
+        blocks.recv().expect("the second thread gave its place away, too");
+        // A worker is there again: it has the last thread.
+        assert_eq!(rt.block_on(rt.handle().spawn(async { 1 })).expect("it ends"), 1);
+        let local = rt.handle().spawn_local(|| async { 2 });
+        drop(leave);
+        let local = rt.block_on(local);
+        drop((release, sleep));
+        assert!(rt.block_on(second).expect("it ends"));
+        assert_eq!(local.expect("there is a thread for it"), 2);
+    });
+}
+
 #[test]
 fn a_blocking_call_whose_pool_cannot_start_tells_the_error_of_the_system() {
     in_time(|| {

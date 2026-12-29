@@ -15,12 +15,10 @@ applications, and as a quick development runtime for the Gatotkaca products.
 
 ## Status
 
-| System | 0.2.0 |
-|---|---|
-| Linux | tested: its own tests, those of `gatotkaca-web`, and the `tokio` package with `reqwest`, `salvo` and tokio's own tests |
-| Windows (`x86_64-pc-windows-msvc`) | compiles and is linted. 0.1.1 passed its own tests there |
-| macOS | compiles and is linted. 0.1.0 passed its own tests there |
-| FreeBSD | compiles and is linted; never run |
+**Linux is what snap is made and tested for.** There it passes its own tests, those of `gatotkaca-web`, and with the `tokio` package those of `reqwest`, `salvo` and tokio itself.
+
+Windows, macOS and FreeBSD are a bonus: there is code for them, and nobody promises that it works. 0.1.1 passed its own tests on Windows, and 0.1.0 on macOS; 0.2.0 has
+not been run on either.
 
 Three tests of `gatotkaca-web` are left out by name, for reasons that are not snap's (`docs/QA.md`, R80). Rust 1.89 or later is needed.
 
@@ -705,8 +703,8 @@ library than rustls. Patch them in beside `tokio` if you need that:
 ```toml
 [patch.crates-io]
 tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.0" }
-tokio-rustls = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.0.0" }
-tokio-util = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.0.0" }
+tokio-rustls = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
+tokio-util = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 ```
 
 | To change | Do this |
@@ -756,7 +754,8 @@ If a crate needs something that is missing, please open an issue. What `gatotkac
 
 - **I/O and timers are always on.** `enable_all`, `enable_io` and `enable_time` do nothing.
 - **`Handle::block_on` runs the tasks** of a current-thread runtime, as `Runtime::block_on` does. In tokio it would wait for somebody else to run them.
-- **A `timeout` can be late** while a task computes on the thread that waits for it: see [Time](#time).
+- **A `timeout` needs its thread.** It is late while a task computes on the thread that waits for it: see [Time](#time). And if a task blocks its thread by waiting for a `timeout` with another executor, such as
+  `futures::executor::block_on`, it never fires. Put `tokio::task::block_in_place` around such a wait.
 - **Compiler messages name other types**, such as `adaptif_gatotkaca_tokio_shim::net::TcpStream<Backend>` for `tokio::net::TcpStream`, which is an alias.
 
 ### If something goes wrong

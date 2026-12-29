@@ -114,15 +114,14 @@ miri:
 test-parity:
     cd web-tests && cargo test -q --test smol_parity --target-dir ../target/web-tests
 
-# Lint for the systems this one cannot run. Needs their targets in the stable toolchain.
+# Lint for the systems this one cannot run. No gate asks for it (AGENTS.md, rule 7). Needs their targets in the stable toolchain.
 check-cross:
     for target in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu x86_64-unknown-freebsd aarch64-apple-darwin; do \
         cargo +stable clippy -q --workspace --all-features --all-targets --target "$target" --target-dir "target/cross-$target" -- -D warnings & \
         pids="${pids:-} $!"; \
     done; for pid in $pids; do wait "$pid"; done
 
-# Rule 7: the libraries build with the oldest Rust the runtime interface supports. Not part of `verify`, which needs one toolchain
-# (docs/QA.md, R36). Needs that one: `rustup toolchain install 1.89.0 --profile minimal`.
+# That the libraries build with the oldest Rust the runtime interface supports. No gate asks for it (AGENTS.md, rule 7). Needs that one: `rustup toolchain install 1.89.0 --profile minimal`.
 check-msrv:
     grep -qx 'rust-version = "1.89"' Cargo.toml || { echo "FAIL  check-msrv builds with 1.89.0, and Cargo.toml declares another rust-version"; exit 1; }
     cargo +1.89.0 check -q --workspace --all-features --target-dir target/msrv

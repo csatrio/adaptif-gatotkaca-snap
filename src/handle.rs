@@ -181,7 +181,7 @@ impl<T> JoinHandle<T> {
         self.0.abort_handle()
     }
 
-    /// The number of the task, its own within the runtime.
+    /// The number of the task, its own within the process.
     pub fn id(&self) -> u64 {
         self.0.id()
     }

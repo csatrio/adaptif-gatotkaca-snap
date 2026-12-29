@@ -89,8 +89,7 @@ The manifests take these from crates.io, not from the local clones.
 | Some of its tests, to look into a failure | `just test-web-some <arguments of cargo test>` |
 | After a new commit of `gatotkaca-web`: what passes on the real tokio | `just web-baseline`, `just web-baseline long` |
 | Speed and build times against the real tokio and smol, on an idle machine | `just bench` |
-| That it compiles for Windows, Linux, FreeBSD and macOS, before a phase ends; how the poller behaves there is left to `mio` (R92) | `just check-cross` |
-| The MSRV of rule 7, before a phase ends | `just check-msrv` |
+| Only when the user asks, never as a condition (rule 7): that it compiles for other systems, or with Rust 1.89 | `just check-cross`, `just check-msrv` |
 | **Done gate, before saying work is done** | `just verify` |
 
 ## Skills
@@ -112,7 +111,7 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 2. Read the files below whole, not by search. For each pair of operations that can overlap, walk both orders.
 3. A suspect becomes a bug with a test that fails or hangs on the code as it is. Write that test first, with a time limit, so that a hang is a
    failure. What was only read, and not reproduced, is reported as such.
-4. Fix it, see the test pass, and run `just verify`, `just check-cross`, `just stress`, and the recipe of each crate that was touched ("Commands").
+4. Fix it, see the test pass, and run `just verify`, `just stress`, and the recipe of each crate that was touched ("Commands").
 5. A bug gets its line in `docs/CHANGELOG.md`, and a row in `docs/GOTCHAS.md` if its symptom is far from its cause; one that smol has, too, in
    `PARITY.md` (rule 13). What stays open goes to `docs/TODO.md`.
 
@@ -179,7 +178,8 @@ User decisions (2026-12-26) unless marked otherwise.
 5. **No `unwrap`** without a strong justification, written as `#[allow(clippy::unwrap_used, reason = "...")]`.
    `expect` is held to the same rule (setup choice, not the user's words).
 6. **Versions are declared once**, in `[workspace.dependencies]`.
-7. **MSRV is 1.89**, the runtime interface's.
+7. **Linux is what counts** (user, 2026-12-30). That it works on Windows, macOS and FreeBSD is a bonus: code for them stays, but no phase, bug hunt or release waits
+   for a check there. The same goes for the oldest Rust: `rust-version` is 1.89, the runtime interface's, and nothing checks it.
 8. Run `just verify` before saying work is done, and report its real result.
 9. **Commit at the end of every phase** of a plan (user, 2026-12-26), so changes are easy to follow: one phase, one commit,
    with `just verify` passing. Other commits, tags and pushes only when asked. Add the `docs/CHANGELOG.md` entry before any

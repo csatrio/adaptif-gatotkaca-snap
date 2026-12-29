@@ -320,6 +320,64 @@ mod linux {
         });
     }
 
+    /// Its pauses need timers, and this reactor has none.
+    #[test]
+    fn a_message_for_a_full_peer_arrives_without_timers_too() {
+        let to = name("no-timers");
+        let receiver = StdUnixDatagram::bind_addr(&to).unwrap();
+        receiver.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut full = Vec::new();
+        loop {
+            let sender = StdUnixDatagram::unbound().unwrap();
+            sender.set_nonblocking(true).unwrap();
+            let sent = std::iter::from_fn(|| sender.send_to_addr(b"x", &to).ok()).count();
+            full.push(sender);
+            if sent == 0 {
+                break;
+            }
+        }
+        let reactor = Reactor::new().unwrap();
+        let polls = std::thread::spawn({
+            let reactor = reactor.clone();
+            move || reactor.run()
+        });
+        let sender = UnixDatagram::from(Async::new(&reactor, StdUnixDatagram::unbound().unwrap()).unwrap());
+        let runtime = SnapRuntime::new(&RuntimeConfig::default()).unwrap();
+        let handle = runtime.handle();
+        let sent = runtime.block_on(async {
+            let mut send = pin!(sender.send_to_addr(b"y", &to));
+            assert!(handle.timeout(LIMIT, send.as_mut()).await.is_err(), "there is no room");
+            receiver.recv(&mut [0; 4]).unwrap();
+            // Polled only when it is woken: a task of its own would be, too.
+            let send = std::sync::Mutex::new(send);
+            let woken = std::sync::Arc::new(Flag::default());
+            let waker = Waker::from(woken.clone());
+            let start = Instant::now();
+            loop {
+                if let Poll::Ready(sent) = send.lock().unwrap().as_mut().poll(&mut Context::from_waker(&waker)) {
+                    return Some(sent);
+                }
+                while !woken.0.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    if start.elapsed() > Duration::from_secs(5) {
+                        return None;
+                    }
+                    handle.sleep(Duration::from_millis(1)).await;
+                }
+            }
+        });
+        reactor.stop();
+        polls.join().unwrap();
+        assert_eq!(sent.expect("nobody wakes it, although there is room").unwrap(), 1);
+    }
+
+    #[derive(Default)]
+    struct Flag(std::sync::atomic::AtomicBool);
+    impl std::task::Wake for Flag {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     /// The system says that the sender is writable, as it has room itself: whoever believes that tries again at once, thousands of times
     /// (`PARITY.md`, N15).
     #[test]

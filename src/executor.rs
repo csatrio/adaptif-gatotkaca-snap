@@ -95,7 +95,6 @@ pub(crate) struct Executor {
     drivers: Mutex<Drivers>,
     pinned: Vec<Pinned>,
     next_pinned: AtomicUsize,
-    next_id: AtomicU64,
     live: Mutex<Live>,
     /// Notified when the last task of a closed executor has ended.
     drained: Condvar,
@@ -184,7 +183,6 @@ impl Executor {
             drivers: Mutex::default(),
             pinned: (0..workers).map(|_| Pinned::default()).collect(),
             next_pinned: AtomicUsize::new(0),
-            next_id: AtomicU64::new(1),
             live: Mutex::default(),
             drained: Condvar::new(),
             #[cfg(test)]
@@ -200,7 +198,8 @@ impl Executor {
 
     fn build_task_pool(&self) -> io::Result<GkThreadPool> {
         // Workers, pinned threads, and those that gave their place away. With room for all, the pool never queues a job behind a long one.
-        let most = 2 * self.workers + self.max_blocking;
+        // The caller may allow any number of blocking threads: the pool has a limit of its own.
+        let most = self.workers.saturating_mul(2).saturating_add(self.max_blocking);
         #[cfg(test)]
         let most = TASK_THREADS.get().unwrap_or(most);
         GkThreadPool::builder().core_threads(1).max_threads(most).thread_name("snap-task").build()
@@ -254,7 +253,9 @@ impl Executor {
     // ===== spawning =====
 
     pub(crate) fn next_id(&self) -> u64 {
-        self.next_id.fetch_add(1, Ordering::Relaxed)
+        // Of the process and not of the runtime: a set may have tasks of several.
+        static TASKS: AtomicU64 = AtomicU64::new(1);
+        TASKS.fetch_add(1, Ordering::Relaxed)
     }
 
     /// Schedules a new task, or cancels it if the shutdown has begun.
@@ -386,6 +387,13 @@ impl Executor {
         Some(role)
     }
 
+    /// This thread no longer does what `role` says: it will look for another one.
+    fn leave_role(&self, role: Role) {
+        let mut roles = lock(&self.roles);
+        roles.taken -= 1;
+        roles.workers -= usize::from(matches!(role, Role::Worker(_)));
+    }
+
     /// Cancels the tasks whose thread the system has refused.
     ///
     /// The pool keeps a thread that is idle or looks for a job, and starts one more before that takes a job. So if there is none, and each
@@ -447,6 +455,7 @@ impl Executor {
             if let Some(task) = self.queues.find(&mut search) {
                 context::update_worker(|worker| worker.kind = Kind::Polls);
                 if !budget::with_full(|| self.run_in_row(index, task)) {
+                    // Its role is gone already.
                     return;
                 }
                 context::update_worker(|worker| worker.kind = Kind::Idle);
@@ -464,6 +473,7 @@ impl Executor {
                 tasks = 0;
             }
         }
+        self.leave_role(Role::Worker(index));
     }
 
     /// After a round of events: wakes another worker if there are more tasks than one thread runs at a time.
@@ -494,6 +504,8 @@ impl Executor {
         loop {
             task.run();
             if context::worker().is_some_and(|worker| worker.kind == Kind::Lent) {
+                // In this order: once another thread may give its place away, `refuse_stranded` must see that this one is about to be free.
+                self.leave_role(Role::Worker(index));
                 self.lent.fetch_sub(1, Ordering::SeqCst);
                 return false;
             }
@@ -534,6 +546,8 @@ impl Executor {
 
     /// Runs `work`, which may block. If this thread is a worker it gives its place away first, for the rest of the poll.
     pub(crate) fn block_in_place<R>(&self, work: impl FnOnce() -> R) -> R {
+        // Without the budget of the task: another executor in there would find it used up in every poll, and ask again for ever.
+        let work = || budget::without(work);
         let Some(worker) = context::worker() else { return work() };
         // The tasks whose timers this thread drives would wait for as long, too: they are woken, and have them driven by another thread.
         let _timers = local::suspend();
@@ -732,12 +746,13 @@ impl RoleJob {
         while let Some(role) = executor.take_role() {
             executor.refuse_stranded();
             match role {
+                // It leaves the role itself: before the thread is done, if it gave its place away.
                 Role::Worker(index) => executor.clone().run_worker(index),
-                Role::Pinned(index) => executor.clone().run_pinned(index),
+                Role::Pinned(index) => {
+                    executor.clone().run_pinned(index);
+                    executor.leave_role(role);
+                }
             }
-            let mut roles = lock(&executor.roles);
-            roles.taken -= 1;
-            roles.workers -= usize::from(matches!(role, Role::Worker(_)));
         }
     }
 

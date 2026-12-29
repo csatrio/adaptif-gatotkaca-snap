@@ -78,6 +78,13 @@ macro_rules! system {
     };
 }
 
+impl Backend {
+    fn listen(&self, addr: SocketAddr, options: SocketOptions, reuse_port: bool, backlog: u32) -> io::Result<Listener> {
+        let options = if reuse_port { options.reuse_port(true) } else { options };
+        bind_tcp(self.0.reactor(), addr, &options, Some(backlog)).map(|listener| Listener(listener.into()))
+    }
+}
+
 impl NetImpl for Backend {
     type TcpStream = Tcp;
     type TcpListener = Listener;
@@ -105,8 +112,11 @@ impl NetImpl for Backend {
     }
 
     fn listen_tcp(&self, addr: SocketAddr, reuse_port: bool, backlog: u32) -> io::Result<Listener> {
-        let options = if reuse_port { SocketOptions::new().reuse_port(true) } else { SocketOptions::new() };
-        bind_tcp(self.0.reactor(), addr, &options, Some(backlog)).map(|listener| Listener(listener.into()))
+        self.listen(addr, SocketOptions::new(), reuse_port, backlog)
+    }
+
+    fn listen_tcp_nodelay(&self, addr: SocketAddr, reuse_port: bool, backlog: u32) -> io::Result<Listener> {
+        self.listen(addr, SocketOptions::new().tcp_nodelay(true), reuse_port, backlog)
     }
 
     fn set_tcp_option(socket: &std::net::TcpStream, option: TcpOption) -> io::Result<()> {

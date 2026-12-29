@@ -213,6 +213,11 @@ impl Pauses {
     pub(super) async fn pause(&mut self, reactor: &Reactor) -> io::Result<()> {
         let end = Instant::now() + Duration::from_millis(1 << self.0);
         self.0 = (self.0 + 1).min(3);
+        if reactor.timers().is_none() {
+            // Nothing would end the pause: lets others run, and tries again at once, as smol does.
+            budget::YieldNow::default().await;
+            return Ok(());
+        }
         let mut timer = None;
         poll_fn(|cx| poll_timer(reactor, &mut timer, end, cx)).await
     }

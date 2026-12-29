@@ -34,7 +34,8 @@ impl CoopImpl for Backend {
     }
 
     fn may_block() -> bool {
-        SnapHandle::may_block()
+        // In the `block_on` of a current-thread runtime, too: the task that is waited for may be one that only this thread runs.
+        SnapHandle::may_block() && !SnapHandle::try_current().is_some_and(|handle| handle.is_driven_here())
     }
 }
 

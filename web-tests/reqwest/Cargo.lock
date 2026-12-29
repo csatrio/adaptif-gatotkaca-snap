@@ -74,7 +74,6 @@ checksum = "bd9694fb00625b7fd39158d0eaed5704001607b7fed900a7e0b62ee178f7250f"
 [[package]]
 name = "adaptif-gatotkaca-tokio-shim"
 version = "0.1.0"
-source = "git+https://github.com/csatrio/adaptif-gatotkaca-tokio-shim?tag=v2.0.0#94b4a267d39bee39f8264e680fd31fa1ec2debbf"
 dependencies = [
  "bytes",
  "pin-project-lite",

@@ -61,6 +61,15 @@ What each tag changed, newest first.
 - `io`, on Windows: `recv_cut` and `recv_from_cut` take a `BufMut` instead of a slice.
 
 ### Fixed
+- `block_in_place` runs its closure without the budget of the task. With it another executor in there, such as `futures::executor::block_on`, found the budget used up in every poll,
+  and the thread span for ever.
+- `JoinHandle::id` and `AbortHandle::id` are numbers of the process and not of the runtime: tasks of two runtimes in one `JoinSet` could have the same.
+- `tokio-shim`: what version 2.1.0 of `adaptif-gatotkaca-tokio-shim` fixes, among it a lost message of `mpsc`. And `blocking_lock` in the `block_on` of a current-thread runtime panics, as in tokio,
+  where it waited for ever for a task of that runtime. `tokio-shim/tests/regressions.rs` has a test for each.
+- A local task (`spawn_local`) was cancelled as if the system had refused its thread (`docs/QA.md`, R97), though none was refused: with a small `max_blocking_threads`, while a
+  thread that had given its place away in `block_in_place` was still on its way out. It waits for that thread now.
+- `max_blocking_threads` near `usize::MAX` overflowed: a panic in a debug build, and in a release build a task pool of one thread, which refused every local task.
+- A message for a full Unix datagram peer, sent by a socket whose reactor has no timers (`io`'s `Reactor::new`), waited for ever, also once there was room.
 - A message for a Unix datagram socket that was full, from one that is not connected to it, was tried again without a pause until there was room: tens of thousands of times a
   second, at the cost of a whole CPU. smol does the same (`PARITY.md`, N15).
 - A shutdown could hang for ever if a task held a socket that another task waited for: the socket woke that task under a lock of the
@@ -161,6 +170,8 @@ The first release: `adaptif-gatotkaca-snap`, with its crates `-contracts`, `-tas
 
 ## Retired decisions
 
+- Retired: R36 (`just check-msrv` before a phase ends), and with it the same rule for `just check-cross`, by the user's decision of 2026-12-30: other systems are a bonus (`AGENTS.md`,
+  rule 7). The recipes stay, for whoever wants them.
 - Retired: R91 (applications patch `adaptif-gatotkaca-snap` to the tag of the shim, too), by the user's decision of 2026-12-29; R105 is in its place.
 - Retired: R99 (threads from a pool of our own on std, `src/pool.rs`), by the user's decision of 2026-12-29, on the day it was made and before any
   release; R100 is in its place. The code is in commit `a083225`.
