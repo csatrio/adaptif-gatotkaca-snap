@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gk_snap_timer::{GlobalTimer, Stopped, Timer, TimerScope};
+use gk_snap_timer::{GlobalTimer, Stopped, Timer, TimerScope, local};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -122,4 +122,74 @@ fn it_survives_a_waker_whose_destructor_panics() {
     let (sender, receiver) = mpsc::channel();
     let _later = set(&global, now + Duration::from_millis(60), &act(move || sender.send(()).unwrap()));
     receiver.recv_timeout(PATIENCE).unwrap();
+}
+
+fn local_timer(global: &GlobalTimer, after: Duration) -> Pin<Box<Timer>> {
+    Box::pin(Timer::new(&global.handle(), TimerScope::Local, Instant::now() + after))
+}
+
+/// Each timer is set by a thread that says it drives its timers, and then blocks until this one fires. The timer thread goes to sleep at any moment
+/// meanwhile.
+#[test]
+fn it_steps_in_for_threads_that_do_not_come_back() {
+    let global = GlobalTimer::start("test-timer").unwrap();
+    thread::scope(|scope| {
+        for number in 0..4 {
+            let global = &global;
+            scope.spawn(move || {
+                let _driver = local::enter();
+                for round in 0..200 {
+                    let (sender, receiver) = mpsc::channel();
+                    let waker = act(move || sender.send(thread::current().name().map(String::from)).unwrap());
+                    let mut timer = local_timer(global, Duration::from_micros((number * 700 + round * 130) % 4000));
+                    if timer.as_mut().poll(&mut Context::from_waker(&waker)).is_ready() {
+                        continue;
+                    }
+                    assert!(local::next_wake().is_some(), "it is not local");
+                    let by = receiver.recv_timeout(PATIENCE).unwrap();
+                    assert_eq!(by.as_deref(), Some("test-timer"));
+                    assert!(Instant::now() >= timer.deadline(), "early");
+                    assert_eq!(timer.as_mut().poll(&mut Context::from_waker(&waker)), Poll::Ready(Ok(())));
+                }
+            });
+        }
+    });
+}
+
+/// The timers of two runtimes are in the wheel of one thread. That of the first is due first, and the first goes.
+#[test]
+fn it_steps_in_also_when_the_first_timer_was_that_of_another_runtime() {
+    for _ in 0..20 {
+        let (gone, stays) = (GlobalTimer::start("gone").unwrap(), GlobalTimer::start("stays").unwrap());
+        let _driver = local::enter();
+        let mut first = local_timer(&gone, Duration::from_millis(10));
+        assert!(first.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+        let (sender, receiver) = mpsc::channel();
+        let mut second = local_timer(&stays, Duration::from_millis(20));
+        let waker = act(move || sender.send(()).unwrap());
+        assert!(second.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+        drop(gone);
+        receiver.recv_timeout(PATIENCE).unwrap();
+        assert!(second.is_elapsed());
+    }
+}
+
+/// A timeout that is far away, and one that is disarmed, do not keep an earlier one from being heard of.
+#[test]
+fn it_hears_of_an_earlier_local_timer_while_it_waits_for_a_later_one() {
+    let global = GlobalTimer::start("test-timer").unwrap();
+    let _driver = local::enter();
+    let mut far = local_timer(&global, PATIENCE * 3);
+    assert!(far.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    let mut gone = local_timer(&global, PATIENCE * 2);
+    assert!(gone.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    gone.as_mut().disarm();
+    // The thread waits for them by now.
+    thread::sleep(Duration::from_millis(20));
+    let (sender, receiver) = mpsc::channel();
+    let waker = act(move || sender.send(()).unwrap());
+    let mut soon = local_timer(&global, Duration::from_millis(5));
+    assert!(soon.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+    receiver.recv_timeout(PATIENCE).unwrap();
+    assert!(!far.is_elapsed());
 }

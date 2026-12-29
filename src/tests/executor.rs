@@ -695,8 +695,13 @@ fn a_local_task_whose_thread_cannot_start_is_cancelled() {
 
 /// A pool runtime whose task pool gets no more than `threads` threads.
 fn runtime_with_task_threads(workers: usize, threads: usize) -> SnapRuntime {
+    runtime_with_threads(workers, threads, 1)
+}
+
+/// The blocking pool gets as many as it may have.
+fn runtime_with_threads(workers: usize, threads: usize, blocking: usize) -> SnapRuntime {
     TASK_THREADS.set(Some(threads));
-    let rt = runtime(workers, 1);
+    let rt = runtime(workers, blocking);
     TASK_THREADS.set(None);
     rt
 }
@@ -786,16 +791,82 @@ fn no_task_waits_for_ever_while_threads_are_refused() {
     });
 }
 
-/// It waits in place for a task that only its successor could run, and the system refuses that one.
+/// The only worker waits in place, for something that only its successor could run, and the system refuses that one. The thread of the blocking pool
+/// runs it, and still has time for its own calls.
 #[test]
-#[ignore = "hangs: tasks wait for the thread that gave its place away, and that one waits for them. Needs a decision (docs/QA.md, R97)"]
-fn a_wait_in_place_for_a_task_ends_when_the_successor_is_refused() {
+fn a_wait_in_place_ends_although_the_successor_is_refused() {
     in_time(|| {
         let rt = runtime_with_task_threads(1, 1);
-        let handle = rt.handle();
-        let outer = rt.handle().spawn(async move { handle.block_in_place(|| handle.block_on(handle.spawn(async { 7 }))).is_ok() });
-        // Whether it ran or was refused: whoever waits for it hears of it.
-        assert!(rt.block_on(outer).is_ok());
+        // Each `wait` is one of a worker that gave its place away.
+        let waits_in_place = |wait: fn(&SnapHandle) -> u32| {
+            let handle = rt.handle();
+            let outer = rt.handle().spawn(async move { handle.block_in_place(|| wait(&handle)) });
+            rt.block_on(outer).expect("it ends")
+        };
+        for _ in 0..50 {
+            assert_eq!(waits_in_place(|rt| rt.block_on(rt.spawn(async { 1 })).expect("it runs")), 1);
+            // A blocking call, which has the one thread that stands in.
+            assert_eq!(waits_in_place(|rt| rt.block_on(rt.spawn_blocking(|| 2)).expect("it runs")), 2);
+            // A task that waits for a blocking call, and goes on after it.
+            let call = |rt: &SnapHandle| {
+                let inner = rt.clone();
+                rt.block_on(rt.spawn(async move { inner.spawn_blocking(|| 3).await.expect("it runs") })).expect("it runs")
+            };
+            assert_eq!(waits_in_place(call), 3);
+            // One that a timer wakes, and one that is waited for in another way than by `block_on`.
+            let timer = |rt: &SnapHandle| {
+                let (inner, (tell, told)) = (rt.clone(), channel());
+                let _task = rt.spawn(async move {
+                    inner.sleep(Duration::from_millis(1)).await;
+                    tell.send(4).expect("somebody waits");
+                });
+                told.recv().expect("it runs")
+            };
+            assert_eq!(waits_in_place(timer), 4);
+        }
+        // More turns than one, and a blocking call in between: tasks that are always ready do not keep the thread.
+        let busy = |rt: &SnapHandle| {
+            let stop = Arc::new(AtomicBool::new(false));
+            let stopped = stop.clone();
+            let busy = rt.spawn(async move {
+                while !stopped.load(SeqCst) {
+                    budget::YieldNow::default().await;
+                }
+                5
+            });
+            rt.block_on(rt.spawn_blocking(move || stop.store(true, SeqCst))).expect("it has its turn");
+            rt.block_on(busy).expect("it runs")
+        };
+        assert_eq!(waits_in_place(busy), 5);
+        // The worker is back.
+        let name = rt.block_on(rt.handle().spawn(async { thread::current().name().map(String::from) })).expect("it runs");
+        assert!(name.is_some_and(|name| name.starts_with("snap-task")));
+        assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+    });
+}
+
+/// Two workers give their places away and wait for tasks, again and again, as do the tasks that others run in their place. Some runtimes end in the middle.
+#[test]
+fn stand_ins_come_and_go_with_the_workers() {
+    in_time(|| {
+        for round in 0..100 {
+            // Room for the eight that wait, and one that runs what they wait for.
+            let rt = runtime_with_threads(2, 2, 9);
+            let tasks: Vec<_> = (0..8)
+                .map(|number| {
+                    let handle = rt.handle();
+                    rt.handle().spawn(async move { handle.block_in_place(|| handle.block_on(handle.spawn(async move { number })).is_ok()) })
+                })
+                .collect();
+            if round % 4 == 0 {
+                assert!(matches!(rt.shutdown(Some(Duration::ZERO)), ShutdownResult::Clean | ShutdownResult::TimedOut));
+                continue;
+            }
+            for task in tasks {
+                assert!(rt.block_on(task).expect("it ends"));
+            }
+            assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+        }
     });
 }
 
@@ -1242,8 +1313,8 @@ fn a_waker_of_an_event_may_drop_the_runtime_on_the_thread_that_polls() {
 /// As above: the timers of the thread fire in its turn, too.
 #[test]
 fn a_waker_of_a_timer_may_drop_the_runtime_on_the_thread_that_polls() {
-    // With one of these numbers the worker has the turn when the timer fires.
-    for events in [1, 2, 3, 4] {
+    /// Whether it was a worker that dropped the runtime. On a busy machine that may be late, and the timer thread steps in: that has to end as well.
+    fn is_dropped_by_a_worker(events: usize) -> bool {
         let rt = runtime(1, 1);
         let handle = rt.handle();
         let (drops, is_dropped) = Drops::new();
@@ -1256,6 +1327,10 @@ fn a_waker_of_a_timer_may_drop_the_runtime_on_the_thread_that_polls() {
         }));
         pass_the_turn(&rt, events);
         *lock(&drops.runtime) = Some(rt);
-        assert!(is_dropped.recv_timeout(PATIENCE).expect("the runtime is dropped"), "a worker drives its timers");
+        is_dropped.recv_timeout(PATIENCE).expect("the runtime is dropped")
+    }
+    // With one of these numbers the worker has the turn when the timer fires.
+    for events in [1, 2, 3, 4] {
+        assert!((0..20).any(|_| is_dropped_by_a_worker(events)), "a worker drives its timers");
     }
 }

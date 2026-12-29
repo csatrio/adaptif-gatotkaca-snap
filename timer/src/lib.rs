@@ -21,6 +21,7 @@ mod level;
 mod list;
 pub mod local;
 mod timer;
+mod watch;
 mod wheel;
 
 pub use driver::{TimerHandle, TimerWheel};

@@ -16,7 +16,8 @@ use crate::{Stopped, local};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TimerScope {
     /// The thread that polls it, between its other polls: for a timeout of a socket, which that thread serves anyway. It costs no other
-    /// thread anything. But while the thread computes, or blocks, the timer is late.
+    /// thread anything. If the thread computes, or blocks, the thread of the [`GlobalTimer`](crate::GlobalTimer) steps in, and the timer is some
+    /// milliseconds late. A [`TimerWheel`](crate::TimerWheel) without one does not step in.
     ///
     /// If another thread polls it later, it moves there. On a thread that drives no timers ([`local::enter`]) it is a global one.
     Local,

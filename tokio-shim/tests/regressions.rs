@@ -1,5 +1,5 @@
 //! Bugs that hunts have found, here or in `adaptif-gatotkaca-tokio-shim`. Each has a limit of time, so that a hang is a failure. The same file passes on the
-//! real tokio 1.55.1, the ignored one included.
+//! real tokio 1.55.1.
 
 #![cfg(all(feature = "io-util", feature = "net", feature = "rt-multi-thread", feature = "sync", feature = "time"))]
 #![allow(clippy::unwrap_used, reason = "in a test, a missing value is the failure")]
@@ -261,9 +261,8 @@ fn in_place_a_timeout_ends_the_wait_of_a_foreign_executor() {
     });
 }
 
-/// The thread of a worker that blocks is not the only one that drives timers in tokio. Here it is, for a `timeout`.
+/// The thread of a worker that blocks is not the only one that drives its timers.
 #[test]
-#[ignore = "waits for ever, as a local timer needs its thread (docs/QA.md, R96); `in_place_a_timeout_...` is the way out"]
 fn a_timeout_ends_the_wait_of_a_foreign_executor_on_a_worker() {
     within(5, || {
         let runtime = Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();

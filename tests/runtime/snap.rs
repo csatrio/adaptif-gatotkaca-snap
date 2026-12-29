@@ -7,7 +7,7 @@ use std::future::Future;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Wake, Waker};
+use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use adaptif_gatotkaca_runtime::task_local::GatotkacaTaskLocal;
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer};
 use adaptif_gatotkaca_snap::contracts::task::{Spawn, TaskHandle};
+use adaptif_gatotkaca_snap::net::{SocketOptions, UdpSocket};
 use adaptif_gatotkaca_snap::timers::TimerScope;
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapHandle, SnapNet, SnapRuntime, task_local};
 
@@ -316,10 +317,48 @@ fn timeouts_are_local_and_sleeps_are_global() {
     let timer = rt.handle();
     let time = Duration::from_millis(10);
     assert_eq!(who_wakes(&rt, timer.sleep(time)), "snap-timer");
-    assert!(who_wakes(&rt, timer.sleep(time).with_scope(TimerScope::Local)).starts_with("snap-task"));
-    assert!(who_wakes(&rt, timer.timeout(time, std::future::pending::<()>())).starts_with("snap-task"));
+    // On a busy machine its thread may be late, and the timer thread steps in: not each time.
+    let by_its_thread = |timer: &dyn Fn() -> String| (0..50).any(|_| timer().starts_with("snap-task"));
+    assert!(by_its_thread(&|| who_wakes(&rt, timer.sleep(time).with_scope(TimerScope::Local))));
+    assert!(by_its_thread(&|| who_wakes(&rt, timer.timeout(time, std::future::pending::<()>()))));
     let global = timer.timeout(time, std::future::pending::<()>()).with_scope(TimerScope::Global);
     assert_eq!(who_wakes(&rt, global), "snap-timer");
+}
+
+/// The thread that drives the timers blocks inside of a poll, and waits for one of them: the timer thread steps in, for `timeout` and for the limit of a socket.
+#[test]
+fn a_timer_fires_for_another_executor_that_blocks_a_worker() {
+    fn foreign_block_on<F: Future>(future: F) -> F::Output {
+        struct Unpark(std::thread::Thread);
+        impl Wake for Unpark {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+        let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+        let mut future = std::pin::pin!(future);
+        loop {
+            match future.as_mut().poll(&mut Context::from_waker(&waker)) {
+                Poll::Ready(output) => return output,
+                Poll::Pending => std::thread::park_timeout(Duration::from_secs(10)),
+            }
+        }
+    }
+    for workers in [1, 4] {
+        let rt = SnapRuntime::new(&config(workers)).unwrap();
+        let handle = rt.handle();
+        let start = Instant::now();
+        rt.block_on(rt.handle().spawn(async move {
+            let time = Duration::from_millis(20);
+            assert!(foreign_block_on(handle.timeout(time, std::future::pending::<()>())).is_err());
+            let socket = UdpSocket::bind(&handle, "127.0.0.1:0", &SocketOptions::new()).unwrap();
+            socket.set_read_timeout(Some(time)).unwrap();
+            assert_eq!(foreign_block_on(socket.recv(&mut [0; 4])).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        }))
+        .unwrap();
+        // Else it was the limit of `park_timeout` that ended the wait.
+        assert!(start.elapsed() < Duration::from_secs(9), "nobody stepped in");
+    }
 }
 
 /// The thread that drives the timer blocks: whoever takes its place drives it from then on.

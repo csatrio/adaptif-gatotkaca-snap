@@ -28,8 +28,8 @@ rcgen = "0.14"
 [patch.crates-io]
 tokio = { path = "../../tokio-shim" }
 # The tag that `Cargo.toml` of the root names.
-tokio-rustls = { path = "../../../adaptif-gatotkaca-tokio-shim/tokio-rustls" }
-tokio-util = { path = "../../../adaptif-gatotkaca-tokio-shim/tokio-util" }
+tokio-rustls = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
+tokio-util = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 # The shim names snap by its version, which is that beside it here and not the one on crates.io (docs/QA.md, R105).
 adaptif-gatotkaca-snap = { path = "../.." }
 adaptif-gatotkaca-snap-io = { path = "../../io" }

@@ -11,6 +11,7 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 - Each of these threads has a timer wheel of its own for local timers: timeouts and deadlines, which mostly bound an operation of a socket. It
   waits no longer than until the first, and looks after each task. A local timer moves to the thread that polls it next. If a thread
   blocks in place or ends, the tasks that wait for its timers are woken and register them elsewhere.
+  If it does not come back from a poll, `snap-timer` fires its timers 2 ms after their time (`timer/src/watch.rs`; R110).
 - `snap-timer`, one thread for each runtime: the same wheel for global timers, which are sleeps, intervals and timed callbacks. It waits in
   mio's poll, on a poller of its own.
 - `snap-task`, a `GkThreadPool`: polls tasks. `workers` long jobs of it, one for each CPU by default, started with the first task, each take a task, poll
@@ -18,7 +19,8 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
   serves any number of them.
   Which thread is which worker, or has the local tasks, is a list of roles in the executor: from it snap sees when the system refused a thread, and
   cancels the tasks that wait for it.
-- `snap-blocking`, a second `GkThreadPool`: `spawn_blocking`. More calls than threads wait in the pool's own queue.
+- `snap-blocking`, a second `GkThreadPool`: `spawn_blocking`. More calls than threads wait in the pool's own queue. It always keeps one thread. While every worker blocks in
+  place and the system refuses the threads for their places, that one runs their tasks, in turns with the blocking calls (`Executor::stand_in`; R111).
 - One more thread for each worker index, a long job of `snap-task` started on first use: futures that are not `Send`.
 - A current-thread runtime has no worker threads: the thread in `block_on` runs the queue, and `worker_count()` is 1. Tasks pinned by
   `spawn_local` or `spawn_local_on` still run on a thread of their worker index, not on the one in `block_on`.

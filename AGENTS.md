@@ -130,7 +130,7 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 | Shutdown | `src/runtime.rs`, `executor.rs` (`stop`, `drain`), `cancellation.rs` | is every task dropped and every waiter woken, also one that comes while it runs |
 | The shim | `tokio-shim/src/`; in the repository of `adaptif-gatotkaca-tokio-shim`, `core/src/sync/`, `net/`, `fs.rs`, `task/` | permits given back, wakers of dropped futures; tokio's own files only by its `just check-core` |
 
-**What earlier rounds taught** (2026-12-29). Keep to these in new code, and look for breaches first:
+**What earlier rounds taught** (2026-12-29 and 30). Keep to these in new code, and look for breaches first:
 
 - **A waker is foreign code.** Take it out under the lock, and wake or drop it after every lock is released. Once the queues are closed, waking
   a task drops it on the spot, with its sockets and timers.
@@ -139,6 +139,11 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
   worker". A new kind of thread, or a new use of one, needs each match on `Kind` looked at again.
 - **What was queued for a thread that never starts is cancelled.** Starting a thread, or a pool, can fail, and a job can be dropped by a pool that
   was shut down.
+- **A task without a thread goes to a thread that exists** (user, 2026-12-30: `docs/QA.md`, R111). When the system refuses threads, a new one, of std's or of a pool, is
+  refused as well. But the blocking pool always keeps one alive: while every worker is blocked and cannot be replaced, it runs the waiting tasks (`Executor::stand_in`).
+  Before a hang is called unsolvable for want of a thread, list the threads that are alive: `snap-blocking`, `snap-task`, `snap-timer`, `snap-admin`, and the one that waits.
+- **A thread that is borrowed is given back.** The one of the blocking pool may be the only one that blocking calls have: it runs a bounded number of tasks, queues
+  behind those calls, and stops once a worker no longer blocks. "Gave its place away" is not "blocks" (`Roles::away`): who is on the way back needs no stand-in.
 - **A wait that was refused leaves nothing behind.** A waker that stays makes the next one believe that the poller was asked. If asking again
   fails for those who still wait, wake them: they get the error.
 - **The turn to poll is a lock, too.** Whoever wakes in it waits for no thread that may want it. The same goes for every `join` that a destructor

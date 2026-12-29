@@ -228,6 +228,11 @@ impl Queues {
         self.shared.pop()
     }
 
+    /// A task from any queue, for a thread that has none of its own.
+    pub(crate) fn pop_any(&self) -> Option<Runnable> {
+        self.shared.pop().or_else(|| self.own.iter().find_map(|own| own.queue.pop()))
+    }
+
     /// A task for the worker of `search`.
     pub(crate) fn find(&self, search: &mut Search) -> Option<Runnable> {
         let task = self.look(search)?;

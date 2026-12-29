@@ -216,6 +216,15 @@ async fn borrow(handle: &SnapHandle, data: &[u8]) -> u64 {
 A task that another one spawns or wakes may wait for the end of that one's poll before it starts. So never block in a poll until another task has
 done something: await it, or use `block_in_place`.
 
+**If the system refuses new threads**, `block_in_place` still works. The blocking pool always keeps one thread alive. While every worker is blocked and cannot be replaced, that
+thread runs the waiting tasks:
+
+- It runs at most 61 tasks at a time. Then the blocking calls have their turn, since they may have no other thread.
+- It stops as soon as a worker is free again.
+- One case it cannot help: a task that runs there and itself blocks in place, waiting for a blocking call. Await the blocking call instead.
+
+This is for a system at its limit of threads. If you set `max_blocking_threads` so low that a worker may not be replaced, the worker blocks its place, as in tokio.
+
 ### Taking turns
 
 A poll may do 128 operations on snap's sockets and timers. Then the task has to let others run. A loop that does other work can take part, through the interface's
@@ -298,11 +307,11 @@ fn main() -> std::io::Result<()> {
 
 A timer is never early. On Linux and Windows it can be up to about 2 ms late.
 
-**Who drives a timer** decides what else can make it late. `with_scope` changes it:
+**Who drives a timer** can be chosen with `with_scope`:
 
 | `timers::TimerScope` | Driven by | The default of |
 |---|---|---|
-| `Local` | the thread that polls it, so it is late while a task computes there | `timeout`, `deadline`, and the time limits of sockets |
+| `Local` | the thread that polls it. If a task computes or blocks there, the timer thread steps in, and the timer is some milliseconds late | `timeout`, `deadline`, and the time limits of sockets |
 | `Global` | a timer thread of the runtime | `sleep`, `interval`, `run_after`, `run_every` |
 
 ## Sockets
@@ -754,8 +763,6 @@ If a crate needs something that is missing, please open an issue. What `gatotkac
 
 - **I/O and timers are always on.** `enable_all`, `enable_io` and `enable_time` do nothing.
 - **`Handle::block_on` runs the tasks** of a current-thread runtime, as `Runtime::block_on` does. In tokio it would wait for somebody else to run them.
-- **A `timeout` needs its thread.** It is late while a task computes on the thread that waits for it: see [Time](#time). And if a task blocks its thread by waiting for a `timeout` with another executor, such as
-  `futures::executor::block_on`, it never fires. Put `tokio::task::block_in_place` around such a wait.
 - **Compiler messages name other types**, such as `adaptif_gatotkaca_tokio_shim::net::TcpStream<Backend>` for `tokio::net::TcpStream`, which is an alias.
 
 ### If something goes wrong

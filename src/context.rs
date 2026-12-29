@@ -30,7 +30,8 @@ pub(crate) enum Kind {
     Lent,
     /// The thread of local tasks.
     Pinned,
-    /// The thread in `block_on` that runs the queue of a current-thread runtime, between two looks at its own future.
+    /// The thread in `block_on` that runs the queue of a current-thread runtime, between two looks at its own future. Or one of the blocking pool that runs
+    /// tasks in the place of workers.
     Drives,
 }
 

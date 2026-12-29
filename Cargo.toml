@@ -34,7 +34,7 @@ libc = { version = "0.2.192", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_Console"] }
 
 # Of `tokio-shim` alone: tokio's API without a runtime, which that crate implements (docs/QA.md, R104). It knows nothing of snap.
-adaptif-gatotkaca-tokio-shim = { path = "../adaptif-gatotkaca-tokio-shim/core" }
+adaptif-gatotkaca-tokio-shim = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 
 # `tokio-shim` names snap by its version, as an application does (docs/QA.md, R105). Only the root of a build has patches, so an application
 # that takes the shim from here does not get these.

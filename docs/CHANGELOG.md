@@ -33,8 +33,8 @@ What each tag changed, newest first.
 - `tokio-shim`: `TcpListener`, `JoinHandle` and the like are aliases of generic types, which shows in messages of the compiler. A task that panicked or was cancelled
   while it looked up a name or read a file gives the text "task panicked" or "task was cancelled".
 - The reactor polls with `mio` 1.2.6 instead of `polling` (`docs/QA.md`, R92). Nothing of the interface changed.
-- Timers are on timer wheels. Timeouts and deadlines are driven by the thread that polls them, and are late while it computes; sleeps, intervals
-  and timed callbacks by a new thread, `snap-timer` (R96).
+- Timers are on timer wheels. Timeouts and deadlines are driven by the thread that polls them; sleeps, intervals
+  and timed callbacks by a new thread, `snap-timer` (R96), which also fires what a thread that computes or blocks has not fired in time (R110).
 - On Linux a timer may be up to about 2 ms late, where it was some µs: the wheel and `mio` count whole milliseconds (R93, R96).
 - **Breaking:** `net::TcpStream`, `TcpListener`, `UdpSocket` and the Unix ones are the sockets in the shape of std's. What `SnapNet` makes is the same socket in the shape of the
   interface (`net::AsInterface`), with the calls it had. Whoever names the type of such a socket writes `<SnapNet as GatotkacaNet>::TcpStream`, or turns it into the other
@@ -65,9 +65,11 @@ What each tag changed, newest first.
   and the thread span for ever.
 - `JoinHandle::id` and `AbortHandle::id` are numbers of the process and not of the runtime: tasks of two runtimes in one `JoinSet` could have the same.
 - `tokio-shim`: what version 2.1.0 of `adaptif-gatotkaca-tokio-shim` fixes, among it a lost message of `mpsc`. And `blocking_lock` in the `block_on` of a current-thread runtime panics, as in tokio,
-  where it waited for ever for a task of that runtime. `tokio-shim/tests/regressions.rs` has a test for each.
+  where it waited for ever for a task of that runtime. A `timeout` that another executor waits for inside of a task fires. `tokio-shim/tests/regressions.rs` has a test for each.
 - A local task (`spawn_local`) was cancelled as if the system had refused its thread (`docs/QA.md`, R97), though none was refused: with a small `max_blocking_threads`, while a
   thread that had given its place away in `block_in_place` was still on its way out. It waits for that thread now.
+- A worker that waited in `block_in_place` for a task waited for ever if there was no other worker and the system refused the thread for its place. The blocking pool runs the task
+  now (`docs/QA.md`, R111).
 - `max_blocking_threads` near `usize::MAX` overflowed: a panic in a debug build, and in a release build a task pool of one thread, which refused every local task.
 - A message for a full Unix datagram peer, sent by a socket whose reactor has no timers (`io`'s `Reactor::new`), waited for ever, also once there was room.
 - A message for a Unix datagram socket that was full, from one that is not connected to it, was tried again without a pause until there was room: tens of thousands of times a

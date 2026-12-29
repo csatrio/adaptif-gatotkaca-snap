@@ -9,6 +9,7 @@ use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use crate::entry::{Entry, MAX_TICK};
+use crate::watch::Watch;
 use crate::wheel::Wheel;
 
 /// Many timers, for one that waits for all of them.
@@ -42,6 +43,8 @@ pub(crate) struct Shared {
     next_wake: AtomicU64,
     locked: Mutex<Locked>,
     notify: Box<dyn Fn() + Send + Sync>,
+    /// The wheels of other threads that the thread of this one looks after, if it does.
+    pub(crate) watch: Option<Watch>,
 }
 
 pub(crate) struct Locked {
@@ -65,7 +68,12 @@ impl TimerWheel {
     /// `notify` is called whenever a timer is set that expires before all others: it has to end the wait of whoever waits until
     /// [`next_wake`](Self::next_wake). It is called on the thread that sets the timer, with no lock held.
     pub fn new(start: Instant, notify: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { shared: Arc::new(Shared::new(start, notify)) }
+        Self { shared: Arc::new(Shared::new(start, None, notify)) }
+    }
+
+    /// One whose thread looks after local wheels, too: it waits no longer than [`Shared::watches_until`], and then calls [`Shared::step_in`].
+    pub(crate) fn watching(start: Instant, notify: impl Fn() + Send + Sync + 'static) -> Self {
+        Self { shared: Arc::new(Shared::new(start, Some(Watch::default()), notify)) }
     }
 
     /// For the timers that are to be on this wheel.
@@ -107,17 +115,21 @@ pub(crate) fn wake_safely(waker: Waker) {
 }
 
 impl Shared {
-    pub(crate) fn new(start: Instant, notify: impl Fn() + Send + Sync + 'static) -> Self {
+    pub(crate) fn new(start: Instant, watch: Option<Watch>, notify: impl Fn() + Send + Sync + 'static) -> Self {
         let locked = Mutex::new(Locked { wheel: Wheel::new(), stopped: false });
-        Self { start, next_wake: AtomicU64::new(0), locked, notify: Box::new(notify) }
+        Self { start, next_wake: AtomicU64::new(0), locked, notify: Box::new(notify), watch }
     }
 
     pub(crate) fn next_wake(&self) -> Option<Instant> {
         match self.next_wake.load(SeqCst) {
             0 => None,
-            // `None` if the clock cannot tell it: then it never comes.
-            tick => self.start.checked_add(Duration::from_millis(tick)),
+            tick => self.instant_of(tick),
         }
+    }
+
+    /// `None` if the clock cannot tell it: then it never comes.
+    pub(crate) fn instant_of(&self, tick: u64) -> Option<Instant> {
+        self.start.checked_add(Duration::from_millis(tick))
     }
 
     pub(crate) fn has_timers(&self) -> bool {
@@ -173,7 +185,7 @@ impl Shared {
     }
 
     /// The tick that has been reached at `now`, rounded down.
-    fn tick_reached(&self, now: Instant) -> u64 {
+    pub(crate) fn tick_reached(&self, now: Instant) -> u64 {
         let since = now.saturating_duration_since(self.start);
         since.as_secs().saturating_mul(1000).saturating_add(u64::from(since.subsec_millis())).min(MAX_TICK)
     }

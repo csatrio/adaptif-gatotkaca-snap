@@ -1,11 +1,15 @@
 //! The timers of one thread: a wheel of its own, driven by its polls.
 //!
 //! A thread that polls says so with [`enter`]. From then on it calls [`process`] whenever it has polled something, and waits no longer than
-//! until [`next_wake`]. Only the thread itself puts timers into its wheel, so nobody has to be told of an earlier one.
+//! until [`next_wake`]. Only the thread itself puts timers into its wheel, so it need not be told of an earlier one.
+//!
+//! A thread that does not come back in time, as it computes or blocks inside of a poll, is helped out by the threads of the
+//! [`GlobalTimer`](crate::GlobalTimer)s that its timers belong to: they fire what is late.
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
-use std::sync::Arc;
+use std::ptr;
+use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use crate::driver::{Shared, wake_safely};
@@ -15,10 +19,12 @@ struct Local {
     drivers: usize,
     /// Made with the first timer.
     wheel: Option<Arc<Shared>>,
+    /// The global wheels whose threads look after this one.
+    watchers: Vec<Weak<Shared>>,
 }
 
 thread_local! {
-    static LOCAL: RefCell<Local> = const { RefCell::new(Local { drivers: 0, wheel: None }) };
+    static LOCAL: RefCell<Local> = const { RefCell::new(Local { drivers: 0, wheel: None, watchers: Vec::new() }) };
 }
 
 /// The thread drives its own timers while it has one of these.
@@ -54,7 +60,11 @@ fn change<R: Default>(change: impl FnOnce(&mut Local) -> R) -> R {
     let changed = LOCAL.try_with(|local| {
         let mut local = local.borrow_mut();
         let result = change(&mut local);
-        (result, if local.drivers == 0 { local.wheel.take() } else { None })
+        if local.drivers > 0 {
+            return (result, None);
+        }
+        local.watchers.clear();
+        (result, local.wheel.take())
     });
     let (result, wheel) = changed.unwrap_or_default();
     // After the borrow: wakers run foreign code.
@@ -85,13 +95,43 @@ pub fn process() -> bool {
 pub(crate) fn other_wheel(at: &Arc<Shared>, global: &Arc<Shared>) -> Option<Arc<Shared>> {
     let choose = |right: &Arc<Shared>| (!Arc::ptr_eq(at, right)).then(|| right.clone());
     let chosen = LOCAL.try_with(|local| {
-        let mut local = local.borrow_mut();
-        if local.drivers == 0 {
+        let Local { drivers, wheel, watchers } = &mut *local.borrow_mut();
+        if *drivers == 0 {
             return choose(global);
         }
-        choose(local.wheel.get_or_insert_with(|| Arc::new(Shared::new(Instant::now(), || {}))))
+        let right = choose(wheel.get_or_insert_with(|| Arc::new(Shared::new(Instant::now(), None, tell_watchers))));
+        if let Some(wheel) = &right {
+            have_watched(wheel, watchers, global);
+        }
+        right
     });
     chosen.unwrap_or_else(|_| choose(global))
+}
+
+/// Has the thread of `global` look after `wheel`, that of this thread, if it does not yet.
+fn have_watched(wheel: &Arc<Shared>, watchers: &mut Vec<Weak<Shared>>, global: &Arc<Shared>) {
+    // First, and by the address alone: each new timer comes here, and all threads count the owners of `global` right beside what is in it.
+    if watchers.iter().any(|watcher| ptr::eq(watcher.as_ptr(), Arc::as_ptr(global))) {
+        return;
+    }
+    let Some(watch) = &global.watch else { return };
+    watchers.retain(|watcher| watcher.strong_count() > 0);
+    watchers.push(Arc::downgrade(global));
+    watch.add(wheel);
+    // It has not heard of the timers that are there, of another runtime.
+    if let Some(next) = wheel.next_wake() {
+        global.look_by(next);
+    }
+}
+
+/// The wheel of this thread has a new first timer.
+fn tell_watchers() {
+    // Without the thread-local, in the destructor of another one, no timer is put into the wheel.
+    let _ = LOCAL.try_with(|local| {
+        let local = local.borrow();
+        let Some(next) = local.wheel.as_ref().and_then(|wheel| wheel.next_wake()) else { return };
+        local.watchers.iter().filter_map(Weak::upgrade).for_each(|watcher| watcher.look_by(next));
+    });
 }
 
 impl Drop for LocalDriver {

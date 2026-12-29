@@ -13,6 +13,8 @@ use crate::driver::{Shared, TimerHandle, TimerWheel, wake_safely};
 ///
 /// The thread sleeps in mio's poll until the first timer is due, and is woken when an earlier one is set. Whatever else the program does,
 /// timers fire in time; but each costs a hop from that thread to the one that runs the task.
+///
+/// It also fires the local timers made for it that their own thread has not fired about 2 ms after their time, as that computes or blocks.
 #[derive(Debug)]
 pub struct GlobalTimer {
     wheel: TimerWheel,
@@ -29,7 +31,7 @@ impl GlobalTimer {
     pub fn start(name: &str) -> io::Result<Self> {
         let poll = Poll::new()?;
         let waker = Waker::new(poll.registry(), Token(0))?;
-        let wheel = TimerWheel::new(Instant::now(), move || {
+        let wheel = TimerWheel::watching(Instant::now(), move || {
             // It fails only if the system is out of resources; the thread then hears of the timer after its present wait.
             let _ = waker.wake();
         });
@@ -66,13 +68,16 @@ fn run(shared: &Shared, mut poll: Poll) {
     let mut events = Events::with_capacity(1);
     while !shared.is_stopped() {
         // Read after the last `process`. A timer that is set from here on wakes the poll, also if that has not begun.
-        let timeout = shared.next_wake().map(|next| next.saturating_duration_since(Instant::now()));
+        let next = [shared.next_wake(), shared.watches_until()].into_iter().flatten().min();
+        let timeout = next.map(|next| next.saturating_duration_since(Instant::now()));
         if let Err(error) = poll.poll(&mut events, timeout)
             && error.kind() != io::ErrorKind::Interrupted
         {
             // It is not fatal: the timers go on. The sleep keeps an error that stays from taking a whole CPU.
             thread::sleep(Duration::from_millis(1));
         }
-        shared.process(Instant::now(), wake_safely);
+        let now = Instant::now();
+        shared.process(now, wake_safely);
+        shared.step_in(now);
     }
 }

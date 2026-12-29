@@ -1,7 +1,7 @@
 //! Sleeps, timeouts, intervals and timed callbacks.
 //!
 //! Each has a [`TimerScope`]. Those that bound an operation of a socket are local: [`Timeout`] and [`Deadline`] are driven by the thread that
-//! polls the task, at no cost to others, and are late while that thread computes. The others are global: [`Sleep`], [`Interval`] and the timed
+//! polls the task, at no cost to others; while that computes or blocks, the timer thread fires them, some milliseconds late. The others are global: [`Sleep`], [`Interval`] and the timed
 //! callbacks are driven by the runtime's timer thread. `with_scope` changes it.
 
 use std::fmt;

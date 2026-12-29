@@ -92,6 +92,11 @@ pub(crate) struct Executor {
     roles: Mutex<Roles>,
     /// Threads that gave their place away and have not left yet.
     lent: AtomicUsize,
+    /// Every worker gave its place away and blocks, and the system refused the threads that were to take the places. The blocking pool runs the tasks
+    /// meanwhile, in [`stand_in`](Self::stand_in). Written under the lock of `roles`.
+    stranded: AtomicBool,
+    /// A job for that is queued, and has not begun.
+    stand_in_called: AtomicBool,
     drivers: Mutex<Drivers>,
     pinned: Vec<Pinned>,
     next_pinned: AtomicUsize,
@@ -117,6 +122,8 @@ struct Roles {
     /// How many threads have a role, and how many of those are workers.
     taken: usize,
     workers: usize,
+    /// How many of the workers gave their places away and block now. They are back soon once they no longer do.
+    away: usize,
     /// The roles of the workers have been added.
     has_workers: bool,
 }
@@ -180,6 +187,8 @@ impl Executor {
             started: AtomicBool::new(false),
             roles: Mutex::default(),
             lent: AtomicUsize::new(0),
+            stranded: AtomicBool::new(false),
+            stand_in_called: AtomicBool::new(false),
             drivers: Mutex::default(),
             pinned: (0..workers).map(|_| Pinned::default()).collect(),
             next_pinned: AtomicUsize::new(0),
@@ -383,7 +392,11 @@ impl Executor {
         let first = roles.waiting.iter().position(|role| matches!(role, Role::Worker(_))).unwrap_or(0);
         let role = roles.waiting.remove(first)?;
         roles.taken += 1;
-        roles.workers += usize::from(matches!(role, Role::Worker(_)));
+        if matches!(role, Role::Worker(_)) {
+            roles.workers += 1;
+            // Its first look finds what is left.
+            self.stranded.store(false, Ordering::SeqCst);
+        }
         Some(role)
     }
 
@@ -394,7 +407,8 @@ impl Executor {
         roles.workers -= usize::from(matches!(role, Role::Worker(_)));
     }
 
-    /// Cancels the tasks whose thread the system has refused.
+    /// Cancels the tasks whose thread the system has refused. Those of workers go to the blocking pool while all workers block in place: they may wait
+    /// for such a task.
     ///
     /// The pool keeps a thread that is idle or looks for a job, and starts one more before that takes a job. So if there is none, and each
     /// thread has a role, the system refused one, and nobody will take what waits. The pool asks for a thread only when a job is added and
@@ -402,7 +416,7 @@ impl Executor {
     fn refuse_stranded(&self) {
         let Some(pool) = self.task_pool.get() else { return };
         let mut stranded = Vec::new();
-        let no_worker = {
+        let (no_worker, no_place) = {
             let mut roles = lock(&self.roles);
             let stats = pool.stats();
             if roles.waiting.is_empty() || stats.idle_threads > 0 || stats.searching_threads > 0 || stats.threads != roles.taken {
@@ -416,8 +430,17 @@ impl Executor {
                     false
                 }
             });
-            roles.workers == 0 && roles.has_workers
+            let no_worker = roles.workers == 0 && roles.has_workers;
+            let no_place = !no_worker && roles.workers == roles.away && !roles.waiting.is_empty();
+            if no_place {
+                self.stranded.store(true, Ordering::SeqCst);
+            }
+            (no_worker, no_place)
         };
+        if no_place {
+            // For what is queued already. Whoever queues more from here on sees `stranded`.
+            self.call_stand_in();
+        }
         let error = Arc::new(io::Error::from(SnapError::NoThread));
         for index in stranded {
             self.refuse_pinned(index, Some(&error));
@@ -427,6 +450,35 @@ impl Executor {
             self.started.store(false, Ordering::SeqCst);
             self.queues.take_shared().into_iter().for_each(|task| task.refuse(error.clone()));
         }
+    }
+
+    /// Has a thread of the blocking pool, which keeps one whatever the system refuses, run what is queued.
+    #[cold]
+    fn call_stand_in(&self) {
+        if self.stand_in_called.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let (Some(this), Some(pool)) = (self.arc(), self.blocking_pool.get()) {
+            // Dropped if the pool is shut down: `stop` cancels the tasks.
+            drop(pool.spawn(move || this.stand_in()));
+        }
+    }
+
+    /// Runs tasks in the place of the workers, a bounded number of them. Then it queues behind the blocking calls: the thread may be the only one that
+    /// they have, too, and the tasks may wait for them.
+    fn stand_in(self: Arc<Self>) {
+        // Before the look at the queues: whoever queues a task after that look calls again.
+        self.stand_in_called.store(false, Ordering::SeqCst);
+        let _current = context::enter(SnapHandle::of(self.clone()));
+        let _worker = context::set_worker(Some(Worker { runtime: self.runtime, index: 0, kind: Kind::Drives, may_block: false }));
+        for _ in 0..TASKS_BETWEEN_POLLS {
+            if !self.stranded.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(task) = self.queues.pop_any() else { return };
+            budget::with_full(|| task.run());
+        }
+        self.call_stand_in();
     }
 
     /// The thread of `index` does not start: cancels what is queued for it, with the reason. The next task tries again.
@@ -529,6 +581,9 @@ impl Executor {
         }
         if self.flavor == Flavor::Pool {
             self.queues.notify();
+            if self.stranded.load(Ordering::SeqCst) {
+                self.call_stand_in();
+            }
         } else if !matches!(self.worker_here(), Some((_, Kind::Drives))) {
             // Else it is a task that is polled: its thread looks at the queue next. The thread of local tasks does not.
             self.wake_driver();
@@ -551,15 +606,16 @@ impl Executor {
         let Some(worker) = context::worker() else { return work() };
         // The tasks whose timers this thread drives would wait for as long, too: they are woken, and have them driven by another thread.
         let _timers = local::suspend();
+        let mut lent = false;
         if worker.runtime == self.runtime && worker.kind == Kind::Polls {
             // It would wait for as long as this thread blocks.
             if let Some(next) = self.queues.give_up_next(worker.index) {
                 self.push_shared(next);
             }
-            let lent = !self.queues.is_closed() && self.lend();
+            lent = !self.queues.is_closed() && self.lend();
             if lent {
                 context::update_worker(|worker| worker.kind = Kind::Lent);
-                self.add_role(Role::Worker(worker.index));
+                lock(&self.roles).waiting.push_back(Role::Worker(worker.index));
             } else {
                 // Without room for one more thread it keeps its place, and blocks it: another worker may take what is queued here.
                 if self.queues.own_len(worker.index) > 0 {
@@ -569,6 +625,9 @@ impl Executor {
         }
         // Read again: it may have changed just above, and must stay changed.
         let after = context::worker();
+        let _away = after
+            .filter(|after| after.runtime == self.runtime && after.kind == Kind::Lent && !after.may_block)
+            .map(|_| Away::go(self, lent));
         let _guard = context::set_worker(after.map(|worker| Worker { may_block: true, ..worker }));
         work()
     }
@@ -730,6 +789,31 @@ impl Pinned {
         if let Some(waker) = waker {
             waker.wake();
         }
+    }
+}
+
+/// A worker that gave its place away blocks, until this is dropped.
+struct Away<'a>(&'a Executor);
+
+impl<'a> Away<'a> {
+    /// With `asks` for a thread for the place that it has just given away. In the same poll again only the look is needed: all the others may be away by now.
+    fn go(executor: &'a Executor, asks: bool) -> Self {
+        lock(&executor.roles).away += 1;
+        if asks {
+            executor.ask_for_thread()
+        } else {
+            executor.refuse_stranded()
+        }
+        Self(executor)
+    }
+}
+
+impl Drop for Away<'_> {
+    fn drop(&mut self) {
+        let mut roles = lock(&self.0.roles);
+        roles.away -= 1;
+        // It ends its poll and is a worker again: it runs what is queued.
+        self.0.stranded.store(false, Ordering::SeqCst);
     }
 }
 

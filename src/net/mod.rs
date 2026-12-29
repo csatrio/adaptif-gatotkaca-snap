@@ -41,7 +41,7 @@
 //! - [`Clone`] gives another handle of the same socket, for another task. `try_clone` duplicates the file descriptor, as in the standard library.
 //! - A future that is dropped before it ended has done nothing, but for those that repeat a call: `read_exact`, `read_to_end` and `write_all`.
 //! - `set_read_timeout` and `set_write_timeout` limit each call from its start, and the call ends with `WouldBlock` then, also on Windows. The timers are
-//!   those of the thread that polls (`TimerScope::Local`): up to about 2 ms late, and later while the thread computes.
+//!   those of the thread that polls (`TimerScope::Local`): up to about 2 ms late, and some more while the thread computes.
 //! - After `set_nonblocking(true)` what would have to wait fails with `WouldBlock` instead. Without it nothing here blocks a thread either.
 //! - Limits and that mode are for the calls that are `async`. Whoever polls ([`GatotkacaAsyncRead`], [`GatotkacaAsyncWrite`], and the calls of the
 //!   runtime interface for streams, which are built on them) has limits of their own, and never sees such a `WouldBlock`.
