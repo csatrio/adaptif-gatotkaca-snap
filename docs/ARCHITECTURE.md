@@ -16,6 +16,8 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 - `snap-task`, a `GkThreadPool`: polls tasks. `workers` long jobs of it, one for each CPU by default, started with the first task, each take a task, poll
   it once and take the next. A task woken by a running one is next on the same thread. A task that waits holds no thread, so one thread
   serves any number of them.
+  Which thread is which worker, or has the local tasks, is a list of roles in the executor: from it snap sees when the system refused a thread, and
+  cancels the tasks that wait for it.
 - `snap-blocking`, a second `GkThreadPool`: `spawn_blocking`. More calls than threads wait in the pool's own queue.
 - One more thread for each worker index, a long job of `snap-task` started on first use: futures that are not `Send`.
 - A current-thread runtime has no worker threads: the thread in `block_on` runs the queue, and `worker_count()` is 1. Tasks pinned by

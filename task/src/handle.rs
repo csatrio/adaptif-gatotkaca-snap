@@ -76,7 +76,7 @@ impl<T> Future for JoinHandle<T> {
         self.done = true;
         Poll::Ready(match (joined, output) {
             (Joined::Output, Some(output)) => output,
-            _ => Err(JoinError::cancelled()),
+            _ => Err(self.header().refusal().cloned().map_or_else(JoinError::cancelled, JoinError::refused)),
         })
     }
 }

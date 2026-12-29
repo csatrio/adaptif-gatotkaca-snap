@@ -4,27 +4,35 @@ use std::any::Any;
 use std::error::Error;
 use std::fmt;
 use std::future::Future;
-use std::sync::{Mutex, PoisonError};
+use std::io;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Why a task produced no output: it was cancelled, or it panicked.
 pub struct JoinError {
     /// What the task panicked with; `None` for a cancelled task. The lock is never contended: it only makes the error `Sync`,
     /// which the payload alone is not.
     panic: Option<Mutex<Box<dyn Any + Send>>>,
+    /// Why there was no thread for a task that was cancelled for that.
+    refusal: Option<Arc<io::Error>>,
 }
 
 impl JoinError {
     /// The task was aborted, or refused because its executor had shut down.
     pub fn cancelled() -> Self {
-        Self { panic: None }
+        Self { panic: None, refusal: None }
+    }
+
+    /// The task was cancelled because there was no thread to run it on, for the reason `error`. Several tasks may share one.
+    pub fn refused(error: Arc<io::Error>) -> Self {
+        Self { panic: None, refusal: Some(error) }
     }
 
     /// The task panicked with `payload`.
     pub fn panicked(payload: Box<dyn Any + Send>) -> Self {
-        Self { panic: Some(Mutex::new(payload)) }
+        Self { panic: Some(Mutex::new(payload)), refusal: None }
     }
 
-    /// Whether the task was cancelled.
+    /// Whether the task was cancelled, also for want of a thread ([`refusal`](Self::refusal)).
     pub fn is_cancelled(&self) -> bool {
         self.panic.is_none()
     }
@@ -34,25 +42,43 @@ impl JoinError {
         self.panic.is_some()
     }
 
+    /// Why the task had no thread to run on, if it was cancelled for that.
+    pub fn refusal(&self) -> Option<&Arc<io::Error>> {
+        self.refusal.as_ref()
+    }
+
     /// What the task panicked with, as `std::thread::JoinHandle::join` gives it, or the error back if it was cancelled.
     pub fn try_into_panic(self) -> Result<Box<dyn Any + Send>, Self> {
-        self.panic.map(|payload| payload.into_inner().unwrap_or_else(PoisonError::into_inner)).ok_or_else(Self::cancelled)
+        match self.panic {
+            Some(payload) => Ok(payload.into_inner().unwrap_or_else(PoisonError::into_inner)),
+            None => Err(self),
+        }
     }
 }
 
 impl fmt::Debug for JoinError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(if self.is_panic() { "JoinError::Panicked(..)" } else { "JoinError::Cancelled" })
+        match &self.refusal {
+            Some(error) => write!(f, "JoinError::Refused({error:?})"),
+            None => f.write_str(if self.is_panic() { "JoinError::Panicked(..)" } else { "JoinError::Cancelled" }),
+        }
     }
 }
 
 impl fmt::Display for JoinError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(if self.is_panic() { "task panicked" } else { "task was cancelled" })
+        match &self.refusal {
+            Some(error) => write!(f, "task was cancelled, as there is no thread for it: {error}"),
+            None => f.write_str(if self.is_panic() { "task panicked" } else { "task was cancelled" }),
+        }
     }
 }
 
-impl Error for JoinError {}
+impl Error for JoinError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        self.refusal.as_deref().map(|error| error as _)
+    }
+}
 
 /// Control over a spawned task. Dropping the handle detaches the task; it does not cancel it.
 pub trait TaskHandle {

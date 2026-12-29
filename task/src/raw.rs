@@ -8,12 +8,13 @@
 //! - a closed task has neither, once it is neither scheduled nor running.
 
 use std::cell::UnsafeCell;
+use std::io;
 use std::mem::ManuallyDrop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::abort;
 use std::ptr::NonNull;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
 use crate::Schedule;
@@ -52,6 +53,8 @@ pub(crate) struct Header {
     vtable: &'static Vtable,
     schedule: Arc<dyn Schedule>,
     id: u64,
+    /// Why the task was cancelled, if there was no thread to run it on. Set before `CLOSED`.
+    refusal: OnceLock<Arc<io::Error>>,
 }
 
 impl Header {
@@ -61,11 +64,15 @@ impl Header {
     }
 
     fn new(state: usize, id: u64, schedule: Arc<dyn Schedule>, vtable: &'static Vtable) -> Self {
-        Self { state: AtomicUsize::new(state), awaiter: UnsafeCell::new(None), vtable, schedule, id }
+        Self { state: AtomicUsize::new(state), awaiter: UnsafeCell::new(None), vtable, schedule, id, refusal: OnceLock::new() }
     }
 
     pub(crate) fn id(&self) -> u64 {
         self.id
+    }
+
+    pub(crate) fn refusal(&self) -> Option<&Arc<io::Error>> {
+        self.refusal.get()
     }
 
     /// Whether the task ended and its future is gone.
@@ -394,6 +401,14 @@ impl Runnable {
         let this = ManuallyDrop::new(self);
         // SAFETY: the task is live and scheduled, and its runnable is given on, not used again here.
         unsafe { schedule(this.0) };
+    }
+
+    /// Cancels the task, as dropping the runnable does, and tells whoever awaits it that `error` is why.
+    pub fn refuse(self, error: Arc<io::Error>) {
+        // SAFETY: the runnable is a reference to the task.
+        let header = unsafe { self.0.as_ref() };
+        // It was empty: only a runnable sets it, there is one at a time, and none comes after one that was dropped.
+        let _ = header.refusal.set(error);
     }
 
     /// Polls the future once. A panic in it becomes the task's output. If the task was woken meanwhile it is scheduled again, and the

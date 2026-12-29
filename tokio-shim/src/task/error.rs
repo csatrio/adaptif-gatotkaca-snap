@@ -1,7 +1,7 @@
 //! Why a task has no output.
 
 use std::any::Any;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::{fmt, io};
 
 use super::Id;
@@ -13,19 +13,24 @@ pub struct JoinError {
 }
 
 enum Repr {
-    Cancelled,
+    /// With the reason, if there was no thread to run it on. Tokio panics in `spawn_blocking` then.
+    Cancelled(Option<Arc<io::Error>>),
     /// The lock is never contended: it only makes the error `Sync`.
     Panic(Mutex<Box<dyn Any + Send>>),
 }
 
 impl JoinError {
     pub(super) fn new(id: Id, error: adaptif_gatotkaca_snap::JoinError) -> Self {
-        Self { repr: error.try_into_panic().map_or(Repr::Cancelled, |payload| Repr::Panic(Mutex::new(payload))), id }
+        let repr = match error.try_into_panic() {
+            Ok(payload) => Repr::Panic(Mutex::new(payload)),
+            Err(error) => Repr::Cancelled(error.refusal().cloned()),
+        };
+        Self { repr, id }
     }
 
     /// Whether the task was cancelled.
     pub fn is_cancelled(&self) -> bool {
-        matches!(self.repr, Repr::Cancelled)
+        matches!(self.repr, Repr::Cancelled(_))
     }
 
     /// Whether the task panicked.
@@ -47,7 +52,7 @@ impl JoinError {
     pub fn try_into_panic(self) -> Result<Box<dyn Any + Send + 'static>, Self> {
         match self.repr {
             Repr::Panic(payload) => Ok(payload.into_inner().unwrap_or_else(PoisonError::into_inner)),
-            Repr::Cancelled => Err(self),
+            Repr::Cancelled(_) => Err(self),
         }
     }
 
@@ -66,7 +71,8 @@ fn message(payload: &Mutex<Box<dyn Any + Send>>) -> Option<String> {
 impl fmt::Display for JoinError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.repr {
-            Repr::Cancelled => write!(f, "task {} was cancelled", self.id),
+            Repr::Cancelled(None) => write!(f, "task {} was cancelled", self.id),
+            Repr::Cancelled(Some(error)) => write!(f, "task {} was cancelled, as there is no thread for it: {error}", self.id),
             Repr::Panic(payload) => match message(payload) {
                 Some(message) => write!(f, "task {} panicked with message {message:?}", self.id),
                 None => write!(f, "task {} panicked", self.id),
@@ -78,7 +84,8 @@ impl fmt::Display for JoinError {
 impl fmt::Debug for JoinError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.repr {
-            Repr::Cancelled => write!(f, "JoinError::Cancelled({:?})", self.id),
+            Repr::Cancelled(None) => write!(f, "JoinError::Cancelled({:?})", self.id),
+            Repr::Cancelled(Some(error)) => write!(f, "JoinError::Cancelled({:?}, {error:?})", self.id),
             Repr::Panic(payload) => match message(payload) {
                 Some(message) => write!(f, "JoinError::Panic({:?}, {message:?}, ...)", self.id),
                 None => write!(f, "JoinError::Panic({:?}, ...)", self.id),
@@ -91,9 +98,11 @@ impl std::error::Error for JoinError {}
 
 impl From<JoinError> for io::Error {
     fn from(error: JoinError) -> Self {
-        Self::other(match error.repr {
-            Repr::Cancelled => "task was cancelled",
-            Repr::Panic(_) => "task panicked",
-        })
+        match error.repr {
+            Repr::Cancelled(None) => Self::other("task was cancelled"),
+            // Not with the kind of the reason: that is `WouldBlock` for a thread, and means "wait" to whoever reads or writes.
+            Repr::Cancelled(Some(error)) => Self::other(format!("task was cancelled, as there is no thread for it: {error}")),
+            Repr::Panic(_) => Self::other("task panicked"),
+        }
     }
 }

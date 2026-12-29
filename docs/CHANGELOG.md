@@ -9,6 +9,9 @@ What each tag changed, newest first.
 - `timers::TimerScope`, and `with_scope` on `Sleep`, `Timeout`, `Interval` and `Deadline`: whether the thread that polls it drives a timer, or
   the runtime's timer thread (R96).
 
+- `JoinError::refusal`: why there was no thread for a task that was cancelled for that; also its `source`, and in its text. `task`:
+  `Runnable::refuse`.
+
 ### Changed
 - The reactor polls with `mio` 1.2.6 instead of `polling` (`docs/QA.md`, R92). Nothing of the interface changed.
 - Timers are on timer wheels. Timeouts and deadlines are driven by the thread that polls them, and are late while it computes; sleeps, intervals
@@ -21,7 +24,9 @@ What each tag changed, newest first.
 - A shutdown could hang for ever if a task held a socket that another task waited for: the socket woke that task under a lock of the
   reactor, and the task was dropped right there, with a socket of its own.
 - On a current-thread runtime a local task (`spawn_local`) that woke another task did not wake the thread in `block_on`, which slept on.
-- On a current-thread runtime a local task waited for ever if the system refused its thread. It is cancelled, and the next one tries again.
+- A task whose thread the system refuses waited for ever: a local task (`spawn_local`), and on a pool runtime any task, if the thread of the
+  local tasks had the only one. It is cancelled, and the next one tries again (`docs/QA.md`, R97).
+- A blocking call or a local task that was cancelled because the system refused a thread did not say so. `JoinError` now has the reason.
 - If the poller refuses to watch a socket again, everybody who waits for it hears of it; some waited for ever (`PARITY.md`, N14).
 - A waker that panics when a token is cancelled no longer keeps the others from being woken, nor stops a shutdown half-way.
 - `SnapRuntime::shutdown` inside of the `block_on` of a current-thread runtime waited for tasks that nobody ran: for ever, or until its timeout.

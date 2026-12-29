@@ -94,7 +94,7 @@ smol's futures. Which thread polls is in T1 and T5.
 |---|---|---|---|
 | P1 | One `VecDeque` and a condvar behind a mutex | `Executor` | change: `GkThreadPool`'s own queue holds blocking work beyond the limit. Tasks wait in a `VecDeque`. **verified**: `tasks_run_while_every_blocking_thread_waits_for_one`, on macOS and Linux |
 | P2 | Grows when queued work exceeds five times the idle threads | `grow_pool` | change: `GkThreadPool` keeps a spare thread while below its limit |
-| P3 | If the OS refuses a thread, the limit drops to the current count | `grow_pool` | change: `GkThreadPool` tries again on the next work |
+| P3 | If the OS refuses a thread, the limit drops to the current count | `grow_pool` | change: `GkThreadPool` tries again on the next work. On the task pool, where no job ends, the tasks that wait for the thread are cancelled with the reason: `no_task_waits_for_ever_while_threads_are_refused`, on Linux |
 | P4 | `Unblock` streams a blocking reader or writer through an 8 MB pipe on a pool thread | `Unblock` | drop: one pool job per operation |
 
 ## Files, network, signals, processes

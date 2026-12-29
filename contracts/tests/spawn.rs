@@ -1,7 +1,10 @@
 //! The traits can be implemented and used with the standard library alone.
 
+use std::error::Error;
 use std::future::Future;
+use std::io;
 use std::pin::{Pin, pin};
+use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use adaptif_gatotkaca_snap_contracts::task::{JoinError, Spawn, TaskHandle};
@@ -71,6 +74,14 @@ fn join_errors_say_what_happened() {
     assert!(cancelled.is_cancelled() && !cancelled.is_panic());
     assert_eq!(cancelled.to_string(), "task was cancelled");
     assert!(cancelled.try_into_panic().is_err());
+
+    let refused = shared(JoinError::refused(Arc::new(io::Error::other("no thread"))));
+    assert!(refused.is_cancelled() && !refused.is_panic());
+    assert_eq!(refused.to_string(), "task was cancelled, as there is no thread for it: no thread");
+    assert_eq!(refused.source().map(ToString::to_string).as_deref(), Some("no thread"));
+    // It comes back whole.
+    let Err(refused) = refused.try_into_panic() else { panic!("it has no payload") };
+    assert_eq!(refused.refusal().map(ToString::to_string).as_deref(), Some("no thread"));
 
     let panicked = JoinError::panicked(Box::new("why"));
     assert!(panicked.is_panic() && !panicked.is_cancelled());

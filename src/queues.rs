@@ -219,6 +219,11 @@ impl Queues {
         std::mem::take(&mut *lock(&self.own[index].next)).task
     }
 
+    /// Everything in the shared queue.
+    pub(crate) fn take_shared(&self) -> VecDeque<Runnable> {
+        self.shared.with(std::mem::take)
+    }
+
     pub(crate) fn pop_shared(&self) -> Option<Runnable> {
         self.shared.pop()
     }

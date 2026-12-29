@@ -2,6 +2,9 @@
 
 ## Changes
 
+### Unreleased
+- Added: `JoinError::refused` and `refusal`, for a task that no thread could be started for. `is_cancelled` is true for it, as before.
+
 ### 0.1.1, 2026-12-27
 - Confirmed: `Spawn` and `TaskHandle` hold against snap's executor; `SnapHandle` implements `Spawn`.
 

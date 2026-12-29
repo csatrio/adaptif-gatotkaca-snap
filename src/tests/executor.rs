@@ -7,7 +7,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
@@ -17,6 +17,7 @@ use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
 use adaptif_gatotkaca_snap_io::Async;
 
 use crate::contracts::task::TaskHandle;
+use crate::executor::TASK_THREADS;
 use crate::sync::lock;
 use crate::{RuntimeConfig, SnapHandle, SnapRuntime, budget};
 
@@ -686,6 +687,112 @@ fn a_local_task_whose_thread_cannot_start_is_cancelled() {
         rt.handle().executor.refuses_pools.store(false, SeqCst);
         assert_eq!(rt.block_on(rt.handle().spawn_local(|| async { 7 })).expect("it ends"), 7);
         assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+    });
+}
+
+/// A pool runtime whose task pool gets no more than `threads` threads.
+fn runtime_with_task_threads(workers: usize, threads: usize) -> SnapRuntime {
+    TASK_THREADS.set(Some(threads));
+    let rt = runtime(workers, 1);
+    TASK_THREADS.set(None);
+    rt
+}
+
+/// The worker has the only thread, and keeps it.
+#[test]
+fn a_local_task_of_a_pool_runtime_whose_thread_is_refused_is_cancelled() {
+    in_time(|| {
+        let rt = runtime_with_task_threads(1, 1);
+        assert_eq!(rt.block_on(rt.handle().spawn(async { 1 })).expect("it ends"), 1);
+        for _ in 0..3 {
+            let error = rt.block_on(rt.handle().spawn_local(|| async {})).expect_err("no thread");
+            assert!(error.is_cancelled() && error.refusal().is_some(), "{error}");
+        }
+        assert_eq!(rt.block_on(rt.handle().spawn(async { 2 })).expect("it ends"), 2);
+        assert_eq!(rt.handle().live_tasks(), 0);
+        assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+    });
+}
+
+/// The thread of the local tasks has the only thread, and keeps it.
+#[test]
+fn a_task_whose_workers_are_all_refused_is_cancelled() {
+    in_time(|| {
+        let rt = runtime_with_task_threads(2, 1);
+        assert_eq!(rt.block_on(rt.handle().spawn_local_on(0, || async { 1 })).expect("it ends"), 1);
+        for _ in 0..3 {
+            for task in [rt.handle().spawn(async {}), rt.handle().spawn_local_on(1, || async {})] {
+                let error = rt.block_on(task).expect_err("no thread");
+                assert!(error.is_cancelled() && error.refusal().is_some(), "{error}");
+            }
+        }
+        assert_eq!(rt.block_on(rt.handle().spawn_local_on(0, || async { 2 })).expect("it ends"), 2);
+        assert_eq!(rt.handle().live_tasks(), 0);
+        assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+    });
+}
+
+/// The only thread gives its place away, and nobody can take it. It comes back to it, whatever else waits for a thread.
+#[test]
+fn a_worker_whose_successor_is_refused_goes_on_after_block_in_place() {
+    in_time(|| {
+        let rt = runtime_with_task_threads(1, 1);
+        for round in 0..100 {
+            let handle = rt.handle();
+            let (local, next) = rt
+                .block_on(
+                    rt.handle().spawn(async move {
+                        handle.block_in_place(|| (handle.spawn_local(|| async {}), handle.spawn(async move { round })))
+                    }),
+                )
+                .expect("it ends");
+            assert!(rt.block_on(local).expect_err("no thread").refusal().is_some());
+            assert_eq!(rt.block_on(next).expect("it ends"), round);
+        }
+        assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+    });
+}
+
+/// Whoever comes first gets the threads. Each of the others hears that there is none for it, however the refusals meet the new tasks.
+#[test]
+fn no_task_waits_for_ever_while_threads_are_refused() {
+    in_time(|| {
+        for round in 0..200 {
+            let rt = runtime_with_task_threads(2, 1 + round % 3);
+            let start = Barrier::new(4);
+            thread::scope(|scope| {
+                for number in 0..4 {
+                    let (rt, start) = (&rt, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        for _ in 0..5 {
+                            let task = match number {
+                                0 | 1 => rt.handle().spawn_local_on(number, || async {}),
+                                _ => rt.handle().spawn(async {}),
+                            };
+                            if let Err(error) = rt.block_on(task) {
+                                assert!(error.refusal().is_some(), "{error}");
+                            }
+                        }
+                    });
+                }
+            });
+            assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
+            assert_eq!(rt.handle().live_tasks(), 0);
+        }
+    });
+}
+
+#[test]
+fn a_blocking_call_whose_pool_cannot_start_tells_the_error_of_the_system() {
+    in_time(|| {
+        let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
+        rt.handle().executor.refuses_pools.store(true, SeqCst);
+        let error = rt.block_on(rt.handle().spawn_blocking(|| ())).expect_err("no thread");
+        assert!(error.is_cancelled());
+        assert!(error.to_string().contains("no thread for the test"), "{error}");
+        rt.handle().executor.refuses_pools.store(false, SeqCst);
+        assert_eq!(rt.block_on(rt.handle().spawn_blocking(|| 7)).expect("it ends"), 7);
     });
 }
 

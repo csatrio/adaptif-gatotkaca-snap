@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::future::Future;
+use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::{Pin, pin};
 use std::rc::Rc;
@@ -224,6 +225,34 @@ fn a_task_runs_and_gives_its_output() {
     assert_eq!(setup.counts.get(), [1, 1, 1, 0, 1]);
     drop(setup.waker());
     assert!(setup.counts.is_freed());
+}
+
+/// Also if it was cancelled before, and if nobody asks.
+#[test]
+fn a_refused_task_is_cancelled_with_the_reason() {
+    let reason = Arc::new(io::Error::other("no thread"));
+    for (aborted, awaited) in [(false, true), (true, true), (false, false)] {
+        let (setup, runnable, mut handle) = Setup::new(End::Ready);
+        assert!(poll_once(&mut handle).is_pending());
+        if aborted {
+            handle.abort();
+        }
+        let refused = {
+            let reason = reason.clone();
+            thread::spawn(move || runnable.refuse(reason))
+        };
+        if awaited {
+            let error = block_on(&mut handle).map(drop).expect_err("it never ran");
+            assert!(error.is_cancelled());
+            assert!(error.refusal().is_some_and(|refusal| Arc::ptr_eq(refusal, &reason)));
+        }
+        drop(handle);
+        assert!(refused.join().is_ok());
+        assert_eq!(setup.counts.get(), [0, 1, 0, 0, 1]);
+        assert!(setup.counts.is_freed());
+    }
+    // No task keeps it.
+    assert_eq!(Arc::strong_count(&reason), 1);
 }
 
 #[test]

@@ -19,6 +19,13 @@
 //! Each worker index has a thread of its own for futures that are not `Send`, started on first use: a job of the task pool that ends with
 //! the runtime. Its tasks are only ever queued there. It polls the reactor while it waits, too.
 //!
+//! # Refused threads
+//!
+//! The system may refuse the pool a thread, and the pool does not say so: it queues the job until one of its threads is free. That does not
+//! come here, where a job lasts as long as the runtime. So each thread of the task pool takes a [`Role`] from a list of the executor, and
+//! whoever adds one, or takes one, looks whether the rest still can get a thread ([`Executor::refuse_stranded`]). If not, the tasks that wait
+//! for it are cancelled with the reason, and the next one tries again.
+//!
 //! # A runtime of the calling thread
 //!
 //! With [`Flavor::CurrentThread`] there are no workers: the thread in `block_on` runs the queue between the polls of its own future.
@@ -79,8 +86,9 @@ pub(crate) struct Executor {
     task_pool: OnceLock<GkThreadPool>,
     blocking_pool: OnceLock<GkThreadPool>,
     queues: Queues,
-    /// The workers have been started.
+    /// The workers have been started, and not all been refused since.
     started: AtomicBool,
+    roles: Mutex<Roles>,
     /// Threads that gave their place away and have not left yet.
     lent: AtomicUsize,
     drivers: Mutex<Drivers>,
@@ -93,6 +101,24 @@ pub(crate) struct Executor {
     /// As if the system refused the thread of a pool.
     #[cfg(test)]
     pub(crate) refuses_pools: AtomicBool,
+}
+
+/// What a thread of the task pool does, for as long as the runtime lives or, for a worker, until it gives its place away.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Worker(usize),
+    Pinned(usize),
+}
+
+#[derive(Default)]
+struct Roles {
+    /// Without a thread so far. The pool has at least as many jobs queued, or about to be.
+    waiting: VecDeque<Role>,
+    /// How many threads have a role, and how many of those are workers.
+    taken: usize,
+    workers: usize,
+    /// The roles of the workers have been added.
+    has_workers: bool,
 }
 
 /// Who runs the queue of a current-thread runtime.
@@ -152,6 +178,7 @@ impl Executor {
             blocking_pool: OnceLock::new(),
             queues: Queues::new(workers),
             started: AtomicBool::new(false),
+            roles: Mutex::default(),
             lent: AtomicUsize::new(0),
             drivers: Mutex::default(),
             pinned: (0..workers).map(|_| Pinned::default()).collect(),
@@ -173,6 +200,8 @@ impl Executor {
     fn build_task_pool(&self) -> io::Result<GkThreadPool> {
         // Workers, pinned threads, and those that gave their place away. With room for all, the pool never queues a job behind a long one.
         let most = 2 * self.workers + self.max_blocking;
+        #[cfg(test)]
+        let most = TASK_THREADS.get().unwrap_or(most);
         GkThreadPool::builder().core_threads(1).max_threads(most).thread_name("snap-task").build()
     }
 
@@ -180,17 +209,26 @@ impl Executor {
         GkThreadPool::builder().core_threads(1).max_threads(self.max_blocking).thread_name("snap-blocking").build()
     }
 
-    /// The pool in `cell`, started if this is its first use. `None` if the system refuses the thread, or the runtime has ended.
-    fn pool<'a>(&self, cell: &'a OnceLock<GkThreadPool>, build: fn(&Self) -> io::Result<GkThreadPool>) -> Option<&'a GkThreadPool> {
-        if cell.get().is_none() {
-            #[cfg(test)]
-            if self.refuses_pools.load(Ordering::SeqCst) {
-                return None;
-            }
-            // Of two threads here at once one drops its pool again, unused.
-            let _ = cell.set(build(self).ok()?);
+    /// The pool in `cell`, started if this is its first use.
+    ///
+    /// # Errors
+    ///
+    /// The system's error if it refuses the thread.
+    fn pool<'a>(
+        &self,
+        cell: &'a OnceLock<GkThreadPool>,
+        build: fn(&Self) -> io::Result<GkThreadPool>,
+    ) -> Result<&'a GkThreadPool, Arc<io::Error>> {
+        if let Some(pool) = cell.get() {
+            return Ok(pool);
         }
-        cell.get()
+        #[cfg(test)]
+        if self.refuses_pools.load(Ordering::SeqCst) {
+            return Err(Arc::new(io::Error::other("no thread for the test")));
+        }
+        let pool = build(self)?;
+        // Of two threads here at once one drops its pool again, unused.
+        Ok(cell.get_or_init(|| pool))
     }
 
     fn arc(&self) -> Option<Arc<Self>> {
@@ -304,18 +342,95 @@ impl Executor {
 
     // ===== workers =====
 
-    /// With the first task, as in smol.
+    /// With the first task, as in smol. Again after all of them were refused.
     #[cold]
     fn start_workers(&self) {
-        if !self.queues.is_closed() && !self.started.swap(true, Ordering::Relaxed) {
-            (0..self.workers).for_each(|index| self.start_worker(index));
+        if self.queues.is_closed() || self.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if std::mem::replace(&mut lock(&self.roles).has_workers, true) {
+            // Their roles still wait. One more job has the pool ask for a thread again.
+            self.ask_for_thread();
+        } else {
+            (0..self.workers).for_each(|index| self.add_role(Role::Worker(index)));
         }
     }
 
-    /// Has a thread of the task pool be worker `index`.
-    fn start_worker(&self, index: usize) {
-        if let (Some(this), Some(pool)) = (self.arc(), self.pool(&self.task_pool, Self::build_task_pool)) {
-            drop(pool.spawn_mandatory(move || this.run_worker(index)));
+    /// Has a thread of the task pool take `role`.
+    fn add_role(&self, role: Role) {
+        lock(&self.roles).waiting.push_back(role);
+        self.ask_for_thread();
+    }
+
+    fn ask_for_thread(&self) {
+        let Some(this) = self.arc() else { return };
+        let job = RoleJob { executor: this, runs: false };
+        match self.pool(&self.task_pool, Self::build_task_pool) {
+            Ok(pool) => {
+                drop(pool.spawn_mandatory(move || job.run()));
+                self.refuse_stranded();
+            }
+            Err(error) => job.refuse(error),
+        }
+    }
+
+    /// The next role without a thread, for this one. A worker first: without any, no task would run.
+    fn take_role(&self) -> Option<Role> {
+        let mut roles = lock(&self.roles);
+        let first = roles.waiting.iter().position(|role| matches!(role, Role::Worker(_))).unwrap_or(0);
+        let role = roles.waiting.remove(first)?;
+        roles.taken += 1;
+        roles.workers += usize::from(matches!(role, Role::Worker(_)));
+        Some(role)
+    }
+
+    /// Cancels the tasks whose thread the system has refused.
+    ///
+    /// The pool keeps a thread that is idle or looks for a job, and starts one more before that takes a job. So if there is none, and each
+    /// thread has a role, the system refused one, and nobody will take what waits. The pool asks for a thread only when a job is added and
+    /// before one is run. Both are followed by a call of this, so whoever was refused looks here, after the roles were added.
+    fn refuse_stranded(&self) {
+        let Some(pool) = self.task_pool.get() else { return };
+        let mut stranded = Vec::new();
+        let no_worker = {
+            let mut roles = lock(&self.roles);
+            let stats = pool.stats();
+            if roles.waiting.is_empty() || stats.idle_threads > 0 || stats.searching_threads > 0 || stats.threads != roles.taken {
+                return;
+            }
+            // The roles of workers stay: their tasks may be run by another one, and they are added only once.
+            roles.waiting.retain(|role| match role {
+                Role::Worker(_) => true,
+                Role::Pinned(index) => {
+                    stranded.push(*index);
+                    false
+                }
+            });
+            roles.workers == 0 && roles.has_workers
+        };
+        let error = Arc::new(io::Error::other("the system refused to start one"));
+        for index in stranded {
+            self.refuse_pinned(index, Some(&error));
+        }
+        if no_worker {
+            // In this order: who queues a task after they were taken sees that the workers have to be started.
+            self.started.store(false, Ordering::SeqCst);
+            self.queues.take_shared().into_iter().for_each(|task| task.refuse(error.clone()));
+        }
+    }
+
+    /// The thread of `index` does not start: cancels what is queued for it, with the reason. The next task tries again.
+    fn refuse_pinned(&self, index: usize, error: Option<&Arc<io::Error>>) {
+        let left = {
+            let mut state = lock(&self.pinned[index].state);
+            state.started = false;
+            std::mem::take(&mut state.queue)
+        };
+        for task in left {
+            match error {
+                Some(error) => task.refuse(error.clone()),
+                None => drop(task),
+            }
         }
     }
 
@@ -428,7 +543,7 @@ impl Executor {
             let lent = !self.queues.is_closed() && self.lend();
             if lent {
                 context::update_worker(|worker| worker.kind = Kind::Lent);
-                self.start_worker(worker.index);
+                self.add_role(Role::Worker(worker.index));
             } else {
                 // Without room for one more thread it keeps its place, and blocks it: another worker may take what is queued here.
                 if self.queues.own_len(worker.index) > 0 {
@@ -460,12 +575,8 @@ impl Executor {
         if let Some(waker) = waker {
             waker.wake();
         }
-        if start && let Some(this) = self.arc() {
-            let place = PinnedPlace { executor: this, index, runs: false };
-            // Without a pool, or if that has been shut down, the place is dropped, here or there.
-            if let Some(pool) = self.pool(&self.task_pool, Self::build_task_pool) {
-                drop(pool.spawn_mandatory(move || place.run()));
-            }
+        if start {
+            self.add_role(Role::Pinned(index));
         }
     }
 
@@ -606,32 +717,48 @@ impl Pinned {
     }
 }
 
-/// The way of a pinned thread to its start. If it does not get there, what is queued is cancelled: nobody would ever run it. The next task
-/// tries again.
-struct PinnedPlace {
+/// A job of the task pool: takes roles until none waits. There is one for each role, or more: a refused role is gone, its job is not.
+struct RoleJob {
     executor: Arc<Executor>,
-    index: usize,
     runs: bool,
 }
 
-impl PinnedPlace {
+impl RoleJob {
     fn run(mut self) {
         self.runs = true;
-        self.executor.clone().run_pinned(self.index);
+        let executor = &self.executor;
+        while let Some(role) = executor.take_role() {
+            executor.refuse_stranded();
+            match role {
+                Role::Worker(index) => executor.clone().run_worker(index),
+                Role::Pinned(index) => executor.clone().run_pinned(index),
+            }
+            let mut roles = lock(&executor.roles);
+            roles.taken -= 1;
+            roles.workers -= usize::from(matches!(role, Role::Worker(_)));
+        }
+    }
+
+    /// There is no pool: only a current-thread runtime comes here, which has no workers.
+    fn refuse(mut self, error: Arc<io::Error>) {
+        self.runs = true;
+        self.give_up_role(Some(&error));
+    }
+
+    fn give_up_role(&self, error: Option<&Arc<io::Error>>) {
+        let role = lock(&self.executor.roles).waiting.pop_front();
+        if let Some(Role::Pinned(index)) = role {
+            self.executor.refuse_pinned(index, error);
+        }
     }
 }
 
-impl Drop for PinnedPlace {
+impl Drop for RoleJob {
     fn drop(&mut self) {
-        if self.runs {
-            return;
+        // The pool was shut down before the job ran. The tasks of a worker are dropped by `stop`.
+        if !self.runs {
+            self.give_up_role(None);
         }
-        let left = {
-            let mut state = lock(&self.executor.pinned[self.index].state);
-            state.started = false;
-            std::mem::take(&mut state.queue)
-        };
-        drop(left);
     }
 }
 
@@ -700,13 +827,16 @@ struct OnBlocking {
 impl Schedule for OnBlocking {
     fn schedule(&self, task: Runnable) {
         let executor = &self.executor;
-        // Without a pool, or once it is shut down, the closure is dropped, and the task with it is cancelled.
-        let Some(pool) = executor.pool(&executor.blocking_pool, Executor::build_blocking_pool) else { return };
+        let pool = match executor.pool(&executor.blocking_pool, Executor::build_blocking_pool) {
+            Ok(pool) => pool,
+            Err(error) => return task.refuse(error),
+        };
         let handle = SnapHandle::of(executor.clone());
         let call = move || {
             let _current = context::enter(handle);
             task.run();
         };
+        // Once the pool is shut down the closure is dropped, and the task with it is cancelled.
         drop(if self.mandatory { pool.spawn_mandatory(call) } else { pool.spawn(call) });
     }
 
@@ -778,6 +908,12 @@ impl Drop for Driver<'_> {
         };
         waiting.into_iter().for_each(Waker::wake);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The most threads of the task pools that this thread builds, as if the system refused every further one.
+    pub(crate) static TASK_THREADS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(test)]
