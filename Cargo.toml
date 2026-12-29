@@ -15,7 +15,8 @@ homepage = "https://adaptif.co.id/"
 
 # Every version is declared here, once. A member takes it with `workspace = true`.
 [workspace.dependencies]
-adaptif-gatotkaca-snap = { path = ".", version = "0.1.1" }
+# Of `tokio-shim` alone, and without a path: see `[patch.crates-io]` below.
+adaptif-gatotkaca-snap = "0.1.1"
 adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.1.1" }
 adaptif-gatotkaca-snap-io = { path = "io", version = "0.1.1" }
 adaptif-gatotkaca-snap-task = { path = "task", version = "0.1.1" }
@@ -32,9 +33,14 @@ mio = { version = "1.2.6", default-features = false, features = ["os-poll"] }
 libc = { version = "0.2.192", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_System_Console"] }
 
-# Of `tokio-shim` alone. The interface brings the first anyway.
-bytes = "1.12.2"
-pin-project-lite = "0.2.19"
+# Of `tokio-shim` alone: tokio's API without a runtime, which that crate implements (docs/QA.md, R104). It knows nothing of snap.
+adaptif-gatotkaca-tokio-shim = { path = "../adaptif-gatotkaca-tokio-shim/core", version = "0.1.0" }
+
+# `tokio-shim` names snap by its version, as an application does (docs/QA.md, R105). Only the root of a build has patches, so an application
+# that takes the shim from here does not get these.
+[patch.crates-io]
+adaptif-gatotkaca-snap = { path = "." }
+adaptif-gatotkaca-snap-io = { path = "io" }
 
 [workspace.lints.rust]
 # Unsafe code lives only in a crate made for it, with its own `[lints]` table (AGENTS.md, "Rules").

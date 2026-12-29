@@ -6,11 +6,11 @@ cd "$(dirname "$0")/.."
 dir="$PWD/target/tokio-tests"
 
 # Their sources, unpacked by cargo. This crate is only fetched, never built: it is the one place that names the real tokio.
-if ! compgen -G "$HOME/.cargo/registry/src/*/tokio-test-0.4.6" >/dev/null || ! compgen -G "$HOME/.cargo/registry/src/*/tokio-1.55.0" >/dev/null; then
+if ! compgen -G "$HOME/.cargo/registry/src/*/tokio-test-0.4.6" >/dev/null || ! compgen -G "$HOME/.cargo/registry/src/*/tokio-1.55.1" >/dev/null; then
     fetch="$(mktemp -d)"
     mkdir "$fetch/src"
     touch "$fetch/src/lib.rs"
-    printf '[package]\nname = "fetch"\nversion = "0.0.0"\n[dependencies]\ntokio = "=1.55.0"\ntokio-test = "=0.4.6"\n[workspace]\n' >"$fetch/Cargo.toml"
+    printf '[package]\nname = "fetch"\nversion = "0.0.0"\n[dependencies]\ntokio = "=1.55.1"\ntokio-test = "=0.4.6"\n[workspace]\n' >"$fetch/Cargo.toml"
     (cd "$fetch" && cargo fetch -q)
     rm -r "$fetch"
 fi

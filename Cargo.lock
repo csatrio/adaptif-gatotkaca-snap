@@ -72,6 +72,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bd9694fb00625b7fd39158d0eaed5704001607b7fed900a7e0b62ee178f7250f"
 
 [[package]]
+name = "adaptif-gatotkaca-tokio-shim"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "pin-project-lite",
+]
+
+[[package]]
 name = "bytes"
 version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -115,14 +123,13 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "tokio"
-version = "1.55.0+snap.2"
+version = "1.55.1+snap.3"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap",
  "adaptif-gatotkaca-snap-io",
- "bytes",
+ "adaptif-gatotkaca-tokio-shim",
  "libc",
- "pin-project-lite",
 ]
 
 [[package]]

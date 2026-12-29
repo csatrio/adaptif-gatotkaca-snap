@@ -80,8 +80,15 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
   readiness. Only `poller.rs` and `sys.rs` know `mio`. It starts no thread.
 - `timer/`: `gk-snap-timer`, a hashed timer wheel adapted from tokio's by way of monoio-gatotkaca. `Timer` with its `TimerScope`; `local`, the
   wheel of a thread; `GlobalTimer`, the one with a thread of its own.
-- `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. `io` and most of `time` are tokio's files; `sync` is written on std's locks;
-  `runtime`, `task`, `net`, `fs` (reading only) and `Sleep` are thin over snap. Nothing depends on it, and `cargo build` leaves it out.
+- `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. The API is in `adaptif-gatotkaca-tokio-shim`, a crate of a repository of its own that
+  knows no runtime: `io`, `sync`, and `runtime`, `task`, `net`, `time` and `fs` (reading only), generic over traits. `Backend` implements those
+  on `SnapHandle` (`runtime_impl.rs`, `task_impl.rs`, `net_impl.rs`), and `tokio!` writes tokio's modules with it, as type aliases and thin
+  functions. The linker joins the budget of that crate to snap's. Nothing depends on `tokio-shim`, and `cargo build` leaves it out:
+
+  ```text
+  application ──> tokio (tokio-shim/) ──> adaptif-gatotkaca-tokio-shim ──> bytes, pin-project-lite
+       └──────────────────┴─────────────> adaptif-gatotkaca-snap
+  ```
 - `contracts/`: `config` with `RuntimeConfig`; `error` with `SnapError`, every error of snap's own; `socket` with `SocketOptions`, which is data; `task` with `JoinError`, `TaskHandle`, `Spawn`.
 
 `web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.

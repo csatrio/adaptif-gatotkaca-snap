@@ -3,7 +3,7 @@
 # tokio whose API it follows; what comes after `+` counts for nobody but the reader.
 name = "tokio"
 description = "The part of tokio's API that gatotkaca-web and reqwest need, on Gatotkaca Snap"
-version = "1.55.0+snap.2"
+version = "1.55.1+snap.3"
 edition.workspace = true
 rust-version.workspace = true
 authors = ["Tokio Contributors <team@tokio.rs>", "PT Adaptif Sinergi Dinamis"]
@@ -19,27 +19,26 @@ doctest = false
 # no more than a warning: scripts/only_the_shim.sh finds that.
 [features]
 default = []
-fs = []
-io-util = ["dep:bytes", "dep:pin-project-lite"]
-net = []
-rt = []
-rt-multi-thread = ["rt"]
-sync = []
-time = ["dep:pin-project-lite"]
+fs = ["adaptif-gatotkaca-tokio-shim/fs"]
+io-util = ["adaptif-gatotkaca-tokio-shim/io-util"]
+net = ["adaptif-gatotkaca-tokio-shim/net"]
+rt = ["adaptif-gatotkaca-tokio-shim/rt"]
+rt-multi-thread = ["rt", "adaptif-gatotkaca-tokio-shim/rt-multi-thread"]
+sync = ["adaptif-gatotkaca-tokio-shim/sync"]
+time = ["adaptif-gatotkaca-tokio-shim/time"]
 
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true
+# These two by version and not by path, unlike in every other member: so it is the snap of the application that patches this crate in, and there
+# is one snap in its build (docs/QA.md, R105). In this workspace `[patch.crates-io]` makes them those beside it.
 adaptif-gatotkaca-snap.workspace = true
-adaptif-gatotkaca-snap-io.workspace = true
-bytes = { workspace = true, optional = true }
-pin-project-lite = { workspace = true, optional = true }
+# Its version stands here a second time, since the workspace's has a path. If they differ, this crate does not compile.
+adaptif-gatotkaca-snap-io = "0.1.1"
+adaptif-gatotkaca-tokio-shim.workspace = true
 
-# Unsafe code only in tokio's own files: every module written here forbids it.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"
-# In tokio's files.
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(tokio_unstable)', 'cfg(docsrs)', 'cfg(loom)', 'cfg(feature, values("test-util", "tracing", "taskdump", "process", "io-std", "signal"))'] }
 
 [lints.clippy]
 unwrap_used = "deny"

@@ -57,7 +57,12 @@ if [[ "$mode" == direct ]]; then
 else
     export_to source
 fi
-patch=(--config "patch.crates-io.tokio.path=\"$root/tokio-shim\"")
+# The shim names snap by its version, which is that beside it here and not the one on crates.io (docs/QA.md, R105).
+patch=(
+    --config "patch.crates-io.tokio.path=\"$root/tokio-shim\""
+    --config "patch.crates-io.adaptif-gatotkaca-snap.path=\"$root\""
+    --config "patch.crates-io.adaptif-gatotkaca-snap-io.path=\"$root/io\""
+)
 export CARGO_TARGET_DIR="$dir/target"
 # The lock file names the real tokio. Nothing else in it changes.
 cargo update -q "${patch[@]}" tokio

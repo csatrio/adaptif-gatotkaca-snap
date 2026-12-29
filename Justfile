@@ -63,10 +63,6 @@ check-shim:
         cargo clippy -q -p tokio --features "$feature" --message-format=short -- -D warnings; \
     done
 
-# That the files copied from tokio still are tokio's. Needs its sources: `just test-tokio` fetches them.
-check-vendored:
-    python3 -I tokio-shim/scripts/vendor.py check
-
 # tokio's own tests, on the shim.
 test-tokio *arguments:
     scripts/test_tokio.sh {{ arguments }}

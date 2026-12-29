@@ -9,3 +9,9 @@ found="$(cargo metadata -q "$@" --format-version 1 | jq -r '.packages[] | select
     echo "FAIL  the build does not use the shim alone, but tokio: ${found:-none}"
     exit 1
 }
+# With a second snap, the shim's and the application's, neither finds the runtime of the other (docs/GOTCHAS.md).
+snaps="$(cargo metadata -q "$@" --format-version 1 | jq -r '.packages[] | select(.name == "adaptif-gatotkaca-snap") | "\(.version) \(.source)"')"
+[[ "$snaps" == *" null" && "$snaps" != *$'\n'* ]] || {
+    echo "FAIL  the build does not have the one snap of this repository, but: ${snaps:-none}"
+    exit 1
+}

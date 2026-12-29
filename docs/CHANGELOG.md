@@ -22,6 +22,10 @@ What each tag changed, newest first.
   `Runnable::refuse`.
 
 ### Changed
+- `tokio-shim`: an application patches only `tokio`, and no longer snap itself (`docs/QA.md`, R105). The API is in `adaptif-gatotkaca-tokio-shim` now, and
+  this crate implements it on snap (R104). It follows tokio 1.55.1. `just check-vendored` is gone: the copied files, and their check, are there.
+- `tokio-shim`: `TcpListener`, `JoinHandle` and the like are aliases of generic types, which shows in messages of the compiler. A task that panicked or was cancelled
+  while it looked up a name or read a file gives the text "task panicked" or "task was cancelled".
 - The reactor polls with `mio` 1.2.6 instead of `polling` (`docs/QA.md`, R92). Nothing of the interface changed.
 - Timers are on timer wheels. Timeouts and deadlines are driven by the thread that polls them, and are late while it computes; sleeps, intervals
   and timed callbacks by a new thread, `snap-timer` (R96).
@@ -151,6 +155,7 @@ The first release: `adaptif-gatotkaca-snap`, with its crates `-contracts`, `-tas
 
 ## Retired decisions
 
+- Retired: R91 (applications patch `adaptif-gatotkaca-snap` to the tag of the shim, too), by the user's decision of 2026-12-29; R105 is in its place.
 - Retired: R99 (threads from a pool of our own on std, `src/pool.rs`), by the user's decision of 2026-12-29, on the day it was made and before any
   release; R100 is in its place. The code is in commit `a083225`.
 - Retired: R37 (a GitHub Actions workflow), by the user's decision of 2026-12-27; the workflow was removed.

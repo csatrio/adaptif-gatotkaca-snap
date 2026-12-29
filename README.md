@@ -68,12 +68,11 @@ adaptif-gatotkaca-snap = "0.1.1"
 reqwest = { version = "0.13", features = ["json"] }
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.1.1" }
-adaptif-gatotkaca-snap = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.1.1" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v<version of snap>" }
 ```
 
-**Patch both, with the same tag.** The shim brings the snap of its own repository. Without the second line the build has two snaps, the shim
-does not see your runtime, and the first request panics with "there is no reactor running".
+**The tag is that of the snap you use.** The shim runs on your snap, so `reqwest` finds your runtime. Up to `v0.1.1` it brought its own, and needed a
+second line that patches `adaptif-gatotkaca-snap` to the same tag.
 
 Then `reqwest` runs on a `SnapRuntime`:
 
@@ -97,7 +96,7 @@ An application that names tokio itself keeps its `tokio = "1"`, and `tokio::runt
 
 ```sh
 cargo update tokio adaptif-gatotkaca-snap    # an existing Cargo.lock still names those of crates.io
-cargo tree -i tokio                          # must show one version, which ends in +snap.2
+cargo tree -i tokio                          # must show one version, which ends in +snap.3
 ```
 
 If it still shows the real one, a crate asks for a feature of tokio that the shim lacks. It has `fs`, `io-util`, `net`, `rt`,
@@ -131,7 +130,7 @@ What is missing is an error of the compiler, not a surprise at run time, with on
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
 - **No TLS.** `SnapNet` has no TLS acceptor; an application puts a TLS library over a `TcpStream`.
 - **Both thread pools:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
-- **No unsafe code**, except in the crates made for it, `task/`, `io/` and `timer/`, and in the files of tokio in `tokio-shim/`.
+- **No unsafe code**, except in the crates made for it, `task/`, `io/` and `timer/`.
 
 ## Workspace
 
@@ -141,7 +140,7 @@ What is missing is an error of the compiler, not a surprise at run time, with on
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, standard library only |
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
 | `gk-snap-timer` | `timer/` | the timers: a timer wheel for each thread, and one for all, adapted from tokio's |
-| `tokio` (not on crates.io) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap |
+| `tokio` (not on crates.io) | `tokio-shim/` | the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap: it implements `adaptif-gatotkaca-tokio-shim` |
 | `adaptif-gatotkaca-snap-io` | `io/` | sockets and signals, adapted from async-io and async-net |
 
 ## Development

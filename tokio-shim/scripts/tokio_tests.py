@@ -182,7 +182,7 @@ def convert(name, text):
 
 
 def main(directory):
-    tokio, tokio_test = source("tokio-1.55.0"), source("tokio-test-0.4.6")
+    tokio, tokio_test = source("tokio-1.55.1"), source("tokio-test-0.4.6")
     directory.mkdir(parents=True, exist_ok=True)
 
     def write(path, text):
@@ -201,6 +201,8 @@ def main(directory):
         '[features]\ndefault = ["full", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"]\n'
         'full = []\nio-util = []\nmacros = []\nnet = []\nrt = []\nrt-multi-thread = []\nsync = []\ntime = []\n[dev-dependencies]\n'
         f'tokio = {{ path = "{SHIM}", {features} }}\ntokio-test = {{ path = "tokio-test" }}\nbytes = "1"\nfutures = "0.3"\npin-project-lite = "0.2"\ntokio-stream = {{ path = "tokio-stream" }}\ntempfile = "3"\n'
+        # The shim names snap by its version, which is that beside it and not the one on crates.io (docs/QA.md, R105).
+        f'[patch.crates-io]\nadaptif-gatotkaca-snap = {{ path = "{SHIM.parent}" }}\nadaptif-gatotkaca-snap-io = {{ path = "{SHIM.parent}/io" }}\n'
         '[[test]]\nname = "tokio_tests"\npath = "tests/all.rs"\n[profile.dev]\ndebug = "line-tables-only"\n',
     )
     write("src/lib.rs", "")

@@ -50,7 +50,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `src/net/`: the sockets, a file for each kind. A method named as in std gets a step in `tests/runtime/as_std/scenarios.rs`, which runs on std and on snap.
 - `tests/runtime/`, `io/tests/reactor/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
   needs a process of its own (`io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io`, `task` and `timer` have no tests in `src/`.
-- `tokio-shim/`: the part of tokio's API that `gatotkaca-web` and `reqwest` need, on snap. Rules: `tokio-shim/AGENTS.md`.
+- `tokio-shim/`: the package `tokio`: snap as the runtime under `adaptif-gatotkaca-tokio-shim`, the part of tokio's API that `gatotkaca-web` and
+  `reqwest` need. That crate is `core/` of `~/rust-dev/adaptif-gatotkaca-tokio-shim`, and knows nothing of snap. Rules: `tokio-shim/AGENTS.md`.
 - `web-tests/`: tests against other projects, a workspace of its own, and `reqwest/` in it another, on the shim. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.
   `bench/`: snap against tokio and smol.
 - `PARITY.md`: how smol operates and what snap does, row by row.
@@ -80,7 +81,7 @@ The manifests take these from crates.io, not from the local clones.
 | What fails once in a thousand runs, before a phase ends | `just stress` |
 | Unsafe code of `task/` and `timer/`, after a change to it | `just miri` |
 | `io/` against the real async-net, after a change to it | `just test-parity` |
-| `tokio-shim/` against tokio's own tests and files, after a change to it | `just test-tokio`, `just check-vendored` |
+| `tokio-shim/` against tokio's own tests, after a change to it or to `adaptif-gatotkaca-tokio-shim` | `just test-tokio` |
 | The acceptance test: `gatotkaca-web` on the shim, by name (rule 11) | `just test-web`, `just test-web long` |
 | `reqwest` on the shim: that it builds, and that its requests arrive; after a change to `tokio-shim/` | `just test-reqwest` |
 | Its tests that have an engine, with their servers on snap's own interface | `just test-web-direct`, `just test-web-direct long` |
@@ -127,7 +128,7 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 | Buffers | `io/src/buf.rs`, `src/fs.rs` (`with_spare`, `fill_spare`) | is a byte counted that nobody wrote; what does the buffer hold after an error |
 | Scheduling | `src/executor.rs`, `queues.rs`, `block_on.rs`, `context.rs` | who runs a task that was just queued, for each `Kind` of thread and both flavours |
 | Shutdown | `src/runtime.rs`, `executor.rs` (`stop`, `drain`), `cancellation.rs` | is every task dropped and every waiter woken, also one that comes while it runs |
-| The shim | `tokio-shim/src/sync/`, `net/`, `fs.rs`, `task/` | permits given back, wakers of dropped futures; the files copied from tokio only by `just check-vendored` |
+| The shim | `tokio-shim/src/`; in the repository of `adaptif-gatotkaca-tokio-shim`, `core/src/sync/`, `net/`, `fs.rs`, `task/` | permits given back, wakers of dropped futures; tokio's own files only by its `just check-core` |
 
 **What earlier rounds taught** (2026-12-29). Keep to these in new code, and look for breaches first:
 
@@ -172,7 +173,7 @@ User decisions (2026-12-26) unless marked otherwise.
    Timers are not smol's (user, 2026-12-29: `docs/QA.md`, R96): a timer wheel for each thread, driven by its polls, for timeouts of sockets,
    and one on a timer thread that waits with `mio`, for the rest.
 4. **No unsafe code** unless justified, and then only in a crate made for that purpose: `task/` (adapted from
-   `async-task`), `io/`, `timer/` (`docs/QA.md`, R95), and the vendored files of `tokio-shim/`. Every other crate forbids it. Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
+   `async-task`), `io/`, `timer/` (`docs/QA.md`, R95). Every other crate forbids it, but for the names that `tokio!` exports in `tokio-shim/` (R104). Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
    `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.
 5. **No `unwrap`** without a strong justification, written as `#[allow(clippy::unwrap_used, reason = "...")]`.
    `expect` is held to the same rule (setup choice, not the user's words).
