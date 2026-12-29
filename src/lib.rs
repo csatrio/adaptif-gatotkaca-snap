@@ -16,7 +16,6 @@ pub mod fs;
 mod handle;
 mod interface;
 pub mod net;
-mod pool;
 mod queues;
 mod runtime;
 mod sync;

@@ -62,7 +62,7 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - smol crates, as local clones: `~/rust-dev/smol` (its `AGENTS.md` indexes them and their dependencies). Read only.
   Where there is no clone, the sources that cargo unpacked serve: `~/.cargo/registry/src/*/async-io-2.7.0` and the like, after
   `cargo fetch --manifest-path web-tests/Cargo.toml`.
-- Runtime interface: `~/rust-dev/adaptif-gatotkaca-runtime`. Interface of a blocking pool: `~/rust-dev/adaptif-gatotkaca-threadpool`, `interface/`.
+- Runtime interface: `~/rust-dev/adaptif-gatotkaca-runtime`. Thread pool: `~/rust-dev/adaptif-gatotkaca-threadpool`.
 
 The manifests take these from crates.io, not from the local clones.
 
@@ -123,7 +123,6 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 | Reactor | `io/src/reactor.rs`, `source.rs`, `driver.rs`, `readiness.rs` | is every waiter armed, woken or told of an error; what runs under `sources` |
 | Descriptors and signals | `io/src/poller.rs`, `sys.rs`, `connect.rs`, `signals.rs` | does the source leave the poller before it is closed; is the handler async-signal-safe |
 | Buffers | `io/src/buf.rs`, `src/fs.rs` (`with_spare`, `fill_spare`) | is a byte counted that nobody wrote; what does the buffer hold after an error |
-| Threads | `src/pool.rs` | is there a thread for each queued job, also if another one is refused or leaves; what runs or is dropped under the lock |
 | Scheduling | `src/executor.rs`, `queues.rs`, `block_on.rs`, `context.rs` | who runs a task that was just queued, for each `Kind` of thread and both flavours |
 | Shutdown | `src/runtime.rs`, `executor.rs` (`stop`, `drain`), `cancellation.rs` | is every task dropped and every waiter woken, also one that comes while it runs |
 | The shim | `tokio-shim/src/sync/`, `net/`, `fs.rs`, `task/` | permits given back, wakers of dropped futures; the files copied from tokio only by `just check-vendored` |
@@ -135,7 +134,6 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 - **A waker may panic, when woken and when dropped.** One that does must not stop the others, a thread that others depend on, or a shutdown.
 - **"Another thread looks at the queue next" holds for one kind of thread only.** Leave out a wake-up for exactly that `Kind`, never for "any
   worker". A new kind of thread, or a new use of one, needs each match on `Kind` looked at again.
-- **A thread that was started is counted from then on, not from when it runs.** Else a job that comes first asks for one more.
 - **What was queued for a thread that never starts is cancelled.** Starting a thread, or a pool, can fail, and a job can be dropped by a pool that
   was shut down.
 - **A wait that was refused leaves nothing behind.** A waker that stays makes the next one believe that the poller was asked. If asking again
@@ -166,8 +164,8 @@ User decisions (2026-12-26) unless marked otherwise.
    dev-dependencies included. Turn off default features that are not used.
 2. **Standard library first, then smol's code adapted to it.** No smol crate is a dependency. What polls the OS is
    `mio` (user, 2026-12-29: `docs/QA.md`, R92). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `task/`, `io/` or `timer/`, which are published on their own.
-3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: two pools of our own (`src/pool.rs`), one for async tasks
-   and one for blocking calls. Of `adaptif-gatotkaca-threadpool` only its interface crate is a dependency (user, 2026-12-29: `docs/QA.md`, R99). As in smol, a thread that waits polls for I/O and signals itself, and one
+3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: two pools of `adaptif-gatotkaca-threadpool`,
+   one for async tasks and one for blocking calls. As in smol, a thread that waits polls for I/O and signals itself, and one
    admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
    Timers are not smol's (user, 2026-12-29: `docs/QA.md`, R96): a timer wheel for each thread, driven by its polls, for timeouts of sockets,
    and one on a timer thread that waits with `mio`, for the rest.

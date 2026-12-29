@@ -106,8 +106,7 @@ What is missing is an error of the compiler, not a surprise at run time, with on
   them all.
 - **Runtime interface:** [`adaptif-gatotkaca-runtime`](https://crates.io/crates/adaptif-gatotkaca-runtime).
 - **No TLS.** `SnapNet` has no TLS acceptor; an application puts a TLS library over a `TcpStream`.
-- **Threads of its own.** The two pools are a queue and a lock of the standard library. `SnapHandle::blocking_pool` hands out the blocking one
-  through the trait of [`adaptif-gatotkaca-threadpool-interface`](https://crates.io/crates/adaptif-gatotkaca-threadpool-interface).
+- **Both thread pools:** [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool).
 - **No unsafe code**, except in the crates made for it, `task/`, `io/` and `timer/`, and in the files of tokio in `tokio-shim/`.
 
 ## Workspace

@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "adaptif-gatotkaca-arc"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9034e1ce24d2b5f6d3fc8748d52e4377ec0d16513062c7e6ff3625fa1a18cfa"
+
+[[package]]
 name = "adaptif-gatotkaca-runtime"
 version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -20,6 +26,7 @@ dependencies = [
  "adaptif-gatotkaca-snap-contracts",
  "adaptif-gatotkaca-snap-io",
  "adaptif-gatotkaca-snap-task",
+ "adaptif-gatotkaca-threadpool",
  "adaptif-gatotkaca-threadpool-interface",
  "gk-snap-timer",
 ]
@@ -44,6 +51,17 @@ name = "adaptif-gatotkaca-snap-task"
 version = "0.1.1"
 dependencies = [
  "adaptif-gatotkaca-snap-contracts",
+]
+
+[[package]]
+name = "adaptif-gatotkaca-threadpool"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70b7cb29b8c5f432cc177a11489b30c3d889ec1559100e1050b9fe7b2271ea92"
+dependencies = [
+ "adaptif-gatotkaca-arc",
+ "adaptif-gatotkaca-threadpool-interface",
+ "crossbeam-utils",
 ]
 
 [[package]]
