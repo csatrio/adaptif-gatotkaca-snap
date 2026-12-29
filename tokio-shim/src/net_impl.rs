@@ -59,6 +59,25 @@ macro_rules! stream_io {
     };
 }
 
+/// The descriptor of a socket of snap's, or its handle on Windows.
+macro_rules! system {
+    ($name:ident) => {
+        #[cfg(unix)]
+        impl std::os::fd::AsFd for $name {
+            fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+                self.0.as_fd()
+            }
+        }
+
+        #[cfg(windows)]
+        impl std::os::windows::io::AsSocket for $name {
+            fn as_socket(&self) -> std::os::windows::io::BorrowedSocket<'_> {
+                self.0.as_socket()
+            }
+        }
+    };
+}
+
 impl NetImpl for Backend {
     type TcpStream = Tcp;
     type TcpListener = Listener;
@@ -70,6 +89,11 @@ impl NetImpl for Backend {
 
     async fn connect_tcp(&self, addr: SocketAddr) -> io::Result<Tcp> {
         SnapNet::new(&self.0).connect_tcp(addr).await.map(|stream| Tcp(stream.into()))
+    }
+
+    fn open_tcp(v4: bool) -> io::Result<std::net::TcpStream> {
+        let family = if v4 { SocketAddr::from(([0; 4], 0)) } else { SocketAddr::from(([0; 16], 0)) };
+        adaptif_gatotkaca_snap_io::open_tcp(family, &SocketOptions::new())
     }
 
     async fn connect_tcp_socket(&self, socket: std::net::TcpStream, addr: SocketAddr) -> io::Result<Tcp> {
@@ -121,6 +145,8 @@ impl NetImpl for Backend {
 pub struct Tcp(net::TcpStream);
 
 stream_io!(Tcp);
+system!(Tcp);
+system!(Listener);
 
 impl TcpStreamImpl for Tcp {
     fn into_std(self) -> io::Result<std::net::TcpStream> {
@@ -155,8 +181,20 @@ impl TcpListenerImpl for Listener {
         self.0.accept().await.map(|(stream, peer)| (Tcp(stream), peer))
     }
 
+    fn poll_accept(&self, cx: &mut Context<'_>) -> Poll<io::Result<(Tcp, SocketAddr)>> {
+        self.0.poll_accept(cx).map_ok(|(stream, peer)| (Tcp(stream), peer))
+    }
+
     fn local_addr(&self) -> io::Result<SocketAddr> {
         self.0.local_addr()
+    }
+
+    fn ttl(&self) -> io::Result<u32> {
+        self.0.ttl()
+    }
+
+    fn set_ttl(&self, ttl: u32) -> io::Result<()> {
+        self.0.set_ttl(ttl)
     }
 }
 
@@ -173,6 +211,10 @@ impl UdpSocketImpl for Udp {
 
     fn poll_readable(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.0.poll_readable(cx)
+    }
+
+    fn poll_writable(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.0.poll_writable(cx)
     }
 
     async fn writable(&self) -> io::Result<()> {
@@ -220,6 +262,8 @@ mod unix {
     pub struct Unix(pub(super) net::UnixStream);
 
     stream_io!(Unix);
+    system!(Unix);
+    system!(Listener);
 
     impl UnixStreamImpl for Unix {
         fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -244,6 +288,10 @@ mod unix {
 
         async fn accept(&self) -> io::Result<(Unix, SocketAddr)> {
             self.0.accept().await.map(|(stream, peer)| (Unix(stream), peer))
+        }
+
+        fn poll_accept(&self, cx: &mut Context<'_>) -> Poll<io::Result<(Unix, SocketAddr)>> {
+            self.0.poll_accept(cx).map_ok(|(stream, peer)| (Unix(stream), peer))
         }
 
         fn local_addr(&self) -> io::Result<SocketAddr> {

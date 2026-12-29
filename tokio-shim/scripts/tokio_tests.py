@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""tokio's own tests, turned into a crate that runs them on the shim.
+"""The own tests of tokio and of tokio-util, turned into a crate that runs them on the shim.
 
     python3 -I tokio-shim/scripts/tokio_tests.py <directory>    # writes the crate there
 
-They are taken from the sources of tokio and tokio-test that cargo has unpacked, so that no copy of them is kept here. What is changed
+They are taken from the sources of tokio, tokio-util and tokio-test that cargo has unpacked, so that no copy of them is kept here. What is changed
 are the calls in REPLACE. Left out are the tests that use what
 the shim lacks on purpose (MISSING), and those in SKIP, each with its reason.
 """
@@ -14,33 +14,46 @@ import re
 import sys
 
 SHIM = pathlib.Path(__file__).resolve().parent.parent
+# The tokio-util that goes with the shim.
+UTIL = SHIM.parent.parent / "adaptif-gatotkaca-tokio-shim" / "tokio-util"
 
 FILES = """sync_notify sync_oneshot sync_mpsc sync_semaphore_owned sync_errors time_timeout time_sleep time_interval task_abort
 join_handle_panic rt_basic rt_common rt_worker_index task_yield_now udp uds_stream tcp_echo tcp_shutdown duplex_stream io_async_read
 io_buf_reader io_buf_writer io_chain io_copy io_copy_buf io_join io_lines io_mem_stream io_read
 io_read_buf io_read_exact io_read_int io_read_line io_read_to_end io_read_to_string io_read_until io_repeat io_sink io_split io_take
 io_util_empty io_write io_write_all io_write_all_buf io_write_buf io_write_int macros_join macros_pin macros_rename_test macros_select
-macros_test macros_try_join task_local""".split()
+macros_test macros_try_join task_local task_join_set sync_mutex sync_mutex_owned sync_rwlock sync_once_cell sync_watch sync_semaphore sync_broadcast
+fs fs_canonicalize_dir fs_copy fs_dir fs_file fs_link fs_open_options fs_remove_dir_all fs_remove_file fs_rename fs_try_exists fs_write
+tcp_accept""".split()
+
+# All but `time_delay_queue`, which needs the clock to stand still, and `panic`, which sets the panic hook of the process.
+UTIL_FILES = """abort_on_drop codecs compat context framed framed_read framed_stream framed_write future io_inspect io_read_arc
+io_reader_stream io_simplex io_sink_writer io_stream_reader io_sync_bridge io_write_all_vectored length_delimited mpsc poll_semaphore
+reusable_box spawn_pinned sync_cancellation_token task_join_map task_join_queue task_tracker udp""".split()
 
 # What gatotkaca-web does not need, and the shim therefore does not have. A test that uses one of these is left out.
 MISSING = [
-    r"yield_defers_until_park_inner|(?<!std::)sync::Barrier|sync::watch|LocalSet|start_paused|time::pause|[^_]advance\(ms|stream_with_interval",
-    r"\.(try_)?reserve(_many)?\(|\.try_reserve_owned\(|\.(recv|poll_recv)_many\(|\.(blocking_\w+|send_timeout|max_capacity|downgrade)\(",
-    r"rx\.(is_closed|is_empty|len|is_terminated)\(|\.(merge|split)\(|\.notified_owned\(",
-    r"handle(\(\))?\s*\.block_on\(|\.(peek|poll_peek|try_peek)\w*\(|tokio::fs|TrackPolls|\.on_thread_\w+\(|\.name\(|zero_linger",
+    r"yield_defers_until_park_inner|(?<!std::)sync::Barrier|(?<!:)\bBarrier::new|LocalSet|start_paused|time::pause|[^_]advance\(ms|stream_with_interval",
+    r"\.(try_)?reserve(_many)?\(|\.try_reserve_owned\(|\.(recv|poll_recv)_many\(|\.(blocking_\w+|send_timeout|downgrade)\(",
+    r"\.notified_owned\(",
+    r"\.(peek|poll_peek|try_peek)\w*\(|\.on_thread_\w+\(|\.name\(|zero_linger",
 ]
 # The same, where another type of the shim has a method of that name.
 MISSING_IN = {
-    "udp": r"\.(poll_(recv|send)(_from|_to)?|try_(recv|send)\w*|readable|broadcast)\(",
+    **dict.fromkeys(["tcp_echo", "tcp_shutdown"], r"\.split\("),
+    "sync_once_cell": r"time::(pause|advance)",
+    "udp": r"\.(poll_(recv|send)|poll_peek\w*|try_(recv|send)\w*|readable|broadcast)\(",
     # `into_std`: only TCP streams have it, since gatotkaca-web does not need it of a Unix stream. The one test that uses it is Linux's.
     "uds_stream": r"\.(try_\w+|readable|writable|poll_(read|write)_ready|into_std)\(|create_pair",
 }
 # Tests by name, for any other reason.
 SKIP = {
-    "sync_mpsc": {"test_is_empty_32_msgs": "uses `is_empty` and `len` of the receiver"},
     "rt_basic": {
         "timeout_panics_when_no_time_handle": "a snap runtime always has timers",
         "panicking_deferred_waker_does_not_abort_or_drop_other_wakes": "about how tokio puts off the wake-up of `yield_now`",
+    },
+    "rt_worker_index": {
+        "worker_index_handle_block_on_current_thread": "with snap `Handle::block_on` runs the tasks of a current-thread runtime, too, so it is on the worker"
     },
     "rt_common": {
         "nested_rt": "snap lets a thread that is no worker block on a second runtime (PARITY.md, B2)",
@@ -57,59 +70,16 @@ SKIP = {
     "task_abort": {"test_abort_task_that_panics_on_drop_returned": "snap reports the task as cancelled, not as panicked (PARITY.md, K11)"},
 }
 # Helpers of tests that are left out, which do not compile either; and the socket options at the end of `udp.rs`.
-HELPERS = r"""^( *)(async )?fn (yield_defers_until_park_inner|create_pair|read_until_pending|write_until_pending)\b.*?^\1}$|^(///[^\n]*\n)*macro_rules! test .*"""
+HELPERS = r"""^use tokio::sync::Barrier;$|^( *)(async )?fn (advance_time_and_set|yield_defers_until_park_inner|create_pair|read_until_pending|write_until_pending)\b.*?^\1}$|^(///[^\n]*\n)*macro_rules! test .*"""
 
 # Items for which the shim has a longer way: it has only what gatotkaca-web needs.
 REPLACE = [
-    (r"\.enable_(time|io)\(\)", ".enable_all()"),
     # A runtime that is not leaked: seen by a task that goes with it instead of by a hook.
     (
         r"\.on_thread_start\(move \|\| {\s*let _ = &m;\s*}\)\s*\.build\(\)\s*\.unwrap\(\);",
         ".build().unwrap(); rt.spawn(async move { std::future::pending::<()>().await; drop(m) });",
     ),
-    (r"\bUdpSocket::bind\(([^;?]*?)\)\s*\.await", r"crate::snap_support::bind_udp(\1)"),
-    (r"\bTcpListener::bind\(([^;?]*?)\)\s*\.await", r"crate::snap_support::bind_tcp(\1)"),
-    (r"\bUnixListener::bind\(([^;?]*?)\)(?=\?|\.unwrap)", r"crate::snap_support::bind_unix(\1)"),
-    (r"\bUnixStream::connect\(([^;?]*?)\)(?=[;.,)])", r"crate::snap_support::connect_unix(\1)"),
 ]
-SUPPORT = """
-#[allow(dead_code)]
-mod snap_support {
-    use std::io;
-    pub fn bind_udp(addr: impl std::net::ToSocketAddrs) -> io::Result<tokio::net::UdpSocket> {
-        tokio::net::UdpSocket::from_std(std::net::UdpSocket::bind(addr)?)
-    }
-    pub fn bind_tcp(addr: impl std::net::ToSocketAddrs) -> io::Result<tokio::net::TcpListener> {
-        let addr = addr.to_socket_addrs()?.next().unwrap();
-        let socket = if addr.is_ipv4() { tokio::net::TcpSocket::new_v4()? } else { tokio::net::TcpSocket::new_v6()? };
-        socket.set_reuseaddr(cfg!(unix))?;
-        socket.bind(addr)?;
-        socket.listen(1024)
-    }
-    #[cfg(unix)]
-    pub fn bind_unix(path: impl AsRef<std::path::Path>) -> io::Result<tokio::net::UnixListener> {
-        tokio::net::UnixListener::bind_addr(&std::os::unix::net::SocketAddr::from_pathname(path)?.into())
-    }
-    #[cfg(unix)]
-    pub async fn connect_unix(path: impl AsRef<std::path::Path>) -> io::Result<tokio::net::UnixStream> {
-        tokio::net::UnixStream::connect_addr(&std::os::unix::net::SocketAddr::from_pathname(path)?.into()).await
-    }
-}
-"""
-# tokio-test takes its streams from tokio-stream, which would bring the real tokio along.
-STREAM = """
-pub use futures::{Stream, StreamExt};
-pub mod wrappers {
-    use std::{pin::Pin, task::{Context, Poll}};
-    pub struct UnboundedReceiverStream<T>(tokio::sync::mpsc::UnboundedReceiver<T>);
-    impl<T> UnboundedReceiverStream<T> { pub fn new(inner: tokio::sync::mpsc::UnboundedReceiver<T>) -> Self { Self(inner) } }
-    impl<T> futures::Stream for UnboundedReceiverStream<T> {
-        type Item = T;
-        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<T>> { self.0.poll_recv(cx) }
-    }
-}
-"""
-
 
 def source(name):
     for path in glob.glob(os.path.expanduser(f"~/.cargo/registry/src/*/{name}")):
@@ -168,7 +138,7 @@ def convert(name, text):
 
 
 def main(directory):
-    tokio, tokio_test = source("tokio-1.55.1"), source("tokio-test-0.4.6")
+    tokio, tokio_util, tokio_test = source("tokio-1.55.1"), source("tokio-util-0.7.20"), source("tokio-test-0.4.6")
     directory.mkdir(parents=True, exist_ok=True)
 
     def write(path, text):
@@ -178,46 +148,45 @@ def main(directory):
         if not path.exists() or path.read_text() != text:
             path.write_text(text)
 
-    features = 'features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"]'
+    features = 'features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"]'
     package = 'version = "0.0.0"\nedition = "2021"\npublish = false\n'
     write(
         "Cargo.toml",
-        f'[workspace]\nmembers = ["tokio-test", "tokio-stream"]\n[package]\nname = "tokio-tests"\n{package}autotests = false\n'
+        f'[workspace]\nmembers = ["tokio-test"]\n[package]\nname = "tokio-tests"\n{package}autotests = false\n'
         # By tokio's names: its tests ask for them.
-        '[features]\ndefault = ["full", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"]\n'
-        'full = []\nio-util = []\nmacros = []\nnet = []\nrt = []\nrt-multi-thread = []\nsync = []\ntime = []\n[dev-dependencies]\n'
-        f'tokio = {{ path = "{SHIM}", {features} }}\ntokio-test = {{ path = "tokio-test" }}\nbytes = "1"\nfutures = "0.3"\npin-project-lite = "0.2"\ntokio-stream = {{ path = "tokio-stream" }}\ntempfile = "3"\n'
+        '[features]\ndefault = ["full", "codec", "compat", "fs", "io", "io-util", "join-map", "macros", "net", "rt", "rt-multi-thread", "sync", "time"]\n'
+        'full = []\ncodec = []\ncompat = []\nfs = []\nio = []\nio-util = []\njoin-map = []\nmacros = []\nnet = []\nrt = []\nrt-multi-thread = []\nsync = []\ntime = []\n[dev-dependencies]\n'
+        f'tokio = {{ path = "{SHIM}", {features} }}\ntokio-test = {{ path = "tokio-test" }}\n'
+        f'tokio-util = {{ path = "{UTIL}", features = ["full"] }}\n'
+        'async-stream = "0.3"\nbytes = "1"\nfutures = "0.3"\nfutures-core = "0.3"\nfutures-io = "0.3"\nfutures-sink = "0.3"\nfutures-test = "0.3"\n'
+        'futures-util = "0.3"\nlibc = "0.2"\nrand = "0.9"\npin-project-lite = "0.2"\ntokio-stream = "0.1"\ntempfile = "3"\n'
         # The shim names snap by its version, which is that beside it and not the one on crates.io (docs/QA.md, R105).
-        f'[patch.crates-io]\nadaptif-gatotkaca-snap = {{ path = "{SHIM.parent}" }}\nadaptif-gatotkaca-snap-io = {{ path = "{SHIM.parent}/io" }}\n'
+        f'[patch.crates-io]\ntokio = {{ path = "{SHIM}" }}\nadaptif-gatotkaca-snap = {{ path = "{SHIM.parent}" }}\nadaptif-gatotkaca-snap-io = {{ path = "{SHIM.parent}/io" }}\n'
         '[[test]]\nname = "tokio_tests"\npath = "tests/all.rs"\n[profile.dev]\ndebug = "line-tables-only"\n',
     )
     write("src/lib.rs", "")
     write(
-        "tokio-stream/Cargo.toml",
-        f'[package]\nname = "tokio-stream"\n{package}[dependencies]\ntokio = {{ path = "{SHIM}", features = ["sync"] }}\nfutures = "0.3"\n',
-    )
-    write("tokio-stream/src/lib.rs", STREAM)
-    write(
         "tokio-test/Cargo.toml",
         f'[package]\nname = "tokio-test"\n{package}[dependencies]\ntokio = {{ path = "{SHIM}", {features} }}\n'
-        'tokio-stream = { path = "../tokio-stream" }\nfutures-core = "0.3"\n',
+        'tokio-stream = "0.1"\nfutures-core = "0.3"\n',
     )
     for path in (tokio_test / "src").glob("*.rs"):
         write(f"tokio-test/src/{path.name}", path.read_text())
 
     total, skipped, modules = 0, 0, []
-    for name in FILES:
-        text, ran, left = convert(name, (tokio / "tests" / f"{name}.rs").read_text())
+    for name in [*FILES, *(f"util_{name}" for name in UTIL_FILES)]:
+        origin = tokio_util / "tests" / f"{name.removeprefix('util_')}.rs" if name.startswith("util_") else tokio / "tests" / f"{name}.rs"
+        text, ran, left = convert(name, origin.read_text())
         total, skipped = total + ran, skipped + left
         # A crate of its own became a module.
         text = without_inner_attributes(text)
-        text = re.sub(r"\bcrate::(?!snap_support)", f"crate::{name}::", text)
+        text = re.sub(r"\bcrate::", f"crate::{name}::", text)
         write(f"tests/{name}/mod.rs", text)
         modules.append(f"mod {name};")
         for support in (tokio / "tests" / "support").glob("*.rs"):
             write(f"tests/{name}/support/{support.name}", support.read_text())
-    write("tests/all.rs", "#![allow(warnings, clippy::all)]\n" + SUPPORT + "\n".join(modules) + "\n")
-    print(f"{total} tests of tokio's from {len(FILES)} files; {skipped} left out, for what the shim does not have")
+    write("tests/all.rs", "#![allow(warnings, clippy::all)]\n" + "\n".join(modules) + "\n")
+    print(f"{total} tests of tokio's and tokio-util's from {len(modules)} files; {skipped} left out, for what the shim does not have")
 
 
 if len(sys.argv) != 2:

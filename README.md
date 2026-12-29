@@ -58,7 +58,7 @@ assert_eq!(answer, b"ping");
 
 ## Crates that need tokio
 
-`tokio-shim/` is a package named `tokio`: the part of tokio 1.55's API that `gatotkaca-web`, `reqwest` and their dependencies use, on snap.
+`tokio-shim/` is a package named `tokio`: the part of tokio 1.55's API that `gatotkaca-web`, `reqwest`, `salvo` and their dependencies use, on snap.
 With it those crates run on snap, unchanged, and the real tokio is not in the build. It cannot be on crates.io, where that name is
 tokio's, so an application takes it from this repository, in the `Cargo.toml` at the root of its workspace:
 
@@ -90,6 +90,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+`tokio-util` and `tokio-rustls` of crates.io run on it as they are. Those of
+[adaptif-gatotkaca-tokio-shim](https://github.com/csatrio/adaptif-gatotkaca-tokio-shim) are the same code, and the second takes another TLS library than rustls, too: patch
+them in from there. `salvo` 1.3.1 has been run on all three.
+
 An application that names tokio itself keeps its `tokio = "1"`, and `tokio::runtime::Runtime` is then a runtime of snap's.
 
 **Check that the patch is used.** Cargo only warns when it is not, and builds the real tokio instead:
@@ -100,16 +104,16 @@ cargo tree -i tokio                          # must show one version, which ends
 ```
 
 If it still shows the real one, a crate asks for a feature of tokio that the shim lacks. It has `fs`, `io-util`, `macros`, `net`, `rt`,
-`rt-multi-thread`, `sync` and `time`.
+`rt-multi-thread`, `sync` and `time`, and `full`, which is all of these.
 
-What is missing is an error of the compiler, not a surprise at run time, with one exception, the last of these:
+What is missing is an error of the compiler, not a surprise at run time, but for the last two of these:
 
 - The macros are all there, but `#[tokio::main]` and `#[tokio::test]` take only the options `flavor`, `worker_threads` and `crate`.
-- `reqwest`'s features `http3` and `hickory-dns` do not compile: they need `watch::error::SendError` and `JoinSet`. Its others work.
-- `tokio::fs::File` only reads, which is what a request's body needs.
+- There are no `process`, `signal`, `io::stdin` and the like, `sync::Barrier`, `LocalSet` or paused clock.
+- Connecting a `TcpSocket` that was bound to an address first gives the error `Unsupported`.
 - On Windows, opening a named pipe (`reqwest`'s `windows_named_pipe`) gives the error `Unsupported`.
 
-`reqwest` has been run on Linux; for Windows and macOS it has only been compiled.
+`reqwest` compiles with every feature. It and `salvo` have been run on Linux; for Windows and macOS `reqwest` has only been compiled, and `salvo` has not.
 
 ## Design
 

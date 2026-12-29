@@ -19,7 +19,11 @@ What each tag changed, newest first.
   `bind_udp`, `listen_unix`, `bind_unix_datagram`, `open_tcp`, `open_unix`, `start_unix`, `accept_tcp`, `time_limits`, `Reactor::with_timers`.
 - `contracts::error::SnapError`: every error that snap's own code makes (R103).
 - `tokio-shim`: tokio's macros. `select!`, `join!`, `try_join!`, `#[tokio::main]` and `#[tokio::test]` by the new feature `macros`, `task_local!` by `rt`; also
-  `runtime::Builder::build_local` (R106). `just test-tokio` runs 498 of tokio's tests, 101 more, with their own `#[tokio::test]`.
+  `runtime::Builder::build_local` (R106). `just test-tokio` runs tokio's tests with their own `#[tokio::test]`.
+- `tokio-shim`: what `salvo` needs, with every feature (R107): `sync::{Mutex, RwLock, OnceCell, broadcast}`, the whole of `watch`, `JoinSet`, `fs` for writing, `bind` of
+  the sockets, `poll_accept`, `Handle::block_on` (R109) and more, as listed in the changelog of `adaptif-gatotkaca-tokio-shim`; and the feature `full` (R108).
+- `just test-salvo`. `just test-tokio` runs those of tokio's and tokio-util's tests that the shim has everything for: 978.
+- `poll_accept` of `net::TcpListener` and `UnixListener`, `SnapHandle::block_on` and `SnapHandle::may_block`.
 - `JoinError::refusal`: why there was no thread for a task that was cancelled for that; also its `source`, and in its text. `task`:
   `Runnable::refuse`.
 

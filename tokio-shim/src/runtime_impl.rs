@@ -32,6 +32,10 @@ impl CoopImpl for Backend {
     fn without(poll: &mut dyn FnMut()) {
         budget::without(poll);
     }
+
+    fn may_block() -> bool {
+        SnapHandle::may_block()
+    }
 }
 
 /// A runtime of snap's.
@@ -78,6 +82,10 @@ impl HandleImpl for Backend {
         self.0.enter()
     }
 
+    fn block_on<F: Future>(&self, future: F) -> F::Output {
+        self.0.block_on(future)
+    }
+
     fn spawn<F>(&self, future: F) -> Join<F::Output>
     where
         F: Future + Send + 'static,
@@ -100,6 +108,10 @@ impl HandleImpl for Backend {
         R: Send + 'static,
     {
         Join(self.0.spawn_blocking(work))
+    }
+
+    fn spawn_mandatory_blocking(&self, work: impl FnOnce() + Send + 'static) {
+        drop(self.0.spawn_blocking_mandatory(work));
     }
 
     fn block_in_place<R>(&self, work: impl FnOnce() -> R) -> R {
@@ -176,13 +188,5 @@ mod time {
         fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
             Pin::new(&mut self.0).poll(cx)
         }
-    }
-}
-
-#[cfg(feature = "fs")]
-impl adaptif_gatotkaca_tokio_shim::backend::FsImpl for Backend {
-    fn read_spare(file: &std::fs::File, buf: &mut Vec<u8>, limit: usize) -> io::Result<usize> {
-        use adaptif_gatotkaca_runtime::bytes::BufMut;
-        adaptif_gatotkaca_snap_io::read_buf(file, &mut buf.limit(limit))
     }
 }

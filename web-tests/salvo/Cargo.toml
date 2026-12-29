@@ -1,0 +1,34 @@
+# salvo on tokio-shim, with the `tokio-util` and `tokio-rustls` of adaptif-gatotkaca-tokio-shim: that it compiles with every feature, and that it answers
+# over TLS (`just test-salvo`). A workspace of its own, since only a workspace has a patch.
+[workspace]
+resolver = "3"
+
+[package]
+name = "snap-salvo-tests"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# One crypto provider for a run: with two rustls does not choose. `full` has aws-lc-rs.
+[features]
+aws = ["salvo/aws-lc-rs", "reqwest/rustls"]
+ring = ["salvo/ring", "reqwest/rustls-no-provider"]
+full = ["aws", "salvo/full"]
+
+[dependencies]
+adaptif-gatotkaca-snap = { path = "../.." }
+reqwest = { version = "0.13.5", default-features = false, features = ["http2"] }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+salvo = { version = "1.3.1", default-features = false, features = ["http1", "http2", "rustls", "serve-static", "server"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+
+[dev-dependencies]
+rcgen = "0.14"
+
+[patch.crates-io]
+tokio = { path = "../../tokio-shim" }
+tokio-rustls = { path = "../../../adaptif-gatotkaca-tokio-shim/tokio-rustls" }
+tokio-util = { path = "../../../adaptif-gatotkaca-tokio-shim/tokio-util" }
+# The shim names snap by its version, which is that beside it here and not the one on crates.io (docs/QA.md, R105).
+adaptif-gatotkaca-snap = { path = "../.." }
+adaptif-gatotkaca-snap-io = { path = "../../io" }

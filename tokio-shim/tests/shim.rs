@@ -449,7 +449,7 @@ fn a_socket_of_the_caller_is_connected_with_its_options() {
         let error = TcpSocket::from_std_stream(opened()).connect(closed).await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::ConnectionRefused);
         let error = TcpSocket::new_v4().unwrap().connect(closed).await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Unsupported);
+        assert_eq!(error.kind(), ErrorKind::ConnectionRefused);
     });
 }
 
@@ -495,4 +495,121 @@ fn a_file_is_read_to_its_end_also_after_a_read_was_dropped() {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(tokio::fs::File::open(&path).await.unwrap_err().kind(), ErrorKind::NotFound);
     });
+}
+
+// ===== what `salvo` and its dependencies need =====
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_unix_listener_can_be_polled() {
+    let path = std::env::temp_dir().join(format!("snap-shim-{}.poll", std::process::id()));
+    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let wakes = Arc::<Wakes>::default();
+    assert!(poll_with(pin!(poll_fn(|cx| listener.poll_accept(cx))), &wakes).is_pending());
+    let (client, server) = tokio::join!(tokio::net::UnixStream::connect(&path), poll_fn(|cx| listener.poll_accept(cx)));
+    let ((mut server, _), mut client) = (server.unwrap(), client.unwrap());
+    client.write_all(b"hello").await.unwrap();
+    let mut heard = [0; 5];
+    server.read_exact(&mut heard).await.unwrap();
+    assert_eq!(&heard, b"hello");
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[tokio::test]
+async fn a_new_tcp_socket_connects_unless_it_has_an_address() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.set_nodelay(true).unwrap();
+    let (stream, accepted) = tokio::join!(socket.connect(addr), listener.accept());
+    let stream = stream.unwrap();
+    assert!(stream.nodelay().unwrap());
+    assert_eq!(stream.local_addr().unwrap(), accepted.unwrap().1);
+    let bound = TcpSocket::new_v4().unwrap();
+    bound.bind(LOCALHOST).unwrap();
+    assert_eq!(bound.connect(addr).await.unwrap_err().kind(), ErrorKind::Unsupported);
+}
+
+#[tokio::test]
+async fn datagrams_can_be_polled_with_their_addresses() {
+    let (one, two) = (UdpSocket::bind("127.0.0.1:0").await.unwrap(), udp());
+    let (mut room, wakes) = ([0; 10], Arc::<Wakes>::default());
+    assert!(poll_with(pin!(poll_fn(|cx| two.poll_recv_from(cx, &mut tokio::io::ReadBuf::new(&mut [0; 1])))), &wakes).is_pending());
+    assert_eq!(poll_fn(|cx| one.poll_send_to(cx, b"hello", two.local_addr().unwrap())).await.unwrap(), 5);
+    let mut buf = tokio::io::ReadBuf::new(&mut room);
+    let sender = poll_fn(|cx| two.poll_recv_from(cx, &mut buf)).await.unwrap();
+    assert_eq!((sender, buf.filled()), (one.local_addr().unwrap(), &b"hello"[..]));
+}
+
+#[test]
+fn a_blocking_call_of_a_lock_is_refused_on_a_worker_and_works_elsewhere() {
+    let runtime = Runtime::new().unwrap();
+    let lock = Arc::new(tokio::sync::Mutex::new(1));
+    let theirs = lock.clone();
+    assert!(runtime.block_on(runtime.spawn(async move { *theirs.blocking_lock() })).unwrap_err().is_panic());
+    let theirs = lock.clone();
+    assert_eq!(runtime.block_on(runtime.spawn_blocking(move || *theirs.blocking_lock())).unwrap(), 1);
+    let theirs = lock.clone();
+    assert_eq!(runtime.block_on(runtime.spawn(async move { tokio::task::block_in_place(|| *theirs.blocking_lock()) })).unwrap(), 1);
+    assert_eq!(*lock.blocking_lock(), 1);
+}
+
+#[test]
+fn a_join_set_cancels_its_tasks_when_it_goes_and_gives_their_outputs_as_they_end() {
+    let runtime = Runtime::new().unwrap();
+    runtime.block_on(async {
+        let mut set = tokio::task::JoinSet::new();
+        for number in [30, 1, 15] {
+            set.spawn(async move {
+                tokio::time::sleep(Duration::from_millis(number * 4)).await;
+                number
+            });
+        }
+        assert_eq!(set.join_all().await, [1, 15, 30]);
+        let held = Arc::new(());
+        let mut set = tokio::task::JoinSet::new();
+        let theirs = held.clone();
+        set.spawn(async move {
+            std::future::pending::<()>().await;
+            drop(theirs);
+        });
+        assert!(set.try_join_next().is_none());
+        drop(set);
+        let limit = Instant::now() + Duration::from_secs(5);
+        while Arc::strong_count(&held) > 1 {
+            assert!(Instant::now() < limit, "the task was not cancelled");
+            tokio::task::yield_now().await;
+        }
+    });
+}
+
+#[cfg(feature = "fs")]
+#[test]
+fn a_file_has_what_it_took_however_the_runtime_ends_before_it_was_written() {
+    let path = std::env::temp_dir().join(format!("snap-shim-{}.write", std::process::id()));
+    let ends: [fn(Runtime); 3] = [drop, Runtime::shutdown_background, |runtime| runtime.shutdown_timeout(Duration::from_millis(1))];
+    for end in ends {
+        for mut builder in [tokio::runtime::Builder::new_multi_thread(), tokio::runtime::Builder::new_current_thread()] {
+            let runtime = builder.max_blocking_threads(1).build().unwrap();
+            runtime.block_on(async {
+                let mut file = tokio::fs::File::create(&path).await.unwrap();
+                // The one blocking thread is busy, so the write waits in the queue, and nobody flushes it.
+                let (started, busy) = std::sync::mpsc::channel();
+                drop(tokio::task::spawn_blocking(move || {
+                    started.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(50));
+                }));
+                busy.recv().unwrap();
+                file.write_all(&[7; 100_000]).await.unwrap();
+            });
+            end(runtime);
+            // One that does not wait may leave it to the blocking thread.
+            let limit = Instant::now() + Duration::from_secs(5);
+            while std::fs::read(&path).unwrap() != [7; 100_000] {
+                assert!(Instant::now() < limit, "the write is lost");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            std::fs::remove_file(&path).unwrap();
+        }
+    }
 }

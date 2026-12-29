@@ -19,7 +19,10 @@ doctest = false
 # no more than a warning: scripts/only_the_shim.sh finds that.
 [features]
 default = []
-fs = ["adaptif-gatotkaca-tokio-shim/fs"]
+fs = ["rt", "sync", "adaptif-gatotkaca-tokio-shim/fs"]
+# Everything there is here. What tokio has more, `process` and `signal` for one, is an error of the compiler where it is used, and not the real tokio
+# in the place of this one.
+full = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"]
 io-util = ["adaptif-gatotkaca-tokio-shim/io-util"]
 macros = ["adaptif-gatotkaca-tokio-shim/macros"]
 net = ["adaptif-gatotkaca-tokio-shim/net"]

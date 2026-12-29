@@ -81,7 +81,7 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 - `timer/`: `gk-snap-timer`, a hashed timer wheel adapted from tokio's by way of monoio-gatotkaca. `Timer` with its `TimerScope`; `local`, the
   wheel of a thread; `GlobalTimer`, the one with a thread of its own.
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. The API is in `adaptif-gatotkaca-tokio-shim`, a crate of a repository of its own that
-  knows no runtime: `io`, `sync`, and `runtime`, `task`, `net`, `time` and `fs` (reading only), generic over traits. `Backend` implements those
+  knows no runtime: `io`, `sync` and `fs`, and `runtime`, `task`, `net` and `time`, generic over traits. `Backend` implements those
   on `SnapHandle` (`runtime_impl.rs`, `task_impl.rs`, `net_impl.rs`), and `tokio!` writes tokio's modules with it, as type aliases and thin
   functions, and exports its macros. The feature `macros` brings `tokio-macros` and `syn` 3 (`docs/QA.md`, R106). The linker joins the budget of that crate to snap's. Nothing depends on `tokio-shim`, and `cargo build` leaves it out:
 
@@ -92,7 +92,8 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 - `contracts/`: `config` with `RuntimeConfig`; `error` with `SnapError`, every error of snap's own; `socket` with `SocketOptions`, which is data; `task` with `JoinError`, `TaskHandle`, `Spawn`.
 
 `web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
-`just test-reqwest` sends requests of `reqwest`, on the shim, to a server of std's; `web-tests/reqwest/` is a workspace of its own for it.
+`just test-reqwest` sends requests of `reqwest`, on the shim, to a server of std's; `web-tests/reqwest/` is a workspace of its own for it. `just test-salvo` compiles `salvo` with every
+feature, on the shim and on the `tokio-util` and `tokio-rustls` of that other repository, and sends requests over TLS, with each crypto provider.
 `just test-web` runs the suite of `gatotkaca-web` on the shim; `just test-web-direct` puts `web-tests/engine/` in the place of the engine its
 tests bring, so their servers use `SnapRuntime`, `SnapNet` and `SnapFs` and only their clients the shim. `just bench` compares speed and build
 times with tokio and smol.

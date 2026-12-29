@@ -25,15 +25,18 @@ test: test-rust
 # The done gate: run before declaring work finished.
 verify: check test
 
+own_packages := "-p adaptif-gatotkaca-snap -p adaptif-gatotkaca-snap-contracts -p adaptif-gatotkaca-snap-io -p adaptif-gatotkaca-snap-task -p gk-snap-timer -p tokio"
+
 # Everything but the shim, which nothing of snap needs.
 build:
     cargo build -q
 
+# By name, since `--all` also formats what a path leads to: the repository of the shim, when it is tested from its folder.
 fmt-rust:
-    cargo fmt --all
+    cargo fmt {{ own_packages }}
 
 check-rust:
-    cargo fmt --all -- --check -l
+    cargo fmt {{ own_packages }} -- --check -l
     cargo clippy -q --workspace --all-features --all-targets --message-format=short -- -D warnings
 
 # The contracts crate has no dependency of any kind: its tree is its own line.
@@ -83,6 +86,10 @@ test-web-some *arguments:
 # reqwest on the shim: that it builds, and that its requests arrive.
 test-reqwest:
     cd web-tests/reqwest && cargo update -q tokio && ../../scripts/only_the_shim.sh && cargo test -q --target-dir ../../target/reqwest
+
+# salvo on the shim, with the tokio-util and tokio-rustls that go with it: that it compiles with every feature, and answers over TLS.
+test-salvo:
+    scripts/test_salvo.sh
 
 # Records which tests of gatotkaca-web pass on the real tokio, after it has a new commit.
 web-baseline mode="normal":

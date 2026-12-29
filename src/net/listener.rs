@@ -5,7 +5,7 @@ use std::io;
 use std::marker::PhantomData;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 
 use adaptif_gatotkaca_runtime::net::GatotkacaListener;
 #[cfg(unix)]
@@ -73,6 +73,11 @@ impl<S: Shape> Listener<std::net::TcpListener, S> {
         let (stream, peer) = self.0.run(Direction::Read, accept_tcp).await?;
         Ok((self.connection(Async::from_nonblocking(self.0.socket.reactor(), stream)?)?, peer))
     }
+
+    fn poll_next(&self, cx: &mut Context<'_>) -> Poll<io::Result<(Stream<std::net::TcpStream, S>, SocketAddr)>> {
+        let (stream, peer) = ready!(poll_accept(&self.0.socket, cx, accept_tcp))?;
+        Poll::Ready(Ok((self.connection(Async::from_nonblocking(self.0.socket.reactor(), stream)?)?, peer)))
+    }
 }
 
 #[cfg(unix)]
@@ -80,6 +85,20 @@ impl<S: Shape> Listener<std::os::unix::net::UnixListener, S> {
     async fn next(&self) -> io::Result<(Stream<std::os::unix::net::UnixStream, S>, UnixSocketAddr)> {
         let (stream, peer) = self.0.run(Direction::Read, std::os::unix::net::UnixListener::accept).await?;
         Ok((self.connection(Async::new(self.0.socket.reactor(), stream)?)?, peer))
+    }
+
+    fn poll_next(&self, cx: &mut Context<'_>) -> Poll<io::Result<(Stream<std::os::unix::net::UnixStream, S>, UnixSocketAddr)>> {
+        let (stream, peer) = ready!(poll_accept(&self.0.socket, cx, std::os::unix::net::UnixListener::accept))?;
+        Poll::Ready(Ok((self.connection(Async::new(self.0.socket.reactor(), stream)?)?, peer)))
+    }
+}
+
+fn poll_accept<T: Socket, R>(socket: &Async<T>, cx: &mut Context<'_>, mut accept: impl FnMut(&T) -> io::Result<R>) -> Poll<io::Result<R>> {
+    loop {
+        match accept(socket.get_ref()) {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => ready!(socket.poll_readable(cx))?,
+            result => return Poll::Ready(result),
+        }
     }
 }
 
@@ -103,6 +122,15 @@ impl TcpListener {
     /// The system's error. Unlike in the standard library, `WouldBlock` once the `recv_timeout` is over that the options set.
     pub async fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
         self.next().await
+    }
+
+    /// As [`accept`](Self::accept), for code that polls. Only the last task to poll is woken, and a `recv_timeout` does not count.
+    ///
+    /// # Errors
+    ///
+    /// The system's error.
+    pub fn poll_accept(&self, cx: &mut Context<'_>) -> Poll<io::Result<(TcpStream, SocketAddr)>> {
+        self.poll_next(cx)
     }
 
     /// The connections that come, one after the other and without an end.
@@ -144,6 +172,15 @@ impl UnixListener {
     /// As [`TcpListener::accept`].
     pub async fn accept(&self) -> io::Result<(UnixStream, UnixSocketAddr)> {
         self.next().await
+    }
+
+    /// As [`TcpListener::poll_accept`].
+    ///
+    /// # Errors
+    ///
+    /// The system's error.
+    pub fn poll_accept(&self, cx: &mut Context<'_>) -> Poll<io::Result<(UnixStream, UnixSocketAddr)>> {
+        self.poll_next(cx)
     }
 
     /// The connections that come, one after the other and without an end.

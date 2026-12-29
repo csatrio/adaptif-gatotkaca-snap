@@ -107,6 +107,20 @@ impl SnapHandle {
         self.executor.workers()
     }
 
+    /// Blocks the calling thread until `future` completes.
+    ///
+    /// # Panics
+    ///
+    /// Panics on a worker of a runtime, which it would block, except inside `block_in_place`.
+    pub fn block_on<F: Future>(&self, future: F) -> F::Output {
+        crate::block_on::block_on(&self.executor, future)
+    }
+
+    /// Whether the calling thread may be blocked: it is no worker of a runtime, or inside `block_in_place`.
+    pub fn may_block() -> bool {
+        context::worker().is_none_or(|worker| worker.may_block)
+    }
+
     /// The index of the worker this thread is, `None` outside the workers of this runtime.
     pub fn current_worker(&self) -> Option<usize> {
         context::worker().filter(|worker| worker.runtime == self.runtime_id()).map(|worker| worker.index)
