@@ -1,4 +1,4 @@
-# gatotkaca-web 9983d881338ad20f8178c645e0fcb05b974bb84d: the tests that pass on the real tokio (just web-baseline)
+# gatotkaca-web 0c67f7ea6d55194b611f14ec70662a795a462dda: the tests that pass on the real tokio (just web-baseline)
 long gatotkaca-web-tests clients::firefox::a_page_has_sessions_and_learns_how_the_server_closes_one
 long gatotkaca-web-tests clients::firefox::a_session_of_a_page_goes_on_while_the_server_stops
 long gatotkaca-web-tests clients::tcp::a_page_in_firefox_works_over_http1
@@ -376,27 +376,27 @@ normal gatotkaca-web-tests (documentation) crates/tests/src/macros/compile_fail.
 normal gatotkaca-web-tests (documentation) crates/tests/src/macros/compile_fail.rs - macros::compile_fail (line 62)
 normal gatotkaca-web-tests (documentation) crates/tests/src/macros/compile_fail.rs - macros::compile_fail (line 75) - compile fail
 normal gatotkaca-web-tests (documentation) crates/tests/src/macros/compile_fail.rs - macros::compile_fail (line 90)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 105) - compile
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1053)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1075) - compile
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1126) - compile
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1179)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1226)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1282)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1340) - compile
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 192)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 279)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 348) - compile fail
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 364)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 442)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 526)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 625) - compile fail
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 639)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 65)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 729)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 837)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 926)
-normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 992) - compile
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1007) - compile
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1068)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1090) - compile
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1141) - compile
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1194)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 120) - compile
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1241)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1297)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 1355) - compile
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 207)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 294)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 363) - compile fail
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 379)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 457)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 541)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 640) - compile fail
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 654)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 744)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 80)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 852)
+normal gatotkaca-web-tests (documentation) crates/tests/src/readme.rs - readme (line 941)
 normal gatotkaca-web-tests clients::chrome::a_page_gets_and_sends
 normal gatotkaca-web-tests clients::chrome::a_page_has_sessions_and_learns_how_the_server_closes_one
 normal gatotkaca-web-tests clients::chrome::a_page_has_the_answer_to_an_upload_that_is_refused

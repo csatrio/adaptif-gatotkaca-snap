@@ -5,7 +5,7 @@ default-members = [".", "contracts", "io", "task", "timer"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.89"
 authors = ["PT Adaptif Sinergi Dinamis"]
@@ -16,11 +16,11 @@ homepage = "https://adaptif.co.id/"
 # Every version is declared here, once. A member takes it with `workspace = true`.
 [workspace.dependencies]
 # Of `tokio-shim` alone, and without a path: see `[patch.crates-io]` below.
-adaptif-gatotkaca-snap = "0.2.0"
-adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.2.0" }
-adaptif-gatotkaca-snap-io = { path = "io", version = "0.2.0" }
-adaptif-gatotkaca-snap-task = { path = "task", version = "0.2.0" }
-gk-snap-timer = { path = "timer", version = "0.2.0" }
+adaptif-gatotkaca-snap = "0.2.1"
+adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.2.1" }
+adaptif-gatotkaca-snap-io = { path = "io", version = "0.2.1" }
+adaptif-gatotkaca-snap-task = { path = "task", version = "0.2.1" }
+gk-snap-timer = { path = "timer", version = "0.2.1" }
 # The runtime interface snap implements. It depends on `bytes`.
 adaptif-gatotkaca-runtime = "0.7.0"
 # The pool that has the threads of tasks and of blocking calls. It brings `crossbeam-utils` and `adaptif-gatotkaca-arc`.

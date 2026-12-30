@@ -2,6 +2,9 @@
 
 ## Changes
 
+### 0.2.1, 2026-12-30
+- No change; released with the other crates.
+
 ### 0.2.0, 2026-12-30
 - Added: the module `error`, with `SnapError`: errors that turn into an `io::Error` without allocating.
 - Added: the module `socket`, with `SocketOptions` for TCP, UDP and Unix sockets.

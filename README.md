@@ -17,7 +17,7 @@ applications, and as a quick development runtime for the Gatotkaca products.
 
 **Linux is what snap is made and tested for.** There it passes its own tests, those of `gatotkaca-web`, and with the `tokio` package those of `reqwest`, `salvo` and tokio itself.
 
-Windows, macOS and FreeBSD are a bonus: there is code for them, and nobody promises that it works. 0.1.1 passed its own tests on Windows, and 0.1.0 on macOS; 0.2.0 has
+Windows, macOS and FreeBSD are a bonus: there is code for them, and nobody promises that it works. 0.1.1 passed its own tests on Windows, and 0.1.0 on macOS; 0.2.0 and 0.2.1 have
 not been run on either.
 
 Three tests of `gatotkaca-web` are left out by name, for reasons that are not snap's (`docs/QA.md`, R80). Rust 1.89 or later is needed.
@@ -223,7 +223,13 @@ thread runs the waiting tasks:
 - It stops as soon as a worker is free again.
 - One case it cannot help: a task that runs there and itself blocks in place, waiting for a blocking call. Await the blocking call instead.
 
-This is for a system at its limit of threads. If you set `max_blocking_threads` so low that a worker may not be replaced, the worker blocks its place, as in tokio.
+This is for a system at its limit of threads. It does not apply to the limit that you set: once `max_blocking_threads` is reached, a worker that blocks in place is not replaced, and blocks its place, as in tokio.
+
+**This can deadlock.** Do not have many tasks each call `block_in_place` and in it `block_on` a task that they have just spawned. With enough of them, every thread waits for a task that
+no thread is left to run, and they hang for good. A low limit makes this easy to reach, and the default of 512 does not rule it out: 600 such tasks at once hang too. Await the new task instead.
+
+In a server this stops everything, not only the requests over the limit. With the default settings on 12 CPUs, handlers that blocked like this on a task that took 100 ms answered 500 simultaneous requests, and none of 600.
+With `.await` all of 5000 were answered. A load test can miss it: when the task had nothing to wait for, 5000 were answered either way. Idle connections do not count, only the handlers that block at the same moment.
 
 ### Taking turns
 
@@ -306,6 +312,8 @@ fn main() -> std::io::Result<()> {
 ```
 
 A timer is never early. On Linux and Windows it can be up to about 2 ms late.
+
+Two arguments make an interval panic: a period of zero, given to `interval`, and `Duration::MAX`, given to its `reset_after`.
 
 **Who drives a timer** can be chosen with `with_scope`:
 
@@ -596,7 +604,7 @@ adaptif-gatotkaca-snap = "0.2"
 reqwest = "0.13"
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.0" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.1" }
 ```
 
 **The tag is that of the snap you use.** The package takes its snap from crates.io, in the version of its tag, so it shares the one of your application.
@@ -605,7 +613,7 @@ Then check that the patch is used:
 
 ```sh
 cargo update tokio     # if there is a Cargo.lock already: it still names the real one
-cargo tree -i tokio    # must show one version, which ends in +snap.3
+cargo tree -i tokio    # must show one version, which ends in +snap.4
 ```
 
 **Do not skip the check.** If the patch does not fit, cargo only warns, and builds the real tokio. See [If something goes wrong](#if-something-goes-wrong).
@@ -640,7 +648,7 @@ It needs the patch, its own `tokio = "1"`, and no change to its code. It need no
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.0" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.1" }
 ```
 
 ```rust,ignore
@@ -683,7 +691,7 @@ salvo = { version = "1.3.1", default-features = false, features = ["http1", "htt
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.0" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.1" }
 ```
 
 ```rust,ignore
@@ -711,7 +719,7 @@ library than rustls. Patch them in beside `tokio` if you need that:
 
 ```toml
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.0" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.1" }
 tokio-rustls = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 tokio-util = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 ```

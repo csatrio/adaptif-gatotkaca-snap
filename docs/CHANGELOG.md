@@ -2,7 +2,7 @@
 
 What each tag changed, newest first.
 
-## Unreleased
+## [0.2.1] - 2026-12-30
 
 ### Fixed
 Of the bug hunt of 2026-12-30, in the executor, the queues and the timers. Each has a test that failed before.
@@ -16,6 +16,10 @@ Of the bug hunt of 2026-12-30, in the executor, the queues and the timers. Each 
   (`what_a_worker_takes_from_the_shared_queue_in_passing_is_announced_before_its_next_poll`; found by reading, and the race itself was not reproduced).
 - A test of `gk-snap-timer`, `it_steps_in_for_threads_that_do_not_come_back`, failed in one of 36 runs of `just stress`: it expected a timer of a few milliseconds
   to be still in the wheel of its thread a moment later (`docs/GOTCHAS.md`). The code was right.
+
+### Documentation
+- The README says that `block_in_place` with `block_on` of a newly spawned task can deadlock, also with the default limit of blocking threads, and which arguments make an
+  interval panic.
 
 ## [0.2.0] - 2026-12-30
 
