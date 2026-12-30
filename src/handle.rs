@@ -156,7 +156,7 @@ impl SnapHandle {
         F: Future + 'static,
         F::Output: 'static,
     {
-        assert!(self.executor.flavor == crate::executor::Flavor::CurrentThread, "`spawn_here` needs a current-thread runtime");
+        assert!(self.is_current_thread(), "`spawn_here` needs a current-thread runtime");
         JoinHandle(self.executor.spawn_here(future))
     }
 

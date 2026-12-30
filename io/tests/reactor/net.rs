@@ -384,12 +384,7 @@ mod uds {
 fn several_tasks_may_wait_for_one_direction() -> io::Result<()> {
     let (client, server) = pair()?;
     let server = Arc::new(server);
-    let waiting: Vec<_> = (0..4)
-        .map(|_| {
-            let ready = server.readable();
-            spawn(ready)
-        })
-        .collect();
+    let waiting: Vec<_> = (0..4).map(|_| spawn(server.readable())).collect();
     thread::sleep(Duration::from_millis(20));
     block_on(write_all(&client, TEXT))?;
     for waiting in waiting {

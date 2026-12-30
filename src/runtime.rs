@@ -74,7 +74,7 @@ impl SnapRuntime {
     ///
     /// Panics on a worker of a runtime, which would wait for itself, except inside `block_in_place`.
     pub fn shutdown(&self, timeout: Option<Duration>) -> ShutdownResult {
-        assert!(context::worker().is_none_or(|worker| worker.may_block), "cannot shut the runtime down from one of its workers");
+        assert!(SnapHandle::may_block(), "cannot shut the runtime down from one of its workers");
         self.shut_down(timeout)
     }
 
@@ -84,7 +84,7 @@ impl SnapRuntime {
     pub fn stop_and_wait(&self, timeout: Option<Duration>) {
         let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
         self.shut_down(Some(Duration::ZERO));
-        if context::worker().is_none_or(|worker| worker.may_block) {
+        if SnapHandle::may_block() {
             self.handle.executor.drain(deadline);
         }
     }

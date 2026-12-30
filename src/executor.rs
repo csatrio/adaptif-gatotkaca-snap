@@ -625,9 +625,8 @@ impl Executor {
         }
         // Read again: it may have changed just above, and must stay changed.
         let after = context::worker();
-        let _away = after
-            .filter(|after| after.runtime == self.runtime && after.kind == Kind::Lent && !after.may_block)
-            .map(|_| Away::go(self, lent));
+        let goes_away = after.is_some_and(|after| after.runtime == self.runtime && after.kind == Kind::Lent && !after.may_block);
+        let _away = goes_away.then(|| Away::go(self, lent));
         let _guard = context::set_worker(after.map(|worker| Worker { may_block: true, ..worker }));
         work()
     }

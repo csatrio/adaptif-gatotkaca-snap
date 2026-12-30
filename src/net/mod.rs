@@ -105,7 +105,7 @@ impl SnapNet {
     }
 
     fn register<T: Socket>(&self, socket: T) -> io::Result<Async<T>> {
-        Async::new(&self.0.executor.reactor, socket)
+        Async::new(self.0.reactor(), socket)
     }
 
     /// Runs a call that blocks on the blocking pool.
@@ -115,7 +115,7 @@ impl SnapNet {
 
     #[cfg(any(unix, windows))]
     async fn connect(&self, addr: SocketAddr) -> io::Result<Async<std::net::TcpStream>> {
-        Async::<std::net::TcpStream>::connect(&self.0.executor.reactor, addr).await
+        Async::<std::net::TcpStream>::connect(self.0.reactor(), addr).await
     }
 
     /// Where there is no way to connect without blocking.
@@ -145,7 +145,7 @@ impl GatotkacaNet for SnapNet {
 
     async fn bind_tcp(&self, addr: SocketAddr, options: ListenOptions) -> io::Result<Self::TcpListener> {
         let set = if options.reuse_port { SocketOptions::new().reuse_port(true) } else { SocketOptions::new() };
-        bind_tcp(&self.0.executor.reactor, addr, &set, options.backlog).map(Listener::from)
+        bind_tcp(self.0.reactor(), addr, &set, options.backlog).map(Listener::from)
     }
 
     async fn connect_tcp(&self, addr: SocketAddr) -> io::Result<Self::TcpStream> {
@@ -175,7 +175,7 @@ impl GatotkacaNet for SnapNet {
 
     #[cfg(unix)]
     async fn connect_unix(&self, addr: &UnixSocketAddr) -> io::Result<Self::UnixStream> {
-        Async::<std::os::unix::net::UnixStream>::connect(&self.0.executor.reactor, addr).await.map(Stream::new)
+        Async::<std::os::unix::net::UnixStream>::connect(self.0.reactor(), addr).await.map(Stream::new)
     }
 
     #[cfg(unix)]
@@ -399,7 +399,7 @@ macro_rules! socket {
     };
 }
 
-/// The limits of time, which all but the listeners have.
+/// The limits of time and the address of the peer, which all but the listeners have.
 macro_rules! limited {
     ($name:ident: $($(#[$cfg:meta])* $std:ty, $addr:ty;)*) => {$(
         $(#[$cfg])*
@@ -429,12 +429,8 @@ macro_rules! limited {
             as_std! { $std:
                 read_timeout() -> Option<Duration>;
                 write_timeout() -> Option<Duration>;
+                peer_addr() -> $addr;
             }
-        }
-
-        $(#[$cfg])*
-        impl $name<$std> {
-            as_std! { $std: peer_addr() -> $addr; }
         }
     )*};
 }

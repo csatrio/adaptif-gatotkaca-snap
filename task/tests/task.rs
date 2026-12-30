@@ -717,7 +717,6 @@ fn racing_wakes_aborts_and_joins_lose_no_task() {
             }
         });
     }
-    let mut finished = 0;
     for round in 0..rounds {
         let (runnable, handle) = spawn(round as u64, Yields(round % 7), pool.clone());
         let abort = handle.abort_handle();
@@ -737,9 +736,8 @@ fn racing_wakes_aborts_and_joins_lose_no_task() {
                 drop(handle);
             }
         }
-        finished += 1;
     }
-    while pool.released.load(SeqCst) < finished {
+    while pool.released.load(SeqCst) < rounds {
         thread::yield_now();
     }
     assert_eq!(pool.released.load(SeqCst), rounds);

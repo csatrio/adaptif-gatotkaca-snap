@@ -32,10 +32,7 @@ impl Wake for Woken {
 }
 
 pub(crate) fn block_on<F: Future>(executor: &Arc<Executor>, future: F) -> F::Output {
-    assert!(
-        context::worker().is_none_or(|worker| worker.may_block),
-        "cannot block a worker of the runtime on a future: use `block_in_place` around it, or await it"
-    );
+    assert!(SnapHandle::may_block(), "cannot block a worker of the runtime on a future: use `block_in_place` around it, or await it");
     let _current = context::enter(SnapHandle::of(executor.clone()));
     let _worker = context::set_worker(None);
     let mut future = pin!(future);

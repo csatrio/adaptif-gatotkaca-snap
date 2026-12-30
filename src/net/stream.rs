@@ -283,11 +283,7 @@ impl UnixStream {
 impl<T: StreamSocket> Stream<T> {
     /// A socket that was just connected with `options`, among which can be limits of time.
     fn made(socket: Async<T>, options: &SocketOptions) -> io::Result<Self> {
-        let shared = Shared::new(socket);
-        if !options.is_empty() {
-            shared.adopt_limits()?;
-        }
-        Ok(Self::with(Arc::new(shared)))
+        Shared::with_options(socket, options).map(Self::with)
     }
 
     /// Receives what is there, or waits for something, as `Read::read`. Returns how many bytes came, 0 once the peer has ended the stream.

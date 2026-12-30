@@ -45,11 +45,7 @@ impl<T: Socket, S: Shape> Listener<T, S> {
 
     /// A socket that was just made with `options`, among which can be limits of time.
     fn made(handle: &SnapHandle, socket: T, options: &SocketOptions) -> io::Result<Self> {
-        let shared = Shared::new(Async::new(handle.reactor(), socket)?);
-        if !options.is_empty() {
-            shared.adopt_limits()?;
-        }
-        Ok(Self::with(Arc::new(shared)))
+        Shared::with_options(Async::new(handle.reactor(), socket)?, options).map(Self::with)
     }
 
     /// A connection of this listener. Some systems hand the limits of time on to it.

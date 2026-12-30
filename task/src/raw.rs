@@ -60,11 +60,8 @@ pub(crate) struct Header {
 impl Header {
     /// A task with its one runnable and its join handle.
     pub(crate) fn scheduled(id: u64, schedule: Arc<dyn Schedule>, vtable: &'static Vtable) -> Self {
-        Self::new(SCHEDULED | HANDLE | REFERENCE, id, schedule, vtable)
-    }
-
-    fn new(state: usize, id: u64, schedule: Arc<dyn Schedule>, vtable: &'static Vtable) -> Self {
-        Self { state: AtomicUsize::new(state), awaiter: UnsafeCell::new(None), vtable, schedule, id, refusal: OnceLock::new() }
+        let state = AtomicUsize::new(SCHEDULED | HANDLE | REFERENCE);
+        Self { state, awaiter: UnsafeCell::new(None), vtable, schedule, id, refusal: OnceLock::new() }
     }
 
     pub(crate) fn id(&self) -> u64 {
@@ -347,17 +344,16 @@ pub(crate) enum Joined {
 pub(crate) unsafe fn poll_join(ptr: NonNull<Header>, into: *mut (), cx: &mut Context<'_>) -> Poll<Joined> {
     // SAFETY: the handle keeps the task.
     let header = unsafe { ptr.as_ref() };
+    let ended = |state: usize| state & COMPLETED != 0 || state & CLOSED != 0 && state & (SCHEDULED | RUNNING) == 0;
     let mut state = header.state.load(Ordering::Acquire);
     loop {
-        let ended = state & COMPLETED != 0 || state & CLOSED != 0 && state & (SCHEDULED | RUNNING) == 0;
-        if !ended {
+        if !ended(state) {
             header.register(cx.waker());
             // It may have ended just before the waker was in place.
             state = header.state.load(Ordering::Acquire);
-            if state & COMPLETED == 0 && (state & CLOSED == 0 || state & (SCHEDULED | RUNNING) != 0) {
+            if !ended(state) {
                 return Poll::Pending;
             }
-            continue;
         }
         if state & CLOSED != 0 {
             return Poll::Ready(Joined::Cancelled);

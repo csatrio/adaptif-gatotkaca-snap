@@ -74,7 +74,13 @@ impl State {
     fn arm(&mut self, source: &Source, poller: &Poller) -> io::Result<()> {
         let [read, write] = &self.directions;
         let (readable, writable) = (!read.is_empty(), !write.is_empty());
-        self.watched.as_mut().map_or(Ok(()), |watched| poller.arm(watched, source.key, readable, writable))
+        let Some(watched) = &mut self.watched else { return Ok(()) };
+        poller.arm(watched, source.key, readable, writable)
+    }
+
+    /// Collects whoever waits, for either direction.
+    fn drain_into(&mut self, wakers: &mut Vec<Waker>) {
+        self.directions.iter_mut().for_each(|direction| direction.drain_into(wakers));
     }
 
     fn check(&self, reactor: &Reactor) -> io::Result<()> {
@@ -104,7 +110,7 @@ impl Source {
         if let Some(watched) = state.watched.take() {
             let _ = poller.delete(watched);
         }
-        state.directions.iter_mut().for_each(|direction| direction.drain_into(wakers));
+        state.drain_into(wakers);
     }
 
     /// Notes an event of round `tick`, collects who waited for it, and asks again for a direction that others still wait for.
@@ -123,13 +129,13 @@ impl Source {
         let armed = state.arm(self, poller);
         if armed.is_err() {
             // No event would come for those who still wait: they are woken to ask again themselves, and get the error if it stays.
-            state.directions.iter_mut().for_each(|direction| direction.drain_into(wakers));
+            state.drain_into(wakers);
         }
         armed
     }
 
     pub(crate) fn drain_into(&self, wakers: &mut Vec<Waker>) {
-        lock(&self.state).directions.iter_mut().for_each(|direction| direction.drain_into(wakers));
+        lock(&self.state).drain_into(wakers);
     }
 
     /// Ready once an event came after the first of these calls. Keeps one waker: the last task to poll is woken, and one that it replaces

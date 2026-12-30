@@ -247,7 +247,7 @@ fn a_busy_socket_shares_its_thread() {
     });
     let other = handle.spawn(async { 7 });
     assert_eq!(rt.block_on(handle.timeout(Duration::from_secs(20), other)).unwrap().unwrap(), 7);
-    adaptif_gatotkaca_snap::contracts::task::TaskHandle::abort(&echo);
+    echo.abort();
 }
 
 /// It woke its task at once instead. Whoever polls again for nothing does so on another thread, and may see half of what a third task is

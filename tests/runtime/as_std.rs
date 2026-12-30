@@ -110,12 +110,12 @@ impl Count for () {
 
 /// Of the buffers `bufs`, one after the other, what holds the first `n` bytes.
 fn filled(mut n: usize, bufs: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
-    let mut part = |mut buf: Vec<u8>| {
+    let part = |mut buf: Vec<u8>| {
         buf.truncate(n);
         n -= buf.len();
         buf
     };
-    bufs.into_iter().map(&mut part).collect()
+    bufs.into_iter().map(part).collect()
 }
 
 /// The sockets of the standard library.

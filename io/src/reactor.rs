@@ -142,9 +142,8 @@ impl Reactor {
         }
         let source = {
             let mut sources = lock(&self.sources);
-            let mut inserted = None;
-            sources.insert_with(|key| inserted.insert(Arc::new(make(key))).clone());
-            inserted
+            let key = sources.insert_with(|key| Arc::new(make(key)));
+            sources.get(key).cloned()
         };
         let Some(source) = source else { unreachable!("made just above") };
         if let Err(error) = source.add(&self.poller) {

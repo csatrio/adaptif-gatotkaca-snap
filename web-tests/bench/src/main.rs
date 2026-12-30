@@ -293,6 +293,14 @@ async fn step_back() {
     .await;
 }
 
+/// Keeps the thread busy for `time`.
+fn compute(time: Duration) {
+    let start = Instant::now();
+    while start.elapsed() < time {
+        std::hint::spin_loop();
+    }
+}
+
 /// Two tasks that go in turns, each waking the other.
 #[derive(Default)]
 struct Turns(Mutex<(usize, [Option<Waker>; 2])>);
@@ -490,10 +498,7 @@ async fn measure<R: Runtime>(runtime: R, case: String) -> Vec<f64> {
                 while !stops.load(std::sync::atomic::Ordering::Relaxed) {
                     write_all::<R>(&mut busy, &buf).await.unwrap();
                     assert!(read_exact::<R>(&mut busy, &mut buf).await.unwrap());
-                    let start = Instant::now();
-                    while start.elapsed() < Duration::from_millis(5) {
-                        std::hint::spin_loop();
-                    }
+                    compute(Duration::from_millis(5));
                 }
             });
             let result = round_trips(&runtime, 1).await[..2].to_vec();
@@ -509,10 +514,7 @@ async fn measure<R: Runtime>(runtime: R, case: String) -> Vec<f64> {
                 let (first, second) = (runtime.clone(), runtime.clone());
                 let computing = runtime.spawn(async move {
                     first.sleep(Duration::from_millis(5)).await;
-                    let start = Instant::now();
-                    while start.elapsed() < Duration::from_millis(20) {
-                        std::hint::spin_loop();
-                    }
+                    compute(Duration::from_millis(20));
                 });
                 let time = Duration::from_millis(8);
                 let waiting = runtime.spawn(async move {

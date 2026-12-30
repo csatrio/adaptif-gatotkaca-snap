@@ -442,11 +442,10 @@ fn does_what_a_plain_map_does() {
                 }
                 (6.., _) => {
                     // Half of the time to where the wheel wants to be called.
-                    let target = match bench.next() {
+                    now = match bench.next() {
                         Some(next) if random.below(2) == 0 => next.max(now),
                         _ => now + random.distance(),
                     };
-                    now = target;
                     bench.run_to(now);
                     let fired = std::mem::take(&mut *fired.lock().unwrap());
                     let times: Vec<_> = fired.iter().map(|index| model.remove(index).expect("one that is set")).collect();

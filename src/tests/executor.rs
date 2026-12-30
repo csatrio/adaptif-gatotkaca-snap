@@ -238,7 +238,6 @@ fn tasks_start_in_the_order_they_were_spawned() {
     in_time(|| {
         let rt = runtime(1, 1);
         let order = Arc::new(Mutex::new(Vec::new()));
-        let gate = Gate::default();
         // Keeps the one worker until all are queued.
         let (hold, held) = channel::<()>();
         let first = rt.handle().spawn(async move { held.recv().is_err() });
@@ -248,7 +247,7 @@ fn tasks_start_in_the_order_they_were_spawned() {
                 rt.handle().spawn(async move { lock(&order).push(number) })
             })
             .collect();
-        drop((hold, gate));
+        drop(hold);
         assert!(rt.block_on(first).is_ok());
         for task in tasks {
             assert!(rt.block_on(task).is_ok());

@@ -9,6 +9,7 @@ use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_snap_contracts::error::SnapError;
+use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
 use adaptif_gatotkaca_snap_io::{Async, Reactor, Ready, Socket, Stopped, time_limits};
 use gk_snap_timer::{Timer, TimerScope};
 
@@ -68,6 +69,15 @@ impl End {
 impl<T: Socket> Shared<T> {
     pub(super) fn new(socket: Async<T>) -> Self {
         Self { socket, modes: OnceLock::new() }
+    }
+
+    /// For a socket that was just made with `options`, among which can be limits of time.
+    pub(super) fn with_options(socket: Async<T>, options: &SocketOptions) -> io::Result<Arc<Self>> {
+        let shared = Self::new(socket);
+        if !options.is_empty() {
+            shared.adopt_limits()?;
+        }
+        Ok(Arc::new(shared))
     }
 
     pub(super) fn into_inner(self) -> T {

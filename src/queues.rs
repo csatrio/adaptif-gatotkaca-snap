@@ -184,7 +184,9 @@ impl Queues {
         let mut next = lock(&self.own[index].next);
         let left = if self.is_closed() || next.in_row >= MAX_IN_ROW { Some(task) } else { next.task.replace(task) };
         drop(next);
-        left.map(|task| self.push_own(index, task)).is_some()
+        let Some(task) = left else { return false };
+        self.push_own(index, task);
+        true
     }
 
     /// How many tasks another worker could take from the lane of worker `index`.
@@ -263,7 +265,8 @@ impl Queues {
         if !self.start_searching(search) {
             return None;
         }
-        let (workers, start) = (self.own.len(), search.random(self.own.len()));
+        let workers = self.own.len();
+        let start = search.random(workers);
         for other in (start..workers).chain(0..start).filter(|other| *other != search.index) {
             self.own[other].queue.take_half(OWN, &mut search.taken);
             if !search.taken.is_empty() {

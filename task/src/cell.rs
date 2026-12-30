@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use crate::raw::{Header, Runnable, Vtable};
-use crate::{JoinError, JoinHandle, Runnable as Task, Schedule};
+use crate::{JoinError, JoinHandle, Schedule};
 
 /// What a task holds besides its header.
 enum Stage<F: Future> {
@@ -82,12 +82,9 @@ unsafe fn clear<F: Future>(ptr: NonNull<Header>) {
 unsafe fn take_output<F: Future>(ptr: NonNull<Header>, into: *mut ()) {
     // SAFETY: the caller's contract.
     let taken = unsafe { std::ptr::replace(stage::<F>(ptr), Stage::Empty) };
-    if let Stage::Output(output) = taken {
-        // SAFETY: the caller's contract.
-        unsafe { *into.cast::<Option<Result<F::Output, JoinError>>>() = Some(output) };
-    } else {
-        unreachable!("a completed task has its output")
-    }
+    let Stage::Output(output) = taken else { unreachable!("a completed task has its output") };
+    // SAFETY: the caller's contract.
+    unsafe { *into.cast::<Option<Result<F::Output, JoinError>>>() = Some(output) };
 }
 
 /// Frees the task.
@@ -106,17 +103,14 @@ unsafe fn dealloc<F: Future>(ptr: NonNull<Header>) {
 /// # Safety
 /// The runnable, the wakers and the join handle may go to any thread: `future` must bear being polled and dropped wherever the
 /// schedule takes it, or guard itself against it.
-pub(crate) unsafe fn allocate<F>(id: u64, future: F, schedule: Arc<dyn Schedule>) -> (Task, JoinHandle<F::Output>)
+pub(crate) unsafe fn allocate<F>(id: u64, future: F, schedule: Arc<dyn Schedule>) -> (Runnable, JoinHandle<F::Output>)
 where
     F: Future + 'static,
     F::Output: 'static,
 {
     let header = Header::scheduled(id, schedule, Cell::<F>::VTABLE);
-    let ptr = into_ptr(Cell { header, stage: UnsafeCell::new(Stage::Future(future)) });
+    let cell = Box::new(Cell { header, stage: UnsafeCell::new(Stage::Future(future)) });
+    let ptr = NonNull::from(Box::leak(cell)).cast::<Header>();
     // SAFETY: the state word counts one runnable and one join handle, made here once each.
     unsafe { (Runnable::from_ptr(ptr), JoinHandle::from_ptr(ptr)) }
-}
-
-fn into_ptr<F: Future>(cell: Cell<F>) -> NonNull<Header> {
-    NonNull::from(Box::leak(Box::new(cell))).cast()
 }
