@@ -17,7 +17,7 @@ applications, and as a quick development runtime for the Gatotkaca products.
 
 **Linux is what snap is made and tested for.** There it passes its own tests, those of `gatotkaca-web`, and with the `tokio` package those of `reqwest`, `salvo` and tokio itself.
 
-Windows, macOS and FreeBSD are a bonus: there is code for them, and nobody promises that it works. 0.1.1 passed its own tests on Windows, and 0.1.0 on macOS; 0.2.0 and 0.2.1 have
+Windows, macOS and FreeBSD are a bonus: there is code for them, and nobody promises that it works. 0.1.1 passed its own tests on Windows, and 0.1.0 on macOS; 0.2.0 to 0.2.2 have
 not been run on either.
 
 Three tests of `gatotkaca-web` are left out by name, for reasons that are not snap's (`docs/QA.md`, R80). Rust 1.89 or later is needed.
@@ -604,7 +604,7 @@ adaptif-gatotkaca-snap = "0.2"
 reqwest = "0.13"
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.1" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.2" }
 ```
 
 **The tag is that of the snap you use.** The package takes its snap from crates.io, in the version of its tag, so it shares the one of your application.
@@ -613,7 +613,7 @@ Then check that the patch is used:
 
 ```sh
 cargo update tokio     # if there is a Cargo.lock already: it still names the real one
-cargo tree -i tokio    # must show one version, which ends in +snap.4
+cargo tree -i tokio    # must show one version, which ends in +snap.5
 ```
 
 **Do not skip the check.** If the patch does not fit, cargo only warns, and builds the real tokio. See [If something goes wrong](#if-something-goes-wrong).
@@ -648,7 +648,7 @@ It needs the patch, its own `tokio = "1"`, and no change to its code. It need no
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.1" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.2" }
 ```
 
 ```rust,ignore
@@ -691,7 +691,7 @@ salvo = { version = "1.3.1", default-features = false, features = ["http1", "htt
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.1" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.2" }
 ```
 
 ```rust,ignore
@@ -719,7 +719,7 @@ library than rustls. Patch them in beside `tokio` if you need that:
 
 ```toml
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.1" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.2" }
 tokio-rustls = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 tokio-util = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 ```

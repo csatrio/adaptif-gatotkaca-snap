@@ -10,8 +10,8 @@ repository.workspace = true
 homepage.workspace = true
 keywords = ["task", "executor", "async", "future", "gatotkaca"]
 categories = ["asynchronous", "concurrency"]
-# Rules for work on the repository, not part of the crate.
-exclude = ["AGENTS.md", "CLAUDE.md"]
+# Rules for work on the repository, and the tests, not part of the crate: a build of it never compiles them.
+exclude = ["AGENTS.md", "CLAUDE.md", "/tests/"]
 
 # Its tests are in `tests/`. Without these cargo builds and starts two empty runs for it (`just check-tests` sees that they stay empty).
 [lib]

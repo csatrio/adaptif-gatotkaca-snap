@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "adaptif-gatotkaca-snap"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap-contracts",
@@ -33,11 +33,11 @@ dependencies = [
 
 [[package]]
 name = "adaptif-gatotkaca-snap-contracts"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "adaptif-gatotkaca-snap-io"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap-contracts",
@@ -49,7 +49,7 @@ dependencies = [
 
 [[package]]
 name = "adaptif-gatotkaca-snap-task"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "adaptif-gatotkaca-snap-contracts",
 ]
@@ -311,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "gk-snap-timer"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "mio",
 ]

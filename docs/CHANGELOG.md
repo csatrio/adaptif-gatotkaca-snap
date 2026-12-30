@@ -2,6 +2,14 @@
 
 What each tag changed, newest first.
 
+## [0.2.2] - 2026-12-30
+
+### Changed
+- The packages no longer carry their tests: `tests/` of `contracts`, `io`, `task` and `timer`, and `src/tests.rs` and `src/tests/` of the library, whose `tests/` was
+  left out before. No build of a dependent ever compiled them (they are behind `cfg(test)`, or files of `tests/`), so only the download is smaller. `cargo test` needs
+  the repository, not a package.
+- A simplification pass over every crate, with no change of behaviour or interface.
+
 ## [0.2.1] - 2026-12-30
 
 ### Fixed
