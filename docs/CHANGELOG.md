@@ -9,6 +9,7 @@ What each tag changed, newest first.
   left out before. No build of a dependent ever compiled them (they are behind `cfg(test)`, or files of `tests/`), so only the download is smaller. `cargo test` needs
   the repository, not a package.
 - A simplification pass over every crate, with no change of behaviour or interface.
+- `adaptif-gatotkaca-threadpool` 0.5.1, which no longer depends on `crossbeam-utils`: 12 crates on Linux, its own included, as the README says.
 
 ## [0.2.1] - 2026-12-30
 

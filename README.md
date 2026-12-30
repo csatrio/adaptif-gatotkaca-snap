@@ -1,6 +1,6 @@
 # Gatotkaca Snap
 
-An async runtime for Rust that compiles fast and has few dependencies: 13 crates on Linux, its own included. It is made for desktop
+An async runtime for Rust that compiles fast and has few dependencies: 12 crates on Linux, its own included. It is made for desktop
 applications, and as a quick development runtime for the Gatotkaca products.
 
 - **Tasks** on a pool of threads or on one thread, blocking calls, local tasks, cancellation tokens, a graceful shutdown.

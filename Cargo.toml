@@ -23,8 +23,8 @@ adaptif-gatotkaca-snap-task = { path = "task", version = "0.2.2" }
 gk-snap-timer = { path = "timer", version = "0.2.2" }
 # The runtime interface snap implements. It depends on `bytes`.
 adaptif-gatotkaca-runtime = "0.7.0"
-# The pool that has the threads of tasks and of blocking calls. It brings `crossbeam-utils` and `adaptif-gatotkaca-arc`.
-adaptif-gatotkaca-threadpool = "0.5.0"
+# The pool that has the threads of tasks and of blocking calls. It brings `adaptif-gatotkaca-arc`.
+adaptif-gatotkaca-threadpool = "0.5.1"
 # The trait `BlockingExecutor`, which both of the above depend on and neither re-exports (docs/QA.md, R100).
 adaptif-gatotkaca-threadpool-interface = "0.1.0"
 # epoll, kqueue and Windows' AFD (docs/QA.md, R92). Without its default `log`; `io` adds the feature that each system needs.
