@@ -113,12 +113,15 @@ impl Sleep {
             self.disarm();
             return Poll::Ready(());
         }
-        if self.timer.is_none() {
+        if self.timer.is_some() {
+            self.settle();
+        } else {
             // The wheel links it where it is, so it is boxed: pinning it in place would need unsafe code.
-            let wheel = self.wheel.as_ref().unwrap_or(self.timers.handle());
-            self.timer = Some(Box::pin(Timer::new(wheel.clone(), when)));
+            self.timer = Some(Box::pin(match &self.wheel {
+                Some(wheel) => Timer::new(wheel.clone(), when),
+                None => self.timers.timer_in(self.scope, when.into()),
+            }));
         }
-        self.settle();
         let Some(timer) = &mut self.timer else { return Poll::Pending };
         if !timer.is_armed() || timer.is_elapsed() {
             // It was for an earlier use.

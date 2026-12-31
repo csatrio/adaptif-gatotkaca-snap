@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
 use adaptif_gatotkaca_snap_io::{Async, Reactor, Ready, Socket, Stopped, time_limits};
-use gk_snap_timer::shared::contracts::Timers;
+use gk_snap_timer::TimerScope;
 use gk_snap_timer::shared::{Timer, TimerHandle};
 
 use crate::budget;
@@ -196,9 +196,11 @@ fn poll_timer(
 ) -> Poll<io::Result<()>> {
     // Whoever has a limit has timers: `set_limit`.
     let Some(timers) = reactor.timers() else { return Poll::Pending };
-    let timer = timer.get_or_insert_with(|| Box::pin(timers.timer(end.into())));
     // A timer of the thread that polls it, which serves the socket anyway.
-    timers.settle(timer.as_mut());
+    if let Some(timer) = timer {
+        timers.settle(timer.as_mut());
+    }
+    let timer = timer.get_or_insert_with(|| Box::pin(timers.timer_in(TimerScope::Local, end.into())));
     timer.as_mut().poll(cx).map_err(|_| Stopped.into())
 }
 

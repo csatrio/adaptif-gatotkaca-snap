@@ -17,6 +17,8 @@ What each tag changed, newest first.
   `TimerScope`: a local one is given to `GlobalTimer::settle` before each poll and reset. The thread is a `TimerThread`, which stops when it is dropped; `GlobalTimer` names it, and
   can be cloned. It has no mutex of its own.
 - **Breaking, in `adaptif-gatotkaca-snap-io`:** `Reactor::with_timers` takes a `GlobalTimer`, and `Reactor::timers` gives it.
+- Timeouts cost less, most of all on many threads at once: a local timer is made in the wheel of its thread (`GlobalTimer::timer_in`) and not moved there, and `GlobalTimer` is
+  one pointer (`docs/NOTES.md`). `just bench` has two cases for it, `limit` and `limits`.
 
 ### Fixed
 - `gk-snap-timer`: a thread that ended with a leaked `LocalDriver` left who waited for its timers asleep. They are woken now

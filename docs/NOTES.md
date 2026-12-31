@@ -297,6 +297,22 @@ The added millisecond is the wheel's: it rounds a deadline up to its tick, and e
 | a sleep while another task computes: late by, median, µs | 18170 | 18180 | 1239 | 1245 |
 | TCP round trip, 1 connection, median, µs | 14.2 | 14.2 | 14.3 | 14.4 |
 
+## A timer that starts in the right wheel (2026-12-31)
+
+`web-tests/bench`, Linux, release, 7 rounds in turns, medians, ns. Release: d62dbff, the wheel that was here. Before: 73f895f. First: a local timer is made in the
+wheel of its thread and no longer moved there from the global one. Both: and `GlobalTimer` is one `Arc` instead of two.
+
+| Workers | | release | before | first | both | tokio |
+|---|---|---|---|---|---|---|
+| 1 | `timeout`: a sleep dropped before its time (global) | 123 | 137 | 138 | 128 | 113 |
+| 1 | `limit`: a timeout that does not fire (local) | 146 | 152 | 149 | 140 | 117 |
+| 12 | `timeout` | 124 | 136 | 137 | 130 | 123 |
+| 12 | `limit` | 147 | 152 | 149 | 141 | 121 |
+| 12 | `limits`: 64 tasks at it, the time of all together | 89 | 66 | 42 | 38 | 519 |
+
+What costs is a count that all threads change: six changes for each timeout before, two now. The case `timeout` is a `sleep`, so a global timer; tables of before this
+call it a timeout, and some "(local)".
+
 ## Buffers that are not zeroed (2026-12-29)
 
 The interface's calls before and after R98, on the Linux machine, release profile, one task on a pool runtime that sends to itself. ns for each

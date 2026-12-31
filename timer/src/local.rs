@@ -8,7 +8,6 @@
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
-use std::pin::Pin;
 use std::ptr;
 use std::sync::{Arc, Weak};
 use std::task::{Wake, Waker};
@@ -48,7 +47,8 @@ impl LocalWheel {
 
     /// Has the thread of `watch` look after it, if it does not yet.
     fn have_watched(&mut self, watch: &Arc<Watch>) {
-        // First, and by the address alone: each new timer comes here, and all threads count the owners of `watch` right beside what is in it.
+        // First, and by the address alone: each new timer and each poll of one comes here, and all threads count the owners of `watch` right beside
+        // what is in it.
         if self.watchers.iter().any(|watcher| ptr::eq(watcher.as_ptr(), Arc::as_ptr(watch))) {
             return;
         }
@@ -184,24 +184,19 @@ impl TimerDrive for LocalDriver {
 
 impl TimerLocal for LocalDriver {}
 
-/// [`GlobalTimer::settle`](crate::GlobalTimer::settle).
-pub(crate) fn settle(timer: Pin<&mut Timer<TimerHandle>>, global: &TimerHandle, watch: &Arc<Watch>) {
-    let unless_there = |right: &TimerHandle| (timer.handle() != right).then(|| right.clone());
-    let chosen = LOCAL.try_with(|local| {
+/// Gives `take` the wheel for a local timer that is polled here: that of this thread, or the global one if the thread drives none. `take` runs
+/// while `LOCAL` is borrowed.
+pub(crate) fn with_wheel_here<R>(watch: &Arc<Watch>, take: impl Fn(&TimerHandle) -> R) -> R {
+    let taken = LOCAL.try_with(|local| {
         let mut local = local.borrow_mut();
         if local.drivers == 0 {
-            return unless_there(global);
+            return take(watch.global());
         }
         let wheel = local.wheel.get_or_insert_with(LocalWheel::new);
-        let right = unless_there(&wheel.handle);
-        if right.is_some() {
-            wheel.have_watched(watch);
-        }
-        right
+        wheel.have_watched(watch);
+        take(&wheel.handle)
     });
-    if let Some(right) = chosen.unwrap_or_else(|_| unless_there(global)) {
-        timer.move_to(right);
-    }
+    taken.unwrap_or_else(|_| take(watch.global()))
 }
 
 /// The waker that the wheel of a thread has for its driver: there is a new first timer. Only the thread itself sets one, so it is woken there. It

@@ -4,7 +4,7 @@
 //! All cases run inside a task, on the workers, and use the same code but for the calls in `Runtime`. smol gets its number of threads from
 //! `SMOL_THREADS`, which `run.py` sets; by default it has one.
 
-use std::future::{Future, poll_fn};
+use std::future::{Future, pending, poll_fn};
 use std::hint::black_box;
 use std::io;
 use std::net::SocketAddr;
@@ -27,6 +27,8 @@ trait Runtime: Clone + Send + Sync + 'static {
     fn spawn<T: Send + 'static>(&self, future: impl Future<Output = T> + Send + 'static) -> impl Future<Output = T> + Send + 'static;
     fn blocking(&self, work: fn()) -> impl Future<Output = ()> + Send;
     fn sleep(&self, time: Duration) -> impl Future + Send + 'static;
+    /// `future`, for no longer than `time`.
+    fn timeout(&self, time: Duration, future: impl Future + Send + 'static) -> impl Future + Send + 'static;
     /// Both ends of `count` connections over the loopback.
     fn connections(&self, count: usize) -> impl Future<Output = io::Result<Vec<(Self::Stream, Self::Stream)>>> + Send;
     fn poll_read(stream: &mut Self::Stream, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<io::Result<usize>>;
@@ -70,6 +72,9 @@ mod snap {
         }
         fn sleep(&self, time: Duration) -> impl Future + Send + 'static {
             GatotkacaTimer::sleep(&self.0, time)
+        }
+        fn timeout(&self, time: Duration, future: impl Future + Send + 'static) -> impl Future + Send + 'static {
+            GatotkacaTimer::timeout(&self.0, time, future)
         }
         async fn connections(&self, count: usize) -> io::Result<Vec<(TcpStream, TcpStream)>> {
             let net = SnapNet::new(&self.0);
@@ -132,6 +137,9 @@ mod tokio_ {
         fn sleep(&self, time: Duration) -> impl Future + Send + 'static {
             tokio::time::sleep(time)
         }
+        fn timeout(&self, time: Duration, future: impl Future + Send + 'static) -> impl Future + Send + 'static {
+            tokio::time::timeout(time, future)
+        }
         async fn connections(&self, count: usize) -> io::Result<Vec<(TcpStream, TcpStream)>> {
             let listener = TcpListener::bind(ANY_PORT).await?;
             let mut all = Vec::new();
@@ -193,6 +201,12 @@ mod smol_ {
         fn sleep(&self, time: Duration) -> impl Future + Send + 'static {
             smol::Timer::after(time)
         }
+        fn timeout(&self, time: Duration, future: impl Future + Send + 'static) -> impl Future + Send + 'static {
+            smol::future::or(async { Some(future.await) }, async move {
+                smol::Timer::after(time).await;
+                None
+            })
+        }
         async fn connections(&self, count: usize) -> io::Result<Vec<(TcpStream, TcpStream)>> {
             let listener = TcpListener::bind(ANY_PORT).await?;
             let mut all = Vec::new();
@@ -242,6 +256,19 @@ async fn per_operation<F: Future<Output = usize>>(mut batch: impl FnMut() -> F) 
         operations += batch().await;
     }
     start.elapsed().as_nanos() as f64 / operations as f64
+}
+
+/// Makes a future that waits, polls it once and drops it, a thousand times.
+async fn drop_waiting<F: Future>(mut make: impl FnMut() -> F) -> usize {
+    for number in 1..=1000 {
+        let mut waiting = pin!(make());
+        assert!(poll_fn(|cx| Poll::Ready(waiting.as_mut().poll(cx).is_pending())).await);
+        // So that neither the budget of tokio nor that of snap runs out.
+        if number % 100 == 0 {
+            step_back().await;
+        }
+    }
+    1000
 }
 
 /// For a case that keeps something between its operations: goes on through the warm-up and the measurement, and counts.
@@ -552,18 +579,29 @@ async fn measure<R: Runtime>(runtime: R, case: String) -> Vec<f64> {
             vec![percentile(&mut late, 0.5), percentile(&mut late, 0.99)]
         }
         "timeout" => {
-            // What a timeout that does not fire costs: made, polled once, dropped.
+            // A sleep that is dropped before its time: made, polled once, dropped. In snap a global timer.
+            let batch = || async { drop_waiting(|| runtime.sleep(Duration::from_secs(30))).await };
+            vec![per_operation(batch).await]
+        }
+        "limit" => {
+            // The same around a future that waits. In snap a local timer.
+            let batch = || async { drop_waiting(|| runtime.timeout(Duration::from_secs(30), pending::<()>())).await };
+            vec![per_operation(batch).await]
+        }
+        "limits" => {
+            // 64 tasks at it, on all workers. For each, the time of all together.
             let batch = || async {
-                for number in 1..=1000 {
-                    let mut sleep = pin!(runtime.sleep(Duration::from_secs(30)));
-                    let waits = poll_fn(|cx| Poll::Ready(sleep.as_mut().poll(cx).is_pending())).await;
-                    assert!(waits);
-                    // So that neither the budget of tokio nor that of snap runs out.
-                    if number % 100 == 0 {
-                        step_back().await;
-                    }
+                let tasks: Vec<_> = (0..64)
+                    .map(|_| {
+                        let limits = runtime.clone();
+                        runtime.spawn(async move { drop_waiting(|| limits.timeout(Duration::from_secs(30), pending::<()>())).await })
+                    })
+                    .collect();
+                let mut all = 0;
+                for task in tasks {
+                    all += task.await;
                 }
-                1000
+                all
             };
             vec![per_operation(batch).await]
         }

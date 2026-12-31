@@ -12,7 +12,8 @@ Scope: `gk-snap-timer`. The root `AGENTS.md` applies as well.
 - **The readme of that crate is the reference for how a wheel is driven** (user, 2026-12-31). `src/global.rs` is its "Engine 2", `src/local.rs` its "Engine 1", `src/watch.rs` its
   "Helping a late driver".
 - **No lock here** (user, 2026-12-31): the wheel has the one that is needed. The timer thread owns its wheel and its list of the wheels it helps with; others send it theirs.
-- **A local timer is `settle`d before each poll and each reset.** Only the thread itself may set timers of its wheel: nobody else would tell it, or the timer thread.
+- **A local timer is made with `GlobalTimer::timer_in`, where it is polled, and `settle`d before each later poll and each reset.** Not made global and then moved: that
+  changes counts which all threads share. Only the thread itself may set timers of its wheel: nobody else would tell it, or the timer thread.
 - **Two scopes** (`docs/QA.md`, R96): a local timer is in the wheel of the thread that polls it, a global one in that of the timer thread.
   Only the thread itself puts timers into its local wheel, so that one needs no notification but that of the threads that look after it. Whoever makes a thread poll holds a
   `LocalDriver`, heeds `local::next_wake` when it waits, and calls `local::process` after its polls; before it blocks it calls `local::suspend`.

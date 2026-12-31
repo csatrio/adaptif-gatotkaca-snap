@@ -15,15 +15,17 @@ use std::sync::{Arc, Weak};
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
-use adaptif_gatotkaca_timers::TimerWheel;
 use adaptif_gatotkaca_timers::contracts::{Deadline, TimerDrive};
+use adaptif_gatotkaca_timers::{TimerHandle, TimerWheel};
 
 /// How late a timer is before another thread fires it. A thread that waits for its first timer is up to 2 ms late by itself.
 const GRACE: Duration = Duration::from_millis(2);
 
-/// What other threads know of the one of a `TimerThread`.
+/// What other threads know of the one of a `TimerThread`. Each timer of the runtime counts as an owner, so all is behind one pointer.
 #[derive(Debug)]
 pub(crate) struct Watch {
+    /// The wheel of the thread itself.
+    global: TimerHandle,
     /// Ends the wait of the thread.
     thread: Waker,
     /// To its [`Helper`].
@@ -42,10 +44,15 @@ pub(crate) struct Helper {
 }
 
 impl Watch {
-    pub(crate) fn new(thread: Waker) -> (Arc<Self>, Helper) {
+    pub(crate) fn new(global: TimerHandle, thread: Waker) -> (Arc<Self>, Helper) {
         let (wheels, added) = channel();
-        let watch = Arc::new(Self { thread, wheels, start: Instant::now(), knows: AtomicU64::new(0) });
+        let watch = Arc::new(Self { global, thread, wheels, start: Instant::now(), knows: AtomicU64::new(0) });
         (watch.clone(), Helper { watch, added, wheels: Vec::new() })
+    }
+
+    /// The wheel of the thread itself.
+    pub(crate) fn global(&self) -> &TimerHandle {
+        &self.global
     }
 
     /// Ends the wait of the thread.

@@ -3,11 +3,11 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, mpsc};
-use std::task::{Poll, Wake, Waker};
+use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gk_snap_timer::shared::contracts::{Deadline, TimerDrive, TimerError};
+use gk_snap_timer::shared::contracts::{Deadline, TimerDrive, TimerError, Timers};
 use gk_snap_timer::{TimerScope, TimerThread, local};
 
 use crate::owned::Owned;
@@ -236,4 +236,53 @@ fn a_thread_that_ends_with_a_leaked_guard_wakes_who_waits_for_its_timers() {
     assert_eq!(count.0.load(SeqCst), 1);
     assert!(timer.poll(&waker).is_pending());
     assert!(has_one(&global), "it goes on elsewhere");
+}
+
+#[test]
+fn a_new_timer_starts_in_the_wheel_it_would_be_settled_in() {
+    let global = global();
+    let of = |scope| Box::pin(global.timers().timer_in(scope, Deadline::Never));
+    let elsewhere = of(TimerScope::Local);
+    assert!(elsewhere.handle() == global.timers().handle(), "this thread drives none");
+    let _driver = local::enter();
+    assert!(of(TimerScope::Global).handle() == global.timers().handle());
+    let mut here = of(TimerScope::Local);
+    assert!(here.handle() != global.timers().handle());
+    let before = here.handle().clone();
+    global.timers().settle(here.as_mut());
+    assert!(*here.handle() == before);
+}
+
+/// Neither was moved here, so nothing but its making, or `settle`, tells the timer thread of the wheel.
+#[test]
+fn a_timer_that_was_never_moved_is_fired_for_a_thread_that_blocks() {
+    for of_the_guard in [false, true] {
+        let global = global();
+        // A thread of its own: its wheel is new, and nobody looks after it.
+        thread::spawn(move || {
+            let driver = local::enter();
+            let end = Deadline::after(SOON);
+            let mut timer = if of_the_guard {
+                let mut timer = Box::pin(driver.timer(end));
+                global.timers().settle(timer.as_mut());
+                timer
+            } else {
+                Box::pin(global.timers().timer_in(TimerScope::Local, end))
+            };
+            let (sender, receiver) = mpsc::channel();
+            let waker = Waker::from(Arc::new(Send(sender)));
+            assert!(timer.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+            receiver.recv_timeout(PATIENCE).unwrap();
+        })
+        .join()
+        .unwrap();
+    }
+}
+
+struct Send(mpsc::Sender<()>);
+
+impl Wake for Send {
+    fn wake(self: Arc<Self>) {
+        let _ = self.0.send(());
+    }
 }

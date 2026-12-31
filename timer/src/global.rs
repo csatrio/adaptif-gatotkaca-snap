@@ -13,6 +13,7 @@ use adaptif_gatotkaca_timers::contracts::{Deadline, TimerDrive, TimerGlobal, Tim
 use adaptif_gatotkaca_timers::{Timer, TimerHandle, TimerWheel};
 use mio::{Events, Poll, Token};
 
+use crate::TimerScope;
 use crate::local;
 use crate::watch::{Helper, Watch};
 
@@ -36,8 +37,7 @@ pub struct TimerThread {
 /// Names a [`TimerThread`], to make timers for it. It does not keep the thread running.
 #[derive(Debug, Clone)]
 pub struct GlobalTimer {
-    handle: TimerHandle,
-    /// The wheels of other threads that this one looks after.
+    /// The wheel, and what the thread is told of those of other threads.
     watch: Arc<Watch>,
 }
 
@@ -90,8 +90,8 @@ impl TimerThread {
         let poll = Poll::new()?;
         let waker = Waker::from(Arc::new(EndWait(mio::Waker::new(poll.registry(), Token(0))?)));
         let wheel = TimerWheel::new(Instant::now());
-        let (watch, helper) = Watch::new(waker.clone());
-        let timers = GlobalTimer { handle: wheel.handle(), watch };
+        let (watch, helper) = Watch::new(wheel.handle(), waker.clone());
+        let timers = GlobalTimer { watch };
         let stop = Arc::new(AtomicBool::new(false));
         let thread = thread::Builder::new().name(name.into()).spawn({
             let (stop, waker) = (stop.clone(), waker.clone());
@@ -123,7 +123,15 @@ impl GlobalTimer {
     /// The wheel, for timers of whoever has this: from any thread, and of any runtime. To drive it as well, use [`TimerDrive`] of this and not of the
     /// handle, whose `poll_timers` takes the place of the thread: that would not hear of an earlier timer.
     pub fn handle(&self) -> &TimerHandle {
-        &self.handle
+        self.watch.global()
+    }
+
+    /// A timer for `end`, to be polled by the calling thread: a local one starts in the wheel where [`settle`](Self::settle) would put it.
+    pub fn timer_in(&self, scope: TimerScope, end: Deadline) -> Timer<TimerHandle> {
+        match scope {
+            TimerScope::Local => Timer::new(local::with_wheel_here(&self.watch, TimerHandle::clone), end),
+            TimerScope::Global => self.timer(end),
+        }
     }
 
     /// Makes `timer` one of the calling thread, or a global one if the thread drives none ([`local::enter`]). To be called before each poll and each reset of a local
@@ -131,7 +139,10 @@ impl GlobalTimer {
     ///
     /// If the thread does not come back in time, the timer is fired by this one, some milliseconds late.
     pub fn settle(&self, timer: Pin<&mut Timer<TimerHandle>>) {
-        local::settle(timer, &self.handle, &self.watch);
+        let elsewhere = local::with_wheel_here(&self.watch, |here| (timer.handle() != here).then(|| here.clone()));
+        if let Some(here) = elsewhere {
+            timer.move_to(here);
+        }
     }
 }
 
@@ -140,7 +151,7 @@ impl Timers for GlobalTimer {
     type Timer = Timer<TimerHandle>;
 
     fn timer(&self, end: Deadline) -> Self::Timer {
-        self.handle.timer(end)
+        self.handle().timer(end)
     }
 }
 
@@ -149,15 +160,15 @@ impl Timers for GlobalTimer {
 impl TimerDrive for GlobalTimer {
     fn poll_timers(&self, now: Instant, waker: &Waker) -> Result<Option<Instant>, TimerPanics> {
         let both = WithThread { thread: self.watch.thread().clone(), driver: waker.clone() };
-        self.handle.poll_timers(now, &Waker::from(Arc::new(both)))
+        self.handle().poll_timers(now, &Waker::from(Arc::new(both)))
     }
 
     fn fire_due(&self, now: Instant) -> Result<bool, TimerPanics> {
-        self.handle.fire_due(now)
+        self.handle().fire_due(now)
     }
 
     fn next_wake(&self) -> Option<Instant> {
-        self.handle.next_wake()
+        self.handle().next_wake()
     }
 }
 
