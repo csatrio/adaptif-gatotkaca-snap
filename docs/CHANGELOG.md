@@ -8,6 +8,7 @@ What each tag changed, newest first.
 - Runtimes that use [`adaptif-gatotkaca-timers`](https://crates.io/crates/adaptif-gatotkaca-timers) can put timers into each other's wheels (`docs/QA.md`, R114):
   `SnapHandle::timer_wheel` gives the wheel of snap's timer thread, and `with_wheel`, on `Sleep`, `Timeout`, `Interval` and `Deadline`, takes that of another runtime. That crate is
   re-exported as `timers::shared`.
+- `gk-snap-timer` implements the contracts of that crate: `GlobalTimer` is a `TimerGlobal`, and `LocalDriver`, the guard of a thread that polls, a `TimerLocal`.
 
 ### Changed
 - The timers are those of `adaptif-gatotkaca-timers`, on the standard library alone. How the timers of the library behave is the same. One more crate: 13 on Linux.

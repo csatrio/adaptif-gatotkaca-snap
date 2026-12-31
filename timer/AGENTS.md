@@ -6,8 +6,9 @@ Scope: `gk-snap-timer`. The root `AGENTS.md` applies as well.
   of waiting. Its repository is `~/rust-dev/adaptif-gatotkaca-timers`; a bug in the wheel is fixed there. Nothing of snap is used here; `mio`
   is, by `src/global.rs` alone.
 - **No type of our own for a timer, a handle, a deadline or an error**: they are those of that crate, re-exported as `shared`, so that runtimes can put their timers into each other's
-  wheels. Ours are `TimerThread`, an engine, `GlobalTimer`, its name, and `TimerScope`, a choice: that crate has no engine. `GlobalTimer` implements `Timers` and not `TimerDrive`: who
-  called `poll_timers` on it would take the waker of the thread.
+  wheels. Ours are `TimerThread`, an engine, `GlobalTimer`, its name, and `TimerScope`, a choice: that crate has no engine. They implement its contracts (user, 2026-12-31):
+  `GlobalTimer` is a `TimerGlobal`, `LocalDriver` a `TimerLocal`. The wheel keeps one waker, so `GlobalTimer::poll_timers` gives it one that wakes the timer thread too; never forward it
+  as it is. `tests/timer/contracts.rs` knows the traits alone.
 - **The readme of that crate is the reference for how a wheel is driven** (user, 2026-12-31). `src/global.rs` is its "Engine 2", `src/local.rs` its "Engine 1", `src/watch.rs` its
   "Helping a late driver".
 - **No lock here** (user, 2026-12-31): the wheel has the one that is needed. The timer thread owns its wheel and its list of the wheels it helps with; others send it theirs.
@@ -18,7 +19,7 @@ Scope: `gk-snap-timer`. The root `AGENTS.md` applies as well.
   If it does not come back from a poll, the `TimerThread` steps in (`src/watch.rs`; R110): so any thread may process a local wheel.
   In snap `io`'s `Parker` does so, and `src/executor.rs` after each task and in `block_in_place`.
 - **No unsafe code.** Whoever has a timer boxes it, or pins it with `pin!`.
-- A local wheel is given its waker once, by `poll_timers` when it is made; after that only `fire_due` is called on it, which leaves the waker in place.
+- A local wheel is given its waker once, by `poll_timers` when it is made; after that snap calls only `fire_due` on it, which leaves the waker in place. `LocalDriver::poll_timers` puts one there that does the same, and wakes the driver.
 - `TimerPanics`, the wakers that panicked, is dropped: the panic hook has told of them, and all others were woken. Each place says so.
 - `src/local.rs`: the wheel of a thread, and what `GlobalTimer::settle` does. `src/global.rs`: the timer thread. `src/watch.rs`: how that
   helps threads that are late.

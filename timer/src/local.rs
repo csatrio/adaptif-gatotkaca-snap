@@ -1,7 +1,7 @@
 //! The timers of one thread: a wheel of its own, driven by its polls.
 //!
 //! A thread that polls says so with [`enter`]. From then on it calls [`process`] whenever it has polled something, and waits no longer than
-//! until [`next_wake`]. Only the thread itself puts timers into its wheel, so it need not be told of an earlier one.
+//! until [`next_wake`]. The guard has the same as [`TimerLocal`], for code that is written for any timers. Only the thread itself puts timers into its wheel, so it need not be told of an earlier one.
 //!
 //! A thread that does not come back in time, as it computes or blocks inside of a poll, is helped out by the threads of the
 //! [`TimerThread`](crate::TimerThread)s that its timers belong to: they fire what is late.
@@ -14,7 +14,7 @@ use std::sync::{Arc, Weak};
 use std::task::{Wake, Waker};
 use std::time::Instant;
 
-use adaptif_gatotkaca_timers::contracts::TimerDrive;
+use adaptif_gatotkaca_timers::contracts::{Deadline, TimerDrive, TimerLocal, TimerPanics, Timers};
 use adaptif_gatotkaca_timers::{Timer, TimerHandle, TimerWheel};
 
 use crate::watch::Watch;
@@ -42,7 +42,7 @@ impl LocalWheel {
     fn new() -> Self {
         let wheel = TimerWheel::new(Instant::now());
         // From here on `fire_due` alone is called, which leaves the waker in place. Nothing can go wrong: a new wheel has no waker to run.
-        let _ = wheel.poll_timers(Instant::now(), &Waker::from(Arc::new(TellWatchers)));
+        let _ = wheel.poll_timers(Instant::now(), &Waker::from(Arc::new(TellWatchers { driver: None })));
         Self { handle: wheel.handle(), wheel: Arc::new(wheel), watchers: Vec::new() }
     }
 
@@ -134,6 +134,56 @@ pub fn process() -> bool {
     wheel.fire_due(Instant::now()).unwrap_or(true)
 }
 
+impl LocalDriver {
+    /// The wheel of this thread, if it has one.
+    fn wheel(&self) -> Option<Arc<TimerWheel>> {
+        LOCAL.try_with(|local| local.borrow().wheel.as_ref().map(|local| local.wheel.clone())).ok().flatten()
+    }
+
+    /// The wheel of this thread, made if need be. While the thread is suspended nobody would drive one: then it is one that was stopped.
+    fn wheel_or_stopped(&self) -> Arc<TimerWheel> {
+        let wheel = LOCAL.try_with(|local| {
+            let mut local = local.borrow_mut();
+            (local.drivers > 0).then(|| local.wheel.get_or_insert_with(LocalWheel::new).wheel.clone())
+        });
+        wheel.ok().flatten().unwrap_or_else(|| {
+            let wheel = TimerWheel::new(Instant::now());
+            // Nobody waits for a new one.
+            let _ = wheel.stop();
+            Arc::new(wheel)
+        })
+    }
+}
+
+/// Makes timers of this thread, to be polled and reset here. One that may change threads is given to [`GlobalTimer::settle`](crate::GlobalTimer::settle)
+/// before that, which also has it fired if this thread is late. While the thread is [`suspend`]ed they find
+/// [`TimerError::Stopped`](crate::shared::contracts::TimerError::Stopped).
+impl Timers for LocalDriver {
+    type Timer = Timer<TimerHandle>;
+
+    fn timer(&self, end: Deadline) -> Self::Timer {
+        self.wheel_or_stopped().timer(end)
+    }
+}
+
+/// What [`process`] and [`next_wake`] do, for whoever drives any timers. The waker is woken as well when the thread stops driving, or is suspended.
+impl TimerDrive for LocalDriver {
+    fn poll_timers(&self, now: Instant, waker: &Waker) -> Result<Option<Instant>, TimerPanics> {
+        let waker = Waker::from(Arc::new(TellWatchers { driver: Some(waker.clone()) }));
+        self.wheel_or_stopped().poll_timers(now, &waker)
+    }
+
+    fn fire_due(&self, now: Instant) -> Result<bool, TimerPanics> {
+        self.wheel().map_or(Ok(false), |wheel| wheel.fire_due(now))
+    }
+
+    fn next_wake(&self) -> Option<Instant> {
+        next_wake()
+    }
+}
+
+impl TimerLocal for LocalDriver {}
+
 /// [`GlobalTimer::settle`](crate::GlobalTimer::settle).
 pub(crate) fn settle(timer: Pin<&mut Timer<TimerHandle>>, global: &TimerHandle, watch: &Arc<Watch>) {
     let unless_there = |right: &TimerHandle| (timer.handle() != right).then(|| right.clone());
@@ -156,7 +206,10 @@ pub(crate) fn settle(timer: Pin<&mut Timer<TimerHandle>>, global: &TimerHandle, 
 
 /// The waker that the wheel of a thread has for its driver: there is a new first timer. Only the thread itself sets one, so it is woken there. It
 /// is woken as well when the wheel is stopped; the thread has let go of it by then, and there is nothing to tell.
-struct TellWatchers;
+struct TellWatchers {
+    /// Of who drives by [`TimerDrive::poll_timers`]. [`process`] needs none.
+    driver: Option<Waker>,
+}
 
 impl Wake for TellWatchers {
     fn wake(self: Arc<Self>) {
@@ -167,6 +220,10 @@ impl Wake for TellWatchers {
             let Some(next) = local.wheel.next_wake() else { return };
             local.watchers.iter().filter_map(Weak::upgrade).for_each(|watcher| watcher.look_by(next));
         });
+        // After the borrow, and last: it is foreign code.
+        if let Some(driver) = &self.driver {
+            driver.wake_by_ref();
+        }
     }
 }
 

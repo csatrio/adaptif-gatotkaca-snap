@@ -1,5 +1,6 @@
 //! The timers of everybody: a wheel on a thread of its own, which waits with mio. It is "Engine 2" of the readme of `adaptif-gatotkaca-timers`.
 
+use std::cell::Cell;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use std::task::{Wake, Waker};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use adaptif_gatotkaca_timers::contracts::{Deadline, TimerDrive, Timers};
+use adaptif_gatotkaca_timers::contracts::{Deadline, TimerDrive, TimerGlobal, TimerPanics, Timers};
 use adaptif_gatotkaca_timers::{Timer, TimerHandle, TimerWheel};
 use mio::{Events, Poll, Token};
 
@@ -47,6 +48,35 @@ impl Wake for EndWait {
     fn wake(self: Arc<Self>) {
         // It fails only if the system is out of resources; the thread then hears of the timer after its present wait.
         let _ = self.0.wake();
+    }
+}
+
+thread_local! {
+    /// Whether this is the thread of a [`TimerThread`].
+    static KEEPS_TIME: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The waker of who drives the wheel beside its thread. The wheel keeps one alone, so this wakes both.
+struct WithThread {
+    thread: Waker,
+    driver: Waker,
+}
+
+impl Wake for WithThread {
+    fn wake(self: Arc<Self>) {
+        // The thread first: the other one is foreign code.
+        self.thread.wake_by_ref();
+        self.driver.wake_by_ref();
+    }
+}
+
+impl Drop for WithThread {
+    fn drop(&mut self) {
+        // The thread has put its own waker in the place of this. From here on the driver would hear of nothing, so it has to ask again. One that
+        // was replaced by the driver itself wakes nobody, or it would ask for ever.
+        if KEEPS_TIME.get() {
+            self.driver.wake_by_ref();
+        }
     }
 }
 
@@ -90,7 +120,8 @@ impl Drop for TimerThread {
 }
 
 impl GlobalTimer {
-    /// The wheel, for timers of whoever has this: from any thread, and of any runtime.
+    /// The wheel, for timers of whoever has this: from any thread, and of any runtime. To drive it as well, use [`TimerDrive`] of this and not of the
+    /// handle, whose `poll_timers` takes the place of the thread: that would not hear of an earlier timer.
     pub fn handle(&self) -> &TimerHandle {
         &self.handle
     }
@@ -113,7 +144,27 @@ impl Timers for GlobalTimer {
     }
 }
 
+/// The thread drives them, so nobody else has to. Who does it all the same helps, and neither keeps the other from hearing of a timer. The
+/// waker may be woken for nothing.
+impl TimerDrive for GlobalTimer {
+    fn poll_timers(&self, now: Instant, waker: &Waker) -> Result<Option<Instant>, TimerPanics> {
+        let both = WithThread { thread: self.watch.thread().clone(), driver: waker.clone() };
+        self.handle.poll_timers(now, &Waker::from(Arc::new(both)))
+    }
+
+    fn fire_due(&self, now: Instant) -> Result<bool, TimerPanics> {
+        self.handle.fire_due(now)
+    }
+
+    fn next_wake(&self) -> Option<Instant> {
+        self.handle.next_wake()
+    }
+}
+
+impl TimerGlobal for GlobalTimer {}
+
 fn run(wheel: &TimerWheel, stop: &AtomicBool, waker: &Waker, mut helper: Helper, mut poll: Poll) {
+    KEEPS_TIME.set(true);
     let mut events = Events::with_capacity(1);
     while !stop.load(SeqCst) {
         // A timer that is set from here on ends the wait, also if that has not begun. An error says that wakers panicked, of which the panic

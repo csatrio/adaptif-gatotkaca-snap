@@ -48,6 +48,11 @@ impl Watch {
         (watch.clone(), Helper { watch, added, wheels: Vec::new() })
     }
 
+    /// Ends the wait of the thread.
+    pub(crate) fn thread(&self) -> &Waker {
+        &self.thread
+    }
+
     /// Looks after `wheel` until that is gone.
     pub(crate) fn add(&self, wheel: &Arc<TimerWheel>) {
         // It fails if the thread has ended: then nobody steps in any more.
