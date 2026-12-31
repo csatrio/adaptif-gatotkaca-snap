@@ -1,6 +1,6 @@
 # Gatotkaca Snap
 
-An async runtime for Rust that compiles fast and has few dependencies: 12 crates on Linux, its own included. It is made for desktop
+An async runtime for Rust that compiles fast and has few dependencies: 13 crates on Linux, its own included. It is made for desktop
 applications, and as a quick development runtime for the Gatotkaca products.
 
 - **Tasks** on a pool of threads or on one thread, blocking calls, local tasks, cancellation tokens, a graceful shutdown.
@@ -804,12 +804,13 @@ The compiler finds all but the last three of these:
 ## Design
 
 - **Few dependencies.** The standard library comes first. [`mio`](https://crates.io/crates/mio) waits for the system's events, and
-  [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool) has the threads.
+  [`adaptif-gatotkaca-threadpool`](https://crates.io/crates/adaptif-gatotkaca-threadpool) has the threads, and
+  [`adaptif-gatotkaca-timers`](https://crates.io/crates/adaptif-gatotkaca-timers), which the Gatotkaca runtimes share, the timers.
 - **smol's way of working**, adapted onto the standard library. [PARITY.md](PARITY.md) lists how smol works and what snap does. No smol crate is a dependency.
 - **Two pools:** one for tasks, where a thread serves any number of waiting tasks, and one for blocking calls, so that these can never take the threads of the tasks. A thread that has nothing to
   run waits for I/O and signals itself; one more steps in when all are busy.
 - **Timer wheels:** one for each thread, and one for the timer thread.
-- **No unsafe code** but in the crates made for it: `task/`, `io/` and `timer/`.
+- **No unsafe code** but in the crates made for it: `task/` and `io/`.
 
 ### How fast it builds and runs
 
@@ -834,7 +835,7 @@ mostly behind it with twelve. `docs/NOTES.md` in the repository has all figures,
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, on the standard library alone: configuration, socket options, errors |
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
 | `adaptif-gatotkaca-snap-io` | `io/` | the reactor, sockets and signals, adapted from async-io and async-net |
-| `gk-snap-timer` | `timer/` | the timer wheels, adapted from tokio's |
+| `gk-snap-timer` | `timer/` | what drives the timers: each thread its own, a timer thread the rest |
 | `tokio` (not on crates.io) | `tokio-shim/` | snap as the runtime under [adaptif-gatotkaca-tokio-shim](https://github.com/csatrio/adaptif-gatotkaca-tokio-shim), which has tokio's API without a runtime |
 
 An application names only the first. It re-exports the second as `contracts`.

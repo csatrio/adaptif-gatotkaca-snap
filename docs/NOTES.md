@@ -261,6 +261,8 @@ crates in the sections above are those of `polling`. The build times since are i
 
 ## The timer wheel against a map (2026-12-29)
 
+Of the wheel that was in `timer/` until R112. `docs/NOTES.md` of `adaptif-gatotkaca-timers` compares it with the present one.
+
 One thread, Linux, release, the best of 7 rounds of a million. "Map": a `Mutex<BTreeMap<(Instant, u64), Waker>>`, as in `io`.
 
 | Other timers | Wheel: set and drop | Map: set and drop | Wheel: reset and disarm |
@@ -282,6 +284,18 @@ One thread, Linux, release, the best of 7 rounds of a million. "Map": a `Mutex<B
 | TCP round trip, 1 connection, median, µs | 14.2 | 14.2 | 14.3 | 14.4 |
 
 The added millisecond is the wheel's: it rounds a deadline up to its tick, and epoll then rounds the wait up again.
+
+## The timers of `adaptif-gatotkaca-timers` against the wheel that was here (2026-12-31)
+
+`web-tests/bench`, Linux, release, 9 rounds in turns, medians. Before: commit d62dbff (R112).
+
+| | 1 worker, before | after | 12 workers, before | after |
+|---|---|---|---|---|
+| a timeout that does not fire, ns (local) | 126 | 133 | 125 | 133 |
+| 10,000 sleeps: late by, median, µs (global) | 1115 | 1122 | 1110 | 1115 |
+| the same, 99th percentile, µs | 2094 | 2085 | 2084 | 2102 |
+| a sleep while another task computes: late by, median, µs | 18170 | 18180 | 1239 | 1245 |
+| TCP round trip, 1 connection, median, µs | 14.2 | 14.2 | 14.3 | 14.4 |
 
 ## Buffers that are not zeroed (2026-12-29)
 

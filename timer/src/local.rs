@@ -10,9 +10,14 @@ use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::ptr;
 use std::sync::{Arc, Weak};
+use std::task::{Wake, Waker};
 use std::time::Instant;
 
-use crate::driver::{Shared, wake_safely};
+use adaptif_gatotkaca_timers::contracts::TimerDrive;
+use adaptif_gatotkaca_timers::{TimerHandle as WheelHandle, TimerWheel};
+
+use crate::global::Global;
+use crate::watch::Watch;
 
 struct Local {
     /// How many [`LocalDriver`]s there are. Without one nobody would drive the wheel.
@@ -20,9 +25,40 @@ struct Local {
     /// How many more there are that a [`Suspended`] holds back. With `drivers` it is the number of guards that live, in whatever order they go.
     suspended: usize,
     /// Made with the first timer.
-    wheel: Option<Arc<Shared>>,
-    /// The global wheels whose threads look after this one.
-    watchers: Vec<Weak<Shared>>,
+    wheel: Option<LocalWheel>,
+    /// Of the global timers whose threads look after this one.
+    watchers: Vec<Weak<Watch>>,
+}
+
+struct LocalWheel {
+    /// Behind an `Arc` for the watchers. It is stopped before this one goes, so none of them ever does that.
+    wheel: Arc<TimerWheel>,
+    /// The name of it, to compare with that of a timer.
+    handle: WheelHandle,
+}
+
+impl LocalWheel {
+    fn new() -> Self {
+        let wheel = TimerWheel::new(Instant::now());
+        // From here on `fire_due` alone is called, which leaves the waker in place. Nothing can go wrong: a new wheel has no waker to run.
+        let _ = wheel.poll_timers(Instant::now(), &Waker::from(Arc::new(TellWatchers)));
+        Self { handle: wheel.handle(), wheel: Arc::new(wheel) }
+    }
+
+    /// Wakes whoever waits for a timer of it. Not while `LOCAL` is borrowed: wakers run foreign code.
+    fn stop(&self) {
+        // An error says that wakers panicked, of which the panic hook has told; all others were woken.
+        let _ = self.wheel.stop();
+    }
+}
+
+impl Drop for Local {
+    /// The thread ends. It still has a wheel if a [`LocalDriver`] was leaked.
+    fn drop(&mut self) {
+        if let Some(wheel) = self.wheel.take() {
+            wheel.stop();
+        }
+    }
 }
 
 thread_local! {
@@ -82,62 +118,72 @@ fn change<R: Default>(change: impl FnOnce(&mut Local) -> R) -> R {
 
 /// When this thread has to call [`process`] next. `None`: it has no timer.
 pub fn next_wake() -> Option<Instant> {
-    LOCAL.try_with(|local| local.borrow().wheel.as_ref().and_then(|wheel| wheel.next_wake())).ok().flatten()
+    LOCAL.try_with(|local| local.borrow().wheel.as_ref().and_then(|local| local.wheel.next_wake())).ok().flatten()
 }
 
 /// Fires the timers of this thread that are due. `true` if it woke somebody. Without any timer it does not even read the clock.
 pub fn process() -> bool {
-    let wheel = LOCAL.try_with(|local| local.borrow().wheel.as_ref().filter(|wheel| wheel.has_timers()).cloned());
-    let Ok(Some(wheel)) = wheel else { return false };
-    let mut woke = false;
-    wheel.process(Instant::now(), |waker| {
-        woke = true;
-        wake_safely(waker);
+    let wheel = LOCAL.try_with(|local| {
+        let local = local.borrow();
+        local.wheel.as_ref().filter(|local| local.wheel.next_wake().is_some()).map(|local| local.wheel.clone())
     });
-    woke
+    let Ok(Some(wheel)) = wheel else { return false };
+    // An error says that wakers panicked, of which the panic hook has told: they were woken, and so were all others.
+    wheel.fire_due(Instant::now()).unwrap_or(true)
 }
 
 /// The wheel that is right for a local timer polled here, if it is not `at` already. On a thread that drives none that is `global`.
-pub(crate) fn other_wheel(at: &Arc<Shared>, global: &Arc<Shared>) -> Option<Arc<Shared>> {
-    let choose = |right: &Arc<Shared>| (!Arc::ptr_eq(at, right)).then(|| right.clone());
+pub(crate) fn other_wheel(at: &WheelHandle, global: &Global) -> Option<WheelHandle> {
+    let choose = |right: &WheelHandle| (at != right).then(|| right.clone());
     let chosen = LOCAL.try_with(|local| {
         let Local { drivers, wheel, watchers, .. } = &mut *local.borrow_mut();
         if *drivers == 0 {
-            return choose(global);
+            return choose(&global.wheel);
         }
-        let right = choose(wheel.get_or_insert_with(|| Arc::new(Shared::new(Instant::now(), None, tell_watchers))));
-        if let Some(wheel) = &right {
-            have_watched(wheel, watchers, global);
+        let local = wheel.get_or_insert_with(LocalWheel::new);
+        let right = choose(&local.handle);
+        if right.is_some()
+            && let Some(watch) = &global.watch
+        {
+            have_watched(&local.wheel, watchers, watch);
         }
         right
     });
-    chosen.unwrap_or_else(|_| choose(global))
+    chosen.unwrap_or_else(|_| choose(&global.wheel))
 }
 
-/// Has the thread of `global` look after `wheel`, that of this thread, if it does not yet.
-fn have_watched(wheel: &Arc<Shared>, watchers: &mut Vec<Weak<Shared>>, global: &Arc<Shared>) {
-    // First, and by the address alone: each new timer comes here, and all threads count the owners of `global` right beside what is in it.
-    if watchers.iter().any(|watcher| ptr::eq(watcher.as_ptr(), Arc::as_ptr(global))) {
+/// Has the thread of `watch` look after `wheel`, that of this thread, if it does not yet.
+fn have_watched(wheel: &Arc<TimerWheel>, watchers: &mut Vec<Weak<Watch>>, watch: &Arc<Watch>) {
+    // First, and by the address alone: each new timer comes here, and all threads count the owners of `watch` right beside what is in it.
+    if watchers.iter().any(|watcher| ptr::eq(watcher.as_ptr(), Arc::as_ptr(watch))) {
         return;
     }
-    let Some(watch) = &global.watch else { return };
     watchers.retain(|watcher| watcher.strong_count() > 0);
-    watchers.push(Arc::downgrade(global));
+    watchers.push(Arc::downgrade(watch));
     watch.add(wheel);
     // It has not heard of the timers that are there, of another runtime.
     if let Some(next) = wheel.next_wake() {
-        global.look_by(next);
+        watch.look_by(next);
     }
 }
 
-/// The wheel of this thread has a new first timer.
-fn tell_watchers() {
-    // Without the thread-local, in the destructor of another one, no timer is put into the wheel.
-    let _ = LOCAL.try_with(|local| {
-        let local = local.borrow();
-        let Some(next) = local.wheel.as_ref().and_then(|wheel| wheel.next_wake()) else { return };
-        local.watchers.iter().filter_map(Weak::upgrade).for_each(|watcher| watcher.look_by(next));
-    });
+/// The waker that the wheel of a thread has for its driver: there is a new first timer. Only the thread itself sets one, so it is woken there. It
+/// is woken as well when the wheel is stopped; the thread has let go of it by then, and there is nothing to tell.
+struct TellWatchers;
+
+impl Wake for TellWatchers {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        // Without the thread-local, in the destructor of another one, no timer is put into the wheel.
+        let _ = LOCAL.try_with(|local| {
+            let local = local.borrow();
+            let Some(next) = local.wheel.as_ref().and_then(|local| local.wheel.next_wake()) else { return };
+            local.watchers.iter().filter_map(Weak::upgrade).for_each(|watcher| watcher.look_by(next));
+        });
+    }
 }
 
 impl Drop for LocalDriver {

@@ -46,7 +46,7 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `contracts/`: shared structs and traits. Rules: `contracts/AGENTS.md`.
 - `task/`: the task, with its unsafe code. Rules: `task/AGENTS.md`.
 - `io/`: the reactor, sockets and signals. Rules: `io/AGENTS.md`.
-- `timer/`: the timers, `gk-snap-timer`: a timer wheel, for each thread and for all, with its unsafe code. Rules: `timer/AGENTS.md`.
+- `timer/`: `gk-snap-timer`, what drives the timers of `adaptif-gatotkaca-timers`: each thread its own, a timer thread the rest. Rules: `timer/AGENTS.md`.
 - `src/net/`: the sockets, a file for each kind. A method named as in std gets a step in `tests/runtime/as_std/scenarios.rs`, which runs on std and on snap.
 - `tests/runtime/`, `io/tests/reactor/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
   needs a process of its own (`io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io`, `task` and `timer` have no tests in `src/`.
@@ -64,7 +64,7 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - smol crates, as local clones: `~/rust-dev/smol` (its `AGENTS.md` indexes them and their dependencies). Read only.
   Where there is no clone, the sources that cargo unpacked serve: `~/.cargo/registry/src/*/async-io-2.7.0` and the like, after
   `cargo fetch --manifest-path web-tests/Cargo.toml`.
-- Runtime interface: `~/rust-dev/adaptif-gatotkaca-runtime`. Thread pool: `~/rust-dev/adaptif-gatotkaca-threadpool`.
+- Runtime interface: `~/rust-dev/adaptif-gatotkaca-runtime`. Thread pool: `~/rust-dev/adaptif-gatotkaca-threadpool`. Timers: `~/rust-dev/adaptif-gatotkaca-timers`.
 
 The manifests take these from crates.io, not from the local clones.
 
@@ -79,7 +79,7 @@ The manifests take these from crates.io, not from the local clones.
 | Format check, lint, contracts dependency rule | `just check` |
 | Tests | `just test` |
 | What fails once in a thousand runs, before a phase ends | `just stress` |
-| Unsafe code of `task/` and `timer/`, after a change to it | `just miri` |
+| Unsafe code of `task/`, after a change to it | `just miri` |
 | `io/` against the real async-net, after a change to it | `just test-parity` |
 | `tokio-shim/` against the own tests of tokio and tokio-util, after a change to it or to `adaptif-gatotkaca-tokio-shim` | `just test-tokio` |
 | The acceptance test: `gatotkaca-web` on the shim, by name (rule 11) | `just test-web`, `just test-web long` |
@@ -120,8 +120,7 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 | Area | Files | Ask |
 |---|---|---|
 | Task state and memory | `task/src/raw.rs`, `cell.rs`, `local.rs` | who owns the future, the output and the awaiter in each state; who frees |
-| Timer wheel | `timer/src/entry.rs`, `list.rs`, `wheel.rs`, `level.rs`, `timer.rs` | does an entry leave its wheel before it goes; is every access under the lock of that wheel |
-| Timer threads | `timer/src/driver.rs`, `global.rs`, `local.rs` | does whoever waits hear of an earlier timer; what ends the thread |
+| Timer threads | `timer/src/global.rs`, `local.rs`, `watch.rs`, `timer.rs`; the wheel is hunted in its own repository | does whoever waits hear of an earlier timer; what ends the thread |
 | Reactor | `io/src/reactor.rs`, `source.rs`, `driver.rs`, `readiness.rs` | is every waiter armed, woken or told of an error; what runs under `sources` |
 | Descriptors and signals | `io/src/poller.rs`, `sys.rs`, `connect.rs`, `signals.rs` | does the source leave the poller before it is closed; is the handler async-signal-safe |
 | Calls with a limit | `src/net/shared.rs` | does the limit count from the start of the call; does a duplicate share it; who wakes a call whose limit is over, or whose runtime ended |
@@ -175,10 +174,10 @@ User decisions (2026-12-26) unless marked otherwise.
 3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: two pools of `adaptif-gatotkaca-threadpool`,
    one for async tasks and one for blocking calls. As in smol, a thread that waits polls for I/O and signals itself, and one
    admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
-   Timers are not smol's (user, 2026-12-29: `docs/QA.md`, R96): a timer wheel for each thread, driven by its polls, for timeouts of sockets,
+   Timers are not smol's but those of `adaptif-gatotkaca-timers` (user, 2026-12-29 and 31: `docs/QA.md`, R96, R112): a timer wheel for each thread, driven by its polls, for timeouts of sockets,
    and one on a timer thread that waits with `mio`, for the rest.
 4. **No unsafe code** unless justified, and then only in a crate made for that purpose: `task/` (adapted from
-   `async-task`), `io/`, `timer/` (`docs/QA.md`, R95). Every other crate forbids it, but for the names that `tokio!` exports in `tokio-shim/` (R104). Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
+   `async-task`) and `io/`. Every other crate forbids it, but for the names that `tokio!` exports in `tokio-shim/` (R104). Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
    `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.
 5. **No `unwrap`** without a strong justification, written as `#[allow(clippy::unwrap_used, reason = "...")]`.
    `expect` is held to the same rule (setup choice, not the user's words).

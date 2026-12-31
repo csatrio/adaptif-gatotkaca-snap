@@ -187,11 +187,11 @@ impl<T: Socket> Shared<T> {
     }
 }
 
-fn poll_timer(reactor: &Reactor, timer: &mut Option<Pin<Box<Timer>>>, end: Instant, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+fn poll_timer(reactor: &Reactor, timer: &mut Option<Timer>, end: Instant, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
     // Whoever has a limit has timers: `set_limit`.
     let Some(timers) = reactor.timers() else { return Poll::Pending };
-    let timer = timer.get_or_insert_with(|| Box::pin(Timer::new(timers, TimerScope::Local, end)));
-    timer.as_mut().poll(cx).map_err(|_| Stopped.into())
+    let timer = timer.get_or_insert_with(|| Timer::new(timers, TimerScope::Local, end));
+    Pin::new(timer).poll(cx).map_err(|_| Stopped.into())
 }
 
 /// Runs `future` for no longer than `limit`, or ends with the error `over`.

@@ -80,8 +80,8 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
   whenever it is woken, and is told when its future is gone.
 - `io/`: the reactor, and the `Parker` with which a thread waits and polls it, adapted from async-io on `mio`: `Async` sockets, signals, and the interface's
   readiness. Only `poller.rs` and `sys.rs` know `mio`. It starts no thread.
-- `timer/`: `gk-snap-timer`, a hashed timer wheel adapted from tokio's by way of monoio-gatotkaca. `Timer` with its `TimerScope`; `local`, the
-  wheel of a thread; `GlobalTimer`, the one with a thread of its own.
+- `timer/`: `gk-snap-timer`, what drives the timer wheels of `adaptif-gatotkaca-timers`, which have no thread or clock. `Timer` with its `TimerScope`;
+  `local`, the wheel of a thread; `GlobalTimer`, the one with a thread of its own; `watch`, how that thread helps the others.
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. The API is in `adaptif-gatotkaca-tokio-shim`, a crate of a repository of its own that
   knows no runtime: `io`, `sync` and `fs`, and `runtime`, `task`, `net` and `time`, generic over traits. `Backend` implements those
   on `SnapHandle` (`runtime_impl.rs`, `task_impl.rs`, `net_impl.rs`), and `tokio!` writes tokio's modules with it, as type aliases and thin

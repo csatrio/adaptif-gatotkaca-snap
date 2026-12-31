@@ -29,9 +29,9 @@ pub struct Sleep {
     scope: TimerScope,
     /// `None`: so far away that the clock cannot tell it. It never completes.
     when: Option<Instant>,
-    /// Made by the first poll that has to wait. The wheel links it where it is, so it is boxed: pinning it in place would need unsafe code.
+    /// Made by the first poll that has to wait.
     /// If it is armed and has not fired, it is set for `when`.
-    timer: Option<Pin<Box<Timer>>>,
+    timer: Option<Timer>,
 }
 
 impl Sleep {
@@ -56,8 +56,8 @@ impl Sleep {
             && !timer.is_elapsed()
         {
             match when {
-                Some(when) => timer.as_mut().reset(when),
-                None => timer.as_mut().disarm(),
+                Some(when) => timer.reset(when),
+                None => timer.disarm(),
             }
         }
     }
@@ -75,7 +75,7 @@ impl Sleep {
     /// Wakes nobody any more, until it is polled again.
     fn disarm(&mut self) {
         if let Some(timer) = &mut self.timer {
-            timer.as_mut().disarm();
+            timer.disarm();
         }
     }
 
@@ -86,12 +86,12 @@ impl Sleep {
             self.disarm();
             return Poll::Ready(());
         }
-        let timer = self.timer.get_or_insert_with(|| Box::pin(Timer::new(&self.timers, self.scope, when)));
+        let timer = self.timer.get_or_insert_with(|| Timer::new(&self.timers, self.scope, when));
         if !timer.is_armed() || timer.is_elapsed() {
             // It was for an earlier use.
-            timer.as_mut().reset(when);
+            timer.reset(when);
         }
-        match timer.as_mut().poll(cx) {
+        match Pin::new(timer).poll(cx) {
             Poll::Ready(Ok(())) => Poll::Ready(()),
             // Nothing would ever wake the task: say so instead of hanging.
             Poll::Ready(Err(_)) => panic!("a timer was polled after its runtime was shut down"),

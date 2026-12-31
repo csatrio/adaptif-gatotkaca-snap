@@ -71,6 +71,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bd9694fb00625b7fd39158d0eaed5704001607b7fed900a7e0b62ee178f7250f"
 
 [[package]]
+name = "adaptif-gatotkaca-timers"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "607f1a4cdf58453bca62bc9aace561798eb36247626705b5a015112c9dcd455a"
+
+[[package]]
 name = "async-channel"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -312,6 +318,7 @@ dependencies = [
 name = "gk-snap-timer"
 version = "0.2.2"
 dependencies = [
+ "adaptif-gatotkaca-timers",
  "mio",
 ]
 

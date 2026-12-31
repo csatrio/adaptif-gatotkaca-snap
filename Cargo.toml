@@ -27,6 +27,8 @@ adaptif-gatotkaca-runtime = "0.7.0"
 adaptif-gatotkaca-threadpool = "0.5.1"
 # The trait `BlockingExecutor`, which both of the above depend on and neither re-exports (docs/QA.md, R100).
 adaptif-gatotkaca-threadpool-interface = "0.1.0"
+# The timers: a wheel without a thread or a clock, on std alone, which `timer` drives (docs/QA.md, R112).
+adaptif-gatotkaca-timers = "0.1.0"
 # epoll, kqueue and Windows' AFD (docs/QA.md, R92). Without its default `log`; `io` adds the feature that each system needs.
 mio = { version = "1.2.6", default-features = false, features = ["os-poll"] }
 # The socket calls that std does not have (docs/QA.md, R10). Both are in the tree of `mio` already: keep `windows-sys` at its version.

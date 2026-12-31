@@ -1,6 +1,6 @@
 [package]
 name = "gk-snap-timer"
-description = "The timer wheel of Gatotkaca Snap: millisecond timers that cost the same however many there are. Adapted from tokio's, by way of monoio-gatotkaca."
+description = "Who drives the timers of Gatotkaca Snap: each thread its own, and a timer thread the rest. The timers are those of `adaptif-gatotkaca-timers`."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,17 +18,10 @@ exclude = ["AGENTS.md", "CLAUDE.md", "/tests/"]
 test = false
 doctest = false
 
-# How the thread of the global timer waits. `io` has it in the tree already.
 [dependencies]
+adaptif-gatotkaca-timers.workspace = true
+# How the thread of the global timer waits. `io` has it in the tree already.
 mio.workspace = true
 
-# Unsafe code is allowed here (AGENTS.md, rule 4), so the crate has its own table instead of the workspace's.
-[lints.rust]
-unsafe_op_in_unsafe_fn = "deny"
-missing_docs = "warn"
-
-[lints.clippy]
-undocumented_unsafe_blocks = "deny"
-missing_safety_doc = "deny"
-unwrap_used = "deny"
-expect_used = "deny"
+[lints]
+workspace = true

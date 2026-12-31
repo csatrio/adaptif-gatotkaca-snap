@@ -1,8 +1,8 @@
 gk-snap-timer
 
-This crate is adapted from the time driver of monoio-gatotkaca (<https://github.com/csatrio/monoio-gatotkaca>, `monoio/src/time/driver/`
+How timers follow their tasks between threads is adapted from the time driver of monoio-gatotkaca (<https://github.com/csatrio/monoio-gatotkaca>, `monoio/src/time/driver/`
 and `monoio/src/utils/linked_list.rs`), a fork of Monoio (<https://github.com/bytedance/monoio>), whose time driver is that of tokio
-(<https://github.com/tokio-rs/tokio>).
+(<https://github.com/tokio-rs/tokio>). The timer wheel is in `adaptif-gatotkaca-timers`, which has a notice of its own.
 
 - Monoio: Copyright (c) 2024 Monoio Contributors, "MIT OR Apache-2.0".
 - tokio: Copyright (c) 2021 Tokio Contributors, MIT.

@@ -12,7 +12,7 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_snap_io::{Async, Parker, Reactor};
-use gk_snap_timer::{Timer, TimerScope, TimerWheel};
+use gk_snap_timer::{Timer, TimerScope, TimerWheel, local};
 
 /// The longest a test waits. Only a failure takes it.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -54,13 +54,15 @@ impl Wake for WokenOn {
 }
 
 /// A timer that `waker` waits for, of the thread that calls this.
-fn local_timer(when: Instant, waker: &Waker) -> Pin<Box<Timer>> {
+fn local_timer(when: Instant, waker: &Waker) -> Timer {
     // Nobody drives this wheel: a timer that got there would never fire.
-    let nowhere = TimerWheel::new(Instant::now(), || panic!("it is not local"));
-    let mut timer = Box::pin(Timer::new(&nowhere.handle(), TimerScope::Local, when));
-    if timer.as_mut().poll(&mut Context::from_waker(waker)).is_ready() {
+    let nowhere = TimerWheel::new(Instant::now());
+    let mut timer = Timer::new(&(&nowhere).into(), TimerScope::Local, when);
+    if Pin::new(&mut timer).poll(&mut Context::from_waker(waker)).is_ready() {
         // The time had passed already.
         waker.wake_by_ref();
+    } else {
+        assert!(local::next_wake().is_some(), "it is not local");
     }
     timer
 }
