@@ -2,7 +2,10 @@
 
 What each tag changed, newest first.
 
-## Unreleased
+## [0.3.0] - 2027-01-01
+
+The timers are those that the Gatotkaca runtimes share. 0.3 and not 0.2.3 because of the two breaking changes below; the library's own interface only grew. The package `tokio`
+is 1.55.1+snap.6.
 
 ### Added
 - Runtimes that use [`adaptif-gatotkaca-timers`](https://crates.io/crates/adaptif-gatotkaca-timers) can put timers into each other's wheels (`docs/QA.md`, R114):

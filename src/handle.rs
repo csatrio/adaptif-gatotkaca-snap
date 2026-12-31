@@ -43,6 +43,8 @@ impl SnapHandle {
 
     /// The wheel of this runtime's timer thread, for timers of other runtimes: whoever has it makes a [`Timer`](crate::timers::shared::Timer) for it, or moves one
     /// there, and waits for that on any thread. It is ready with an error once this runtime has shut down.
+    ///
+    /// Only make timers for it. Its `poll_timers` is for this runtime's thread: whoever else calls it takes that one's place, and the thread no longer hears of earlier timers.
     pub fn timer_wheel(&self) -> &TimerHandle {
         self.executor.timer.handle()
     }

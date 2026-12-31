@@ -10,14 +10,14 @@ applications, and as a quick development runtime for the Gatotkaca products.
 
 **Contents:** [Status](#status) · [Install](#install) · [Quick start](#quick-start) · [The runtime](#the-runtime) · [Tasks](#tasks) ·
 [Time](#time) · [Sockets](#sockets) · [Files](#files) · [Signals](#signals) · [Other descriptors](#other-descriptors) · [Errors](#errors) ·
-[Code for any runtime](#code-for-any-runtime) · [Crates that need tokio](#crates-that-need-tokio) · [Upgrading from 0.1](#upgrading-from-01) ·
+[Code for any runtime](#code-for-any-runtime) · [Crates that need tokio](#crates-that-need-tokio) · [Upgrading from 0.2](#upgrading-from-02) · [Upgrading from 0.1](#upgrading-from-01) ·
 [Design](#design) · [Workspace](#workspace) · [Development](#development)
 
 ## Status
 
 **Linux is what snap is made and tested for.** There it passes its own tests, those of `gatotkaca-web`, and with the `tokio` package those of `reqwest`, `salvo` and tokio itself.
 
-Windows, macOS and FreeBSD are a bonus: there is code for them, and nobody promises that it works. 0.1.1 passed its own tests on Windows, and 0.1.0 on macOS; 0.2.0 to 0.2.2 have
+Windows, macOS and FreeBSD are a bonus: there is code for them, and nobody promises that it works. 0.1.1 passed its own tests on Windows, and 0.1.0 on macOS; 0.2.0 to 0.3.0 have
 not been run on either.
 
 Three tests of `gatotkaca-web` are left out by name, for reasons that are not snap's (`docs/QA.md`, R80). Rust 1.89 or later is needed.
@@ -26,7 +26,7 @@ Three tests of `gatotkaca-web` are left out by name, for reasons that are not sn
 
 ```toml
 [dependencies]
-adaptif-gatotkaca-snap = "0.2"
+adaptif-gatotkaca-snap = "0.3"
 adaptif-gatotkaca-runtime = "0.7"
 ```
 
@@ -320,7 +320,10 @@ Two arguments make an interval panic: a period of zero, given to `interval`, and
 | `timers::TimerScope` | Driven by | The default of |
 |---|---|---|
 | `Local` | the thread that polls it. If a task computes or blocks there, the timer thread steps in, and the timer is some milliseconds late | `timeout`, `deadline`, and the time limits of sockets |
-| `Global` | a timer thread of the runtime | `sleep`, `interval`, `run_after`, `run_every` |
+| `Global` | a timer thread of the runtime, whatever the other threads do | `sleep`, `interval`, `run_after`, `run_every` |
+
+A timeout that does not fire costs no system call. Local ones scale with the threads, as each has a wheel of its own: with 64 tasks setting timeouts on twelve threads,
+one took 38 ns, against 519 on tokio 1.55; from a single task it was 141 against 121 (Linux, 2026-12-31).
 
 **Timers of other runtimes.** The timers are those of [`adaptif-gatotkaca-timers`](https://crates.io/crates/adaptif-gatotkaca-timers), re-exported as `timers::shared`. Runtimes that use
 that crate can put timers into each other's wheels:
@@ -350,7 +353,8 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-A wheel is only as punctual as whoever drives it. Once its runtime has shut down, a timer in it gives `TimerError::Stopped`, and a sleep of snap's panics, as after the shutdown of its own.
+Only make timers for the wheel of another runtime, and do not call `poll_timers` on its handle: a wheel wakes one driver, the last that called it, and that has to stay the thread of its
+runtime. A wheel is only as punctual as whoever drives it. Once its runtime has shut down, a timer in it gives `TimerError::Stopped`, and a sleep of snap's panics, as after the shutdown of its own.
 
 ## Sockets
 
@@ -630,11 +634,11 @@ In the `Cargo.toml` at the root of the workspace:
 
 ```toml
 [dependencies]
-adaptif-gatotkaca-snap = "0.2"
+adaptif-gatotkaca-snap = "0.3"
 reqwest = "0.13"
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.2" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.3.0" }
 ```
 
 **The tag is that of the snap you use.** The package takes its snap from crates.io, in the version of its tag, so it shares the one of your application.
@@ -678,7 +682,7 @@ It needs the patch, its own `tokio = "1"`, and no change to its code. It need no
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.2" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.3.0" }
 ```
 
 ```rust,ignore
@@ -721,7 +725,7 @@ salvo = { version = "1.3.1", default-features = false, features = ["http1", "htt
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.2" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.3.0" }
 ```
 
 ```rust,ignore
@@ -749,7 +753,7 @@ library than rustls. Patch them in beside `tokio` if you need that:
 
 ```toml
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.2.2" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.3.0" }
 tokio-rustls = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 tokio-util = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 ```
@@ -817,6 +821,15 @@ If a crate needs something that is missing, please open an issue. What `gatotkac
 On Linux: `gatotkaca-web`'s whole test suite but for three tests, `reqwest` 0.13 and `salvo` 1.3.1. `reqwest` compiles with every feature; `http3` and `hickory-dns` have not been run. For Windows and macOS `reqwest` has only been
 compiled, and `salvo` not even that.
 
+## Upgrading from 0.2
+
+An application that uses the library alone changes the version, and nothing else: timers behave as before.
+
+- **`tokio` package:** its tag has to be that of the new version, `v0.3.0`.
+- **`gk-snap-timer`, if you name it yourself:** the wheel is now in `adaptif-gatotkaca-timers`, and this crate only drives it. `Timer`, `TimerHandle` and the errors are those of that crate,
+  re-exported as `gk_snap_timer::shared`. `TimerThread::start` starts the thread, and `timers()` of it gives the `GlobalTimer` that makes timers.
+- **`Reactor::with_timers` and `Reactor::timers`** of `adaptif-gatotkaca-snap-io` have a `GlobalTimer` in the place of a `TimerHandle`.
+
 ## Upgrading from 0.1
 
 The compiler finds all but the last three of these:
@@ -839,7 +852,8 @@ The compiler finds all but the last three of these:
 - **smol's way of working**, adapted onto the standard library. [PARITY.md](PARITY.md) lists how smol works and what snap does. No smol crate is a dependency.
 - **Two pools:** one for tasks, where a thread serves any number of waiting tasks, and one for blocking calls, so that these can never take the threads of the tasks. A thread that has nothing to
   run waits for I/O and signals itself; one more steps in when all are busy.
-- **Timer wheels:** one for each thread, and one for the timer thread.
+- **Timer wheels:** one for each thread, driven by its own polls, and one for the timer thread, which also fires what a busy thread is late with. The wheel itself is that of
+  `adaptif-gatotkaca-timers`, which has no thread and no clock; `timer/` brings both, without a lock of its own.
 - **No unsafe code** but in the crates made for it: `task/` and `io/`.
 
 ### How fast it builds and runs

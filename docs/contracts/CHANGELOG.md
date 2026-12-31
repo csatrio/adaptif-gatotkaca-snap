@@ -2,6 +2,9 @@
 
 ## Changes
 
+### 0.3.0, 2027-01-01
+- No change; released with the other crates.
+
 ### 0.2.2, 2026-12-30
 - The package no longer carries `tests/`. No change to the code.
 
