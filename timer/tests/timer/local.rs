@@ -7,11 +7,10 @@ use std::task::{Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gk_snap_timer::shared::TimerWheel;
 use gk_snap_timer::shared::contracts::{Deadline, TimerDrive, TimerError};
-use gk_snap_timer::{TimerScope, local};
+use gk_snap_timer::{TimerScope, TimerThread, local};
 
-use crate::owned::{Home, Owned};
+use crate::owned::Owned;
 
 /// Only a failure takes that long.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -31,17 +30,17 @@ fn counter() -> (Arc<Count>, Waker) {
     (count.clone(), Waker::from(count))
 }
 
-fn poll(timer: &mut Owned, waker: &Waker) -> Poll<Result<(), TimerError>> {
-    timer.poll(waker)
+fn global() -> TimerThread {
+    TimerThread::start("test-timer").unwrap()
 }
 
-/// The wheel for all, which only the test drives.
-fn global() -> TimerWheel {
-    TimerWheel::new(Instant::now())
+/// Whether the timer thread has a timer in its own wheel.
+fn has_one(global: &TimerThread) -> bool {
+    global.timers().handle().next_wake().is_some()
 }
 
-fn timer(global: &TimerWheel, scope: TimerScope, after: Duration) -> Owned {
-    Owned::new(&Home::Wheel(global.handle()), scope, Instant::now() + after)
+fn timer(global: &TimerThread, scope: TimerScope, after: Duration) -> Owned {
+    Owned::new(global.timers(), scope, Instant::now() + after)
 }
 
 /// Waits as a thread does that polls.
@@ -62,23 +61,22 @@ fn a_local_timer_is_driven_by_its_thread_and_a_global_one_is_not() {
     let ((here, here_waker), (there, there_waker)) = (counter(), counter());
     let mut local = timer(&global, TimerScope::Local, SOON);
     assert_eq!(local::next_wake(), None);
-    assert!(poll(&mut local, &here_waker).is_pending());
-    assert_eq!(global.next_wake(), None);
+    assert!(local.poll(&here_waker).is_pending());
+    assert!(!has_one(&global));
     assert!(Deadline::from(local::next_wake().unwrap()) >= local.deadline());
 
-    let mut shared = timer(&global, TimerScope::Global, SOON);
-    assert!(poll(&mut shared, &there_waker).is_pending());
+    let mut shared = timer(&global, TimerScope::Global, PATIENCE);
+    assert!(shared.poll(&there_waker).is_pending());
     // Under Miri 20 ms may have gone by already.
     assert!(!local::process() || local.deadline().is_over(), "early");
     drive_until(|| here.0.load(SeqCst) == 1);
     assert!(local.deadline().is_over());
-    assert_eq!(poll(&mut local, &here_waker), Poll::Ready(Ok(())));
+    assert_eq!(local.poll(&here_waker), Poll::Ready(Ok(())));
 
     thread::sleep(SOON);
     assert!(!local::process());
+    assert!(has_one(&global));
     assert_eq!(there.0.load(SeqCst), 0);
-    assert_eq!(global.fire_due(Instant::now()).ok(), Some(true));
-    assert_eq!(there.0.load(SeqCst), 1);
 }
 
 #[test]
@@ -86,8 +84,8 @@ fn on_a_thread_that_does_not_poll_it_is_a_global_one() {
     let global = global();
     let mut timer = timer(&global, TimerScope::Local, PATIENCE);
     let (count, waker) = counter();
-    assert!(poll(&mut timer, &waker).is_pending());
-    assert!(global.next_wake().is_some());
+    assert!(timer.poll(&waker).is_pending());
+    assert!(has_one(&global));
     assert_eq!(local::next_wake(), None);
     // And moves here once the thread polls.
     let _driver = local::enter();
@@ -102,11 +100,11 @@ fn it_follows_the_task_to_another_thread() {
     let _driver = local::enter();
     let mut timer = timer(&global, TimerScope::Local, SOON);
     let (count, waker) = counter();
-    assert!(poll(&mut timer, &waker).is_pending());
+    assert!(timer.poll(&waker).is_pending());
     thread::scope(|scope| {
         let there = scope.spawn(|| {
             let _driver = local::enter();
-            assert!(poll(&mut timer, &waker).is_pending() || timer.deadline().is_over());
+            assert!(timer.poll(&waker).is_pending() || timer.deadline().is_over());
             // The first thread does nothing meanwhile.
             drive_until(|| timer.is_elapsed());
             assert!(timer.deadline().is_over());
@@ -129,29 +127,29 @@ fn a_thread_that_stops_polling_wakes_who_waits_for_its_timers() {
     {
         // Another one on the same thread, as of a `block_on` in a `block_on`.
         let _inner = local::enter();
-        assert!(poll(&mut timer, &waker).is_pending());
+        assert!(timer.poll(&waker).is_pending());
     }
     assert!(local::next_wake().is_some(), "the first one still drives it");
     assert_eq!(count.0.load(SeqCst), 0);
     {
         let _blocks = local::suspend();
         assert_eq!((count.0.load(SeqCst), local::next_wake()), (1, None));
-        assert!(poll(&mut timer, &waker).is_pending(), "it is not the global wheel that stopped");
-        assert!(global.next_wake().is_some());
+        assert!(timer.poll(&waker).is_pending(), "it is not the global wheel that stopped");
+        assert!(has_one(&global));
         // What is started inside drives timers of its own.
         let _inner = local::enter();
-        assert!(poll(&mut timer, &waker).is_pending());
+        assert!(timer.poll(&waker).is_pending());
         assert!(local::next_wake().is_some());
     }
     assert_eq!(count.0.load(SeqCst), 2);
-    assert!(poll(&mut timer, &waker).is_pending());
+    assert!(timer.poll(&waker).is_pending());
     assert!(local::next_wake().is_some(), "the thread polls again");
     drop(driver);
     assert_eq!((count.0.load(SeqCst), local::next_wake()), (3, None));
-    assert!(poll(&mut timer, &waker).is_pending());
+    assert!(timer.poll(&waker).is_pending());
     drop(global);
     assert_eq!(count.0.load(SeqCst), 4);
-    assert_eq!(poll(&mut timer, &waker), Poll::Ready(Err(TimerError::Stopped)));
+    assert_eq!(timer.poll(&waker), Poll::Ready(Err(TimerError::Stopped)));
 }
 
 /// Timers go round between threads that poll, block and end; each fires once, and not early.
@@ -177,7 +175,7 @@ fn none_is_lost_between_threads() {
                     round += 1;
                     kept.extend(receiver.try_iter());
                     kept.retain_mut(|timer| {
-                        let done = poll(timer, Waker::noop()).is_ready();
+                        let done = timer.poll(Waker::noop()).is_ready();
                         if done {
                             assert!(timer.deadline().is_over(), "early");
                             left.fetch_sub(1, SeqCst);
@@ -207,14 +205,14 @@ fn a_driver_that_goes_while_the_thread_is_suspended_stays_gone() {
     drop(driver);
     {
         let mut timer = timer(&global, TimerScope::Local, SOON);
-        assert!(poll(&mut timer, &waker).is_pending());
+        assert!(timer.poll(&waker).is_pending());
         assert!(local::next_wake().is_none(), "the thread is suspended, and has a wheel");
     }
     drop(blocks);
     // Nobody drives this thread's timers now: one that is polled here is a global one.
-    let mut timer = timer(&global, TimerScope::Local, SOON);
-    assert!(poll(&mut timer, &waker).is_pending());
-    assert!(global.next_wake().is_some(), "the timer is in a wheel that nobody drives");
+    let mut timer = timer(&global, TimerScope::Local, PATIENCE);
+    assert!(timer.poll(&waker).is_pending());
+    assert!(has_one(&global), "the timer is in a wheel that nobody drives");
     assert!(local::next_wake().is_none());
 }
 
@@ -229,13 +227,13 @@ fn a_thread_that_ends_with_a_leaked_guard_wakes_who_waits_for_its_timers() {
         let waker = waker.clone();
         move || {
             std::mem::forget(local::enter());
-            assert!(poll(&mut timer, &waker).is_pending());
+            assert!(timer.poll(&waker).is_pending());
             assert!(local::next_wake().is_some());
             timer
         }
     });
     let mut timer = there.join().unwrap();
     assert_eq!(count.0.load(SeqCst), 1);
-    assert!(poll(&mut timer, &waker).is_pending());
-    assert!(global.next_wake().is_some(), "it goes on elsewhere");
+    assert!(timer.poll(&waker).is_pending());
+    assert!(has_one(&global), "it goes on elsewhere");
 }

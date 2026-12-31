@@ -7,13 +7,14 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Wake, Waker};
+use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_snap_io::{Async, Parker, Reactor};
-use gk_snap_timer::local;
-use gk_snap_timer::shared::{Timer, TimerHandle, TimerWheel};
+use gk_snap_timer::shared::contracts::Timers;
+use gk_snap_timer::shared::{Timer, TimerHandle};
+use gk_snap_timer::{GlobalTimer, TimerThread, local};
 
 /// The longest a test waits. Only a failure takes it.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -54,13 +55,17 @@ impl Wake for WokenOn {
     }
 }
 
+/// A thread that has ended: a timer that gets there and not to the thread that polls it is an error.
+fn nobody() -> GlobalTimer {
+    TimerThread::start("nobody").expect("a thread").timers().clone()
+}
+
 /// A timer that `waker` waits for, of the thread that calls this.
-fn local_timer(when: Instant, waker: &Waker) -> Pin<Box<Timer<TimerHandle>>> {
-    // Nobody drives this wheel: a timer that got there would never fire.
-    let nowhere = TimerWheel::new(Instant::now());
-    let mut timer = Box::pin(Timer::new(nowhere.handle(), when));
-    local::settle(timer.as_mut(), &nowhere.handle());
-    if timer.as_mut().poll(&mut Context::from_waker(waker)).is_ready() {
+fn local_timer(nobody: &GlobalTimer, when: Instant, waker: &Waker) -> Pin<Box<Timer<TimerHandle>>> {
+    let mut timer = Box::pin(nobody.timer(when.into()));
+    nobody.settle(timer.as_mut());
+    if let Poll::Ready(fired) = timer.as_mut().poll(&mut Context::from_waker(waker)) {
+        fired.expect("it is local");
         // The time had passed already.
         waker.wake_by_ref();
     } else {
@@ -77,7 +82,7 @@ fn a_waiting_thread_fires_its_timers_itself() {
     let woken = WokenOn::new(Some(parker.waker()));
     // Soon: after a while it would leave the polling to the reactor's own thread, which is missing.
     let when = Instant::now() + Duration::from_micros(300);
-    let _timer = local_timer(when, &Waker::from(woken.clone()));
+    let _timer = local_timer(&nobody(), when, &Waker::from(woken.clone()));
     parker.park(Some(Instant::now() + PATIENCE));
     assert!(Instant::now() >= when);
     assert_eq!(woken.thread(), Some(thread::current().id()));
@@ -165,15 +170,16 @@ fn the_reactor_stops_while_other_threads_poll_it() {
 fn threads_that_take_turns_lose_no_timer() {
     let (reactor, run) = running();
     let fired = Arc::new(AtomicUsize::new(0));
+    let nobody = nobody();
     thread::scope(|scope| {
         for number in 0..6_u64 {
-            let (reactor, fired) = (&reactor, &fired);
+            let (reactor, fired, nobody) = (&reactor, &fired, &nobody);
             scope.spawn(move || {
                 let parker = Parker::new(reactor);
                 for round in 0..300_u64 {
                     let woken = WokenOn::new(Some(parker.waker()));
                     let time = Duration::from_micros((number * 131 + round * 37) % 900);
-                    let _timer = local_timer(Instant::now() + time, &Waker::from(woken.clone()));
+                    let _timer = local_timer(nobody, Instant::now() + time, &Waker::from(woken.clone()));
                     let start = Instant::now();
                     while woken.thread().is_none() {
                         parker.park(Some(start + PATIENCE));

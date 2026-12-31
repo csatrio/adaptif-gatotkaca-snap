@@ -45,10 +45,6 @@ struct EndWait(mio::Waker);
 
 impl Wake for EndWait {
     fn wake(self: Arc<Self>) {
-        self.wake_by_ref();
-    }
-
-    fn wake_by_ref(self: &Arc<Self>) {
         // It fails only if the system is out of resources; the thread then hears of the timer after its present wait.
         let _ = self.0.wake();
     }
@@ -99,9 +95,12 @@ impl GlobalTimer {
         &self.handle
     }
 
-    /// [`local::settle`], for a timer whose thread this one looks after: if it does not come back in time, the timer is fired here, some milliseconds late.
+    /// Makes `timer` one of the calling thread, or a global one if the thread drives none ([`local::enter`]). To be called before each poll and each reset of a local
+    /// timer: its task may be on another thread than the last time, and only the thread itself may set timers of its wheel.
+    ///
+    /// If the thread does not come back in time, the timer is fired by this one, some milliseconds late.
     pub fn settle(&self, timer: Pin<&mut Timer<TimerHandle>>) {
-        local::settle_watched(timer, &self.handle, Some(&self.watch));
+        local::settle(timer, &self.handle, &self.watch);
     }
 }
 

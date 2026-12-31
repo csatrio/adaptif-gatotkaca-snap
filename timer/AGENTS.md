@@ -20,5 +20,5 @@ Scope: `gk-snap-timer`. The root `AGENTS.md` applies as well.
 - **No unsafe code.** Whoever has a timer boxes it, or pins it with `pin!`.
 - A local wheel is given its waker once, by `poll_timers` when it is made; after that only `fire_due` is called on it, which leaves the waker in place.
 - `TimerPanics`, the wakers that panicked, is dropped: the panic hook has told of them, and all others were woken. Each place says so.
-- `src/local.rs`: the wheel of a thread, and `settle`. `src/global.rs`: the timer thread. `src/watch.rs`: how that
+- `src/local.rs`: the wheel of a thread, and what `GlobalTimer::settle` does. `src/global.rs`: the timer thread. `src/watch.rs`: how that
   helps threads that are late.

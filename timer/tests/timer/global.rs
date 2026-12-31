@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use gk_snap_timer::shared::contracts::TimerError;
 use gk_snap_timer::{TimerScope, TimerThread, local};
 
-use crate::owned::{Home, Owned};
+use crate::owned::Owned;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -26,7 +26,7 @@ fn act(what: impl Fn() + Send + Sync + 'static) -> Waker {
 }
 
 fn set(timer: &TimerThread, when: Instant, waker: &Waker) -> Owned {
-    let mut timer = Owned::new(&Home::Wheel(timer.timers().handle().clone()), TimerScope::Global, when);
+    let mut timer = Owned::new(timer.timers(), TimerScope::Global, when);
     assert!(timer.poll(waker).is_pending());
     timer
 }
@@ -85,7 +85,7 @@ fn stop_wakes_who_waits_and_ends_the_thread() {
 #[test]
 fn it_can_be_dropped_on_its_own_thread() {
     let global = TimerThread::start("test-timer").unwrap();
-    let handle = Home::Wheel(global.timers().handle().clone());
+    let timers = global.timers().clone();
     let held = Arc::new(Mutex::new(Some(global)));
     let (sender, receiver) = mpsc::channel();
     let waker = act({
@@ -95,7 +95,7 @@ fn it_can_be_dropped_on_its_own_thread() {
             sender.send(()).unwrap();
         }
     });
-    let mut timer = Owned::new(&handle, TimerScope::Global, Instant::now() + Duration::from_millis(20));
+    let mut timer = Owned::new(&timers, TimerScope::Global, Instant::now() + Duration::from_millis(20));
     let _ = timer.poll(&waker);
     receiver.recv_timeout(PATIENCE).unwrap();
 }
@@ -124,7 +124,7 @@ fn it_survives_a_waker_whose_destructor_panics() {
 }
 
 fn local_timer(global: &TimerThread, after: Duration) -> Owned {
-    Owned::new(&Home::Thread(global.timers().clone()), TimerScope::Local, Instant::now() + after)
+    Owned::new(global.timers(), TimerScope::Local, Instant::now() + after)
 }
 
 /// Each timer is set by a thread that says it drives its timers, and then blocks until this one fires. The timer thread goes to sleep at any moment
