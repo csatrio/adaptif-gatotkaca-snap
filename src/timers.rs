@@ -10,31 +10,18 @@
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer, GatotkacaTimerTask};
 use adaptif_gatotkaca_snap_contracts::task::TaskHandle;
-use adaptif_gatotkaca_snap_io::timers::GlobalTimer;
+use gk_snap_timer::GlobalTimer;
 
-pub use adaptif_gatotkaca_snap_io::timers::shared;
+pub use gk_snap_timer::{TimerScope, shared};
 
 use crate::budget;
 use crate::handle::{JoinHandle, SnapHandle};
 use shared::{Timer, TimerHandle};
-
-/// Who drives a timer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TimerScope {
-    /// The thread that polls it, between its other polls: for a timeout of a socket, which that thread serves anyway. It costs no other
-    /// thread anything. If the thread computes, or blocks, the runtime's timer thread steps in, and the timer is some milliseconds late.
-    ///
-    /// If another thread polls it later, it moves there. On a thread that is not of a runtime and not in `block_on` it is a global one.
-    Local,
-    /// The runtime's timer thread, whatever thread polls it. For what has to be in time whatever the others do.
-    Global,
-}
 
 /// A tick this late is still on time: the schedule goes on as if it had been punctual.
 const LATE: Duration = Duration::from_millis(5);
@@ -42,7 +29,7 @@ const LATE: Duration = Duration::from_millis(5);
 /// Completes at an instant. From [`GatotkacaTimer::sleep`].
 #[must_use = "futures do nothing unless polled"]
 pub struct Sleep {
-    timers: Arc<GlobalTimer>,
+    timers: GlobalTimer,
     scope: TimerScope,
     /// Of another runtime: it goes there, whatever `scope` says.
     wheel: Option<TimerHandle>,

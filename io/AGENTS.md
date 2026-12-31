@@ -19,15 +19,8 @@ Scope: `adaptif-gatotkaca-snap-io`. The root `AGENTS.md` applies as well.
   wants none: the library's `with_spare` sees to that.
 - Whoever holds the `Turn` polls: a thread that waits in a `Parker`, or the one in `Reactor::run` when nobody else does (`driver.rs`, from
   async-io's). Before it waits, a thread with the turn checks `is_stopped`: `stop` notifies the poller once, and it may reach any of them.
-  Nothing here starts a thread but `GlobalTimer`.
-- **`src/timers/` drives timers, and has none** (`docs/QA.md`, R96, R113). Every timer, handle, deadline and error is a type of `adaptif-gatotkaca-timers`, so that runtimes can put
-  their timers into each other's wheels: add no type of our own for one of these. A bug in the wheel is fixed in that repository (`~/rust-dev/adaptif-gatotkaca-timers`).
-  - `global.rs`: the timer thread, which waits in a `Poller`. `local.rs`: the wheel of a thread. `watch.rs`: how the timer thread helps threads that are late (R110), so any
-    thread may fire a local wheel. No unsafe code: `lib.rs` forbids it for the module.
-  - A `Parker` drives the timers of its thread, with or without the turn: whatever waits in it waits no longer than until the first, and calls `local::process` after. The library
-    does so after each task, and calls `local::suspend` before it blocks in place.
-  - **A local timer is `settle`d before each poll and each reset.** Only the thread itself may set timers of its wheel: nobody else would tell it, or the timer thread.
-  - A local wheel gets its waker once, by `poll_timers` when it is made; after that only `fire_due` is called on it, which leaves the waker in place.
-  - `TimerPanics`, the wakers that panicked, is dropped: the panic hook has told of them, and all others were woken. Each place says so.
+  Nothing here starts a thread.
+- **No timers here** (`docs/QA.md`, R96). A `Parker` drives those of its thread (`gk_snap_timer::local`), with or without the turn: whatever
+  waits in it waits no longer than until the first, and calls `local::process` after.
 - Lock order: the table of sources, then the state of a source. Wakers are woken, and dropped, under neither; the turn is still held then, as in smol.
 - `readiness.rs` is the runtime interface's readiness on top of a source; it adds the "ready until cleared" flag and nothing else.

@@ -1,6 +1,6 @@
 # Gatotkaca Snap
 
-An async runtime for Rust that compiles fast and has few dependencies: 12 crates on Linux, its own included. It is made for desktop
+An async runtime for Rust that compiles fast and has few dependencies: 13 crates on Linux, its own included. It is made for desktop
 applications, and as a quick development runtime for the Gatotkaca products.
 
 - **Tasks** on a pool of threads or on one thread, blocking calls, local tasks, cancellation tokens, a graceful shutdown.
@@ -864,7 +864,8 @@ mostly behind it with twelve. `docs/NOTES.md` in the repository has all figures,
 | `adaptif-gatotkaca-snap` | `.` | the library |
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, on the standard library alone: configuration, socket options, errors |
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
-| `adaptif-gatotkaca-snap-io` | `io/` | the reactor, sockets and signals, adapted from async-io and async-net, and what drives the timers |
+| `adaptif-gatotkaca-snap-io` | `io/` | the reactor, sockets and signals, adapted from async-io and async-net |
+| `gk-snap-timer` | `timer/` | what drives the timers: each thread its own, a timer thread the rest |
 | `tokio` (not on crates.io) | `tokio-shim/` | snap as the runtime under [adaptif-gatotkaca-tokio-shim](https://github.com/csatrio/adaptif-gatotkaca-tokio-shim), which has tokio's API without a runtime |
 
 An application names only the first. It re-exports the second as `contracts`.

@@ -40,10 +40,10 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_snap_contracts::error::SnapError;
-use adaptif_gatotkaca_snap_io::timers::{GlobalTimer, local};
 use adaptif_gatotkaca_snap_io::{Parker, Reactor};
 use adaptif_gatotkaca_snap_task::{self as task, AbortHandle, JoinHandle, Runnable, Schedule};
 use adaptif_gatotkaca_threadpool::GkThreadPool;
+use gk_snap_timer::{GlobalTimer, local};
 
 use crate::budget;
 use crate::cancellation::CancellationToken;
@@ -81,7 +81,7 @@ pub(crate) struct Executor {
     /// Polled by whoever waits, else by the admin thread.
     pub(crate) reactor: Arc<Reactor>,
     /// For timers that are not of one thread. Those are driven by the thread's `Parker`, and here after each task.
-    pub(crate) timer: Arc<GlobalTimer>,
+    pub(crate) timer: GlobalTimer,
     /// Both pools: built with a pool runtime, so that a refused thread is an error there;
     /// a current-thread runtime builds each at its first use.
     task_pool: OnceLock<GkThreadPool>,
@@ -168,8 +168,7 @@ struct Entry {
 }
 
 impl Executor {
-    pub(crate) fn new(flavor: Flavor, workers: usize, max_blocking: Option<usize>) -> io::Result<Arc<Self>> {
-        let timer = Arc::new(GlobalTimer::start("snap-timer")?);
+    pub(crate) fn new(flavor: Flavor, workers: usize, max_blocking: Option<usize>, timer: GlobalTimer) -> io::Result<Arc<Self>> {
         let reactor = Reactor::with_timers(timer.clone())?;
         static RUNTIMES: AtomicU64 = AtomicU64::new(1);
         let this = Arc::new_cyclic(|me| Self {

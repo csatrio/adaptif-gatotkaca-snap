@@ -5,26 +5,24 @@ What each tag changed, newest first.
 ## Unreleased
 
 ### Added
-- Runtimes that use [`adaptif-gatotkaca-timers`](https://crates.io/crates/adaptif-gatotkaca-timers) can put timers into each other's wheels (`docs/QA.md`, R113):
+- Runtimes that use [`adaptif-gatotkaca-timers`](https://crates.io/crates/adaptif-gatotkaca-timers) can put timers into each other's wheels (`docs/QA.md`, R114):
   `SnapHandle::timer_wheel` gives the wheel of snap's timer thread, and `with_wheel`, on `Sleep`, `Timeout`, `Interval` and `Deadline`, takes that of another runtime. That crate is
   re-exported as `timers::shared`.
 
 ### Changed
-- The timers are those of `adaptif-gatotkaca-timers`, on the standard library alone. How the timers of the library behave is the same. 12 crates on Linux, as before.
-- `timers::TimerScope` is a type of the library.
-
-### Removed
-- **Breaking:** the crate `gk-snap-timer`. What drove its timers is `adaptif_gatotkaca_snap_io::timers`; its timers, handles and errors are those of `adaptif-gatotkaca-timers`:
-  `Timer` and `TimerHandle` of that crate, `Stopped` is `TimerError::Stopped`, `TimerWheel::process` is `fire_due`, and `TimerScope::Local` is a call of `GlobalTimer::settle` before
-  each poll and reset.
-- **Breaking, in `adaptif-gatotkaca-snap-io`:** `Reactor::with_timers` takes an `Arc<GlobalTimer>`, and `Reactor::timers` gives it.
+- The timers are those of `adaptif-gatotkaca-timers`, on the standard library alone. How the timers of the library behave is the same. One more crate: 13 on Linux.
+- **Breaking, for who names `gk-snap-timer` itself**: it only drives timers, and has no unsafe code any more. Its `Timer`, `TimerHandle`, `TimerWheel` and errors are those of
+  `adaptif-gatotkaca-timers`, re-exported as `gk_snap_timer::shared`: `Stopped` is `TimerError::Stopped`, `TimerWheel::process` is `fire_due`, and a timer does not know its
+  `TimerScope`: a local one is given to `GlobalTimer::settle` before each poll and reset. The thread is a `TimerThread`, which stops when it is dropped; `GlobalTimer` names it, and
+  can be cloned. It has no mutex of its own.
+- **Breaking, in `adaptif-gatotkaca-snap-io`:** `Reactor::with_timers` takes a `GlobalTimer`, and `Reactor::timers` gives it.
 
 ### Fixed
-- A thread that ended with a leaked `LocalDriver` left who waited for its timers asleep. They are woken now
+- `gk-snap-timer`: a thread that ended with a leaked `LocalDriver` left who waited for its timers asleep. They are woken now
   (`a_thread_that_ends_with_a_leaked_guard_wakes_who_waits_for_its_timers`). Nothing of snap leaks one.
 
 ### Tests
-- The tests of the wheel are in the repository of `adaptif-gatotkaca-timers`; those of what drives it are in `io/tests/reactor/`. `just miri` covers `task` alone.
+- The tests of the wheel are in the repository of `adaptif-gatotkaca-timers`; those of what drives it are in `timer/tests/timer/`, one binary. `just miri` covers `task` alone.
 
 ## [0.2.2] - 2026-12-30
 
@@ -224,8 +222,9 @@ The first release: `adaptif-gatotkaca-snap`, with its crates `-contracts`, `-tas
 
 ## Retired decisions
 
-- Retired: R95 (`gk-snap-timer` is the timer wheel of monoio-gatotkaca, with unsafe code), by the user's decision of 2026-12-31; R113 is in its place.
-- Retired: R112 (the crate `gk-snap-timer` drives the timers of `adaptif-gatotkaca-timers`), by the user's decision of the same day; R113 is in its place.
+- Retired: R95 (`gk-snap-timer` is the timer wheel of monoio-gatotkaca, with unsafe code), by the user's decision of 2026-12-31; R114 is in its place.
+- Retired: R112 (`gk-snap-timer` drives the timers of `adaptif-gatotkaca-timers`, with a `Timer` and a `TimerHandle` of its own) and R113 (a module of `io` drives them, without a
+  crate), by the user's decisions of the same day; R114 is in their place.
 - Retired: R36 (`just check-msrv` before a phase ends), and with it the same rule for `just check-cross`, by the user's decision of 2026-12-30: other systems are a bonus (`AGENTS.md`,
   rule 7). The recipes stay, for whoever wants them.
 - Retired: R91 (applications patch `adaptif-gatotkaca-snap` to the tag of the shim, too), by the user's decision of 2026-12-29; R105 is in its place.

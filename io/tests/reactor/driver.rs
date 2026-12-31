@@ -1,7 +1,9 @@
 //! Who polls the reactor (`PARITY.md`, T1 and T5).
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "in a test, a missing value is the failure")]
 
+use std::future::Future;
 use std::net::UdpSocket;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -9,11 +11,9 @@ use std::task::{Context, Wake, Waker};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
-use adaptif_gatotkaca_snap_io::timers::local;
-use adaptif_gatotkaca_snap_io::timers::shared::TimerWheel;
 use adaptif_gatotkaca_snap_io::{Async, Parker, Reactor};
-
-use crate::timers::{Home, Owned, Scope};
+use gk_snap_timer::local;
+use gk_snap_timer::shared::{Timer, TimerHandle, TimerWheel};
 
 /// The longest a test waits. Only a failure takes it.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -55,11 +55,12 @@ impl Wake for WokenOn {
 }
 
 /// A timer that `waker` waits for, of the thread that calls this.
-fn local_timer(when: Instant, waker: &Waker) -> Owned {
+fn local_timer(when: Instant, waker: &Waker) -> Pin<Box<Timer<TimerHandle>>> {
     // Nobody drives this wheel: a timer that got there would never fire.
     let nowhere = TimerWheel::new(Instant::now());
-    let mut timer = Owned::new(&Home::Wheel(nowhere.handle()), Scope::Local, when);
-    if timer.poll(waker).is_ready() {
+    let mut timer = Box::pin(Timer::new(nowhere.handle(), when));
+    local::settle(timer.as_mut(), &nowhere.handle());
+    if timer.as_mut().poll(&mut Context::from_waker(waker)).is_ready() {
         // The time had passed already.
         waker.wake_by_ref();
     } else {

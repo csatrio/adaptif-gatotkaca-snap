@@ -10,9 +10,9 @@ Parts of this software are adapted from the smol project, <https://github.com/sm
 - `src/queues.rs` follows async-executor 1.14.1 (<https://github.com/smol-rs/async-executor>), by Stjepan Glavina and contributors, in how
   workers take tasks from each other, and `adaptif-gatotkaca-threadpool` in how they are woken.
 
-- `io/src/timers/`, in how timers follow their tasks between threads, is adapted from the time driver of monoio-gatotkaca (<https://github.com/csatrio/monoio-gatotkaca>), a fork of Monoio
+- `timer/`, in how timers follow their tasks between threads, is adapted from the time driver of monoio-gatotkaca (<https://github.com/csatrio/monoio-gatotkaca>), a fork of Monoio
   (<https://github.com/bytedance/monoio>), Copyright (c) 2024 Monoio Contributors, "MIT OR Apache-2.0", which has it from tokio, Copyright (c)
-  2021 Tokio Contributors, MIT. The wheel is in `adaptif-gatotkaca-timers`, which has a notice of its own.
+  2021 Tokio Contributors, MIT. `timer/NOTICE` has more.
 
 ===============================================================================
 

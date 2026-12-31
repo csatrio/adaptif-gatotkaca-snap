@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
-use adaptif_gatotkaca_snap_io::timers::shared::contracts::Timers;
-use adaptif_gatotkaca_snap_io::timers::shared::{Timer, TimerHandle};
 use adaptif_gatotkaca_snap_io::{Async, Reactor, Ready, Socket, Stopped, time_limits};
+use gk_snap_timer::shared::contracts::Timers;
+use gk_snap_timer::shared::{Timer, TimerHandle};
 
 use crate::budget;
 

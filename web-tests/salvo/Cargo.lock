@@ -28,6 +28,7 @@ dependencies = [
  "adaptif-gatotkaca-snap-task",
  "adaptif-gatotkaca-threadpool",
  "adaptif-gatotkaca-threadpool-interface",
+ "gk-snap-timer",
 ]
 
 [[package]]
@@ -40,7 +41,7 @@ version = "0.2.2"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap-contracts",
- "adaptif-gatotkaca-timers",
+ "gk-snap-timer",
  "libc",
  "mio",
  "windows-sys 0.61.2",
@@ -1296,6 +1297,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
 dependencies = [
  "polyval 0.7.3",
+]
+
+[[package]]
+name = "gk-snap-timer"
+version = "0.2.2"
+dependencies = [
+ "adaptif-gatotkaca-timers",
+ "mio",
 ]
 
 [[package]]

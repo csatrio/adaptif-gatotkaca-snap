@@ -8,8 +8,8 @@ use std::task::{Context, Poll};
 
 use adaptif_gatotkaca_snap_contracts::task::{JoinError, Spawn, TaskHandle};
 use adaptif_gatotkaca_snap_io::Reactor;
-use adaptif_gatotkaca_snap_io::timers::shared::TimerHandle;
 use adaptif_gatotkaca_snap_task as task;
+use gk_snap_timer::shared::TimerHandle;
 
 use crate::cancellation::CancellationToken;
 use crate::context::{self, EnterGuard};

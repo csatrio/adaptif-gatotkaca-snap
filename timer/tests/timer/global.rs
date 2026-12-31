@@ -6,10 +6,10 @@ use std::task::{Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use adaptif_gatotkaca_snap_io::timers::shared::contracts::TimerError;
-use adaptif_gatotkaca_snap_io::timers::{GlobalTimer, local};
+use gk_snap_timer::shared::contracts::TimerError;
+use gk_snap_timer::{TimerScope, TimerThread, local};
 
-use crate::timers::{Home, Owned, Scope};
+use crate::owned::{Home, Owned};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -25,15 +25,15 @@ fn act(what: impl Fn() + Send + Sync + 'static) -> Waker {
     Waker::from(Arc::new(Act(what)))
 }
 
-fn set(timer: &GlobalTimer, when: Instant, waker: &Waker) -> Owned {
-    let mut timer = Owned::new(&Home::Wheel(timer.handle().clone()), Scope::Global, when);
+fn set(timer: &TimerThread, when: Instant, waker: &Waker) -> Owned {
+    let mut timer = Owned::new(&Home::Wheel(timer.timers().handle().clone()), TimerScope::Global, when);
     assert!(timer.poll(waker).is_pending());
     timer
 }
 
 #[test]
 fn it_fires_in_order_on_its_thread_and_survives_a_waker_that_panics() {
-    let global = GlobalTimer::start("test-timer").unwrap();
+    let global = TimerThread::start("test-timer").unwrap();
     let (sender, receiver) = mpsc::channel();
     let start = Instant::now();
     let at = |number: u64, millis: u64| {
@@ -60,7 +60,7 @@ fn it_fires_in_order_on_its_thread_and_survives_a_waker_that_panics() {
 /// Each is set while the thread begins to wait, or is about to.
 #[test]
 fn it_hears_of_every_first_timer() {
-    let global = GlobalTimer::start("test-timer").unwrap();
+    let global = TimerThread::start("test-timer").unwrap();
     let _far = set(&global, Instant::now() + PATIENCE * 10, Waker::noop());
     for round in 0..300 {
         let (sender, receiver) = mpsc::channel();
@@ -73,21 +73,19 @@ fn it_hears_of_every_first_timer() {
 
 #[test]
 fn stop_wakes_who_waits_and_ends_the_thread() {
-    let global = GlobalTimer::start("test-timer").unwrap();
+    let global = TimerThread::start("test-timer").unwrap();
     let (sender, receiver) = mpsc::channel();
     let mut timer = set(&global, Instant::now() + PATIENCE * 10, &act(move || sender.send(()).unwrap()));
-    global.stop();
+    drop(global);
     receiver.try_recv().unwrap();
     assert_eq!(timer.poll(Waker::noop()), Poll::Ready(Err(TimerError::Stopped)));
-    // A second time, and once more when dropped.
-    global.stop();
 }
 
 /// As when the last handle of a runtime goes with a task that a timer wakes.
 #[test]
 fn it_can_be_dropped_on_its_own_thread() {
-    let global = GlobalTimer::start("test-timer").unwrap();
-    let handle = Home::Wheel(global.handle().clone());
+    let global = TimerThread::start("test-timer").unwrap();
+    let handle = Home::Wheel(global.timers().handle().clone());
     let held = Arc::new(Mutex::new(Some(global)));
     let (sender, receiver) = mpsc::channel();
     let waker = act({
@@ -97,7 +95,7 @@ fn it_can_be_dropped_on_its_own_thread() {
             sender.send(()).unwrap();
         }
     });
-    let mut timer = Owned::new(&handle, Scope::Global, Instant::now() + Duration::from_millis(20));
+    let mut timer = Owned::new(&handle, TimerScope::Global, Instant::now() + Duration::from_millis(20));
     let _ = timer.poll(&waker);
     receiver.recv_timeout(PATIENCE).unwrap();
 }
@@ -116,7 +114,7 @@ fn it_survives_a_waker_whose_destructor_panics() {
             panic!("on purpose");
         }
     }
-    let global = GlobalTimer::start("test-timer").unwrap();
+    let global = TimerThread::start("test-timer").unwrap();
     let now = Instant::now();
     let mut disarmed = set(&global, now + Duration::from_millis(30), &Waker::from(Arc::new(Bomb)));
     disarmed.disarm();
@@ -125,15 +123,15 @@ fn it_survives_a_waker_whose_destructor_panics() {
     receiver.recv_timeout(PATIENCE).unwrap();
 }
 
-fn local_timer(global: &Arc<GlobalTimer>, after: Duration) -> Owned {
-    Owned::new(&Home::Thread(global.clone()), Scope::Local, Instant::now() + after)
+fn local_timer(global: &TimerThread, after: Duration) -> Owned {
+    Owned::new(&Home::Thread(global.timers().clone()), TimerScope::Local, Instant::now() + after)
 }
 
 /// Each timer is set by a thread that says it drives its timers, and then blocks until this one fires. The timer thread goes to sleep at any moment
 /// meanwhile.
 #[test]
 fn it_steps_in_for_threads_that_do_not_come_back() {
-    let global = Arc::new(GlobalTimer::start("test-timer").unwrap());
+    let global = TimerThread::start("test-timer").unwrap();
     thread::scope(|scope| {
         for number in 0..4 {
             let global = &global;
@@ -158,11 +156,33 @@ fn it_steps_in_for_threads_that_do_not_come_back() {
     });
 }
 
+/// As above, with a wheel that is new in each round: the timer thread hears of the wheel and of its timer while it goes to sleep.
+#[test]
+fn it_hears_of_every_new_wheel() {
+    let global = TimerThread::start("test-timer").unwrap();
+    thread::scope(|scope| {
+        for number in 0..4 {
+            let global = &global;
+            scope.spawn(move || {
+                for round in 0..300 {
+                    let _driver = local::enter();
+                    let (sender, receiver) = mpsc::channel();
+                    let waker = act(move || sender.send(()).unwrap());
+                    let mut timer = local_timer(global, Duration::from_micros(500 + (number * 300 + round * 70) % 1000));
+                    if timer.poll(&waker).is_pending() {
+                        receiver.recv_timeout(PATIENCE).unwrap();
+                    }
+                }
+            });
+        }
+    });
+}
+
 /// The timers of two runtimes are in the wheel of one thread. That of the first is due first, and the first goes.
 #[test]
 fn it_steps_in_also_when_the_first_timer_was_that_of_another_runtime() {
     for _ in 0..20 {
-        let (gone, stays) = (Arc::new(GlobalTimer::start("gone").unwrap()), Arc::new(GlobalTimer::start("stays").unwrap()));
+        let (gone, stays) = (TimerThread::start("gone").unwrap(), TimerThread::start("stays").unwrap());
         let _driver = local::enter();
         let mut first = local_timer(&gone, Duration::from_millis(10));
         assert!(first.poll(Waker::noop()).is_pending());
@@ -170,7 +190,7 @@ fn it_steps_in_also_when_the_first_timer_was_that_of_another_runtime() {
         let mut second = local_timer(&stays, Duration::from_millis(20));
         let waker = act(move || sender.send(()).unwrap());
         assert!(second.poll(&waker).is_pending());
-        gone.stop();
+        drop(gone);
         receiver.recv_timeout(PATIENCE).unwrap();
         assert!(second.is_elapsed());
     }
@@ -179,7 +199,7 @@ fn it_steps_in_also_when_the_first_timer_was_that_of_another_runtime() {
 /// A timeout that is far away, and one that is disarmed, do not keep an earlier one from being heard of.
 #[test]
 fn it_hears_of_an_earlier_local_timer_while_it_waits_for_a_later_one() {
-    let global = Arc::new(GlobalTimer::start("test-timer").unwrap());
+    let global = TimerThread::start("test-timer").unwrap();
     let _driver = local::enter();
     let mut far = local_timer(&global, PATIENCE * 3);
     assert!(far.poll(Waker::noop()).is_pending());

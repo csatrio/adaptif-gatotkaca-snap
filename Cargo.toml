@@ -1,7 +1,7 @@
 [workspace]
-members = ["contracts", "io", "task", "tokio-shim"]
+members = ["contracts", "io", "task", "timer", "tokio-shim"]
 # Without the shim: nothing of snap needs it.
-default-members = [".", "contracts", "io", "task"]
+default-members = [".", "contracts", "io", "task", "timer"]
 resolver = "3"
 
 [workspace.package]
@@ -20,13 +20,14 @@ adaptif-gatotkaca-snap = "0.2.2"
 adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.2.2" }
 adaptif-gatotkaca-snap-io = { path = "io", version = "0.2.2" }
 adaptif-gatotkaca-snap-task = { path = "task", version = "0.2.2" }
+gk-snap-timer = { path = "timer", version = "0.2.2" }
 # The runtime interface snap implements. It depends on `bytes`.
 adaptif-gatotkaca-runtime = "0.7.0"
 # The pool that has the threads of tasks and of blocking calls. It brings `adaptif-gatotkaca-arc`.
 adaptif-gatotkaca-threadpool = "0.5.1"
 # The trait `BlockingExecutor`, which both of the above depend on and neither re-exports (docs/QA.md, R100).
 adaptif-gatotkaca-threadpool-interface = "0.1.0"
-# The timers: a wheel without a thread or a clock, on std alone, which `io` drives (docs/QA.md, R113).
+# The timers: a wheel without a thread or a clock, on std alone, which `timer` drives (docs/QA.md, R114).
 adaptif-gatotkaca-timers = "0.1.0"
 # epoll, kqueue and Windows' AFD (docs/QA.md, R92). Without its default `log`; `io` adds the feature that each system needs.
 mio = { version = "1.2.6", default-features = false, features = ["os-poll"] }
@@ -76,6 +77,7 @@ adaptif-gatotkaca-snap-io.workspace = true
 adaptif-gatotkaca-snap-task.workspace = true
 adaptif-gatotkaca-threadpool.workspace = true
 adaptif-gatotkaca-threadpool-interface.workspace = true
+gk-snap-timer.workspace = true
 
 [lints]
 workspace = true

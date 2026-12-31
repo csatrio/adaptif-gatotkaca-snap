@@ -4,7 +4,7 @@
 //! until [`next_wake`]. Only the thread itself puts timers into its wheel, so it need not be told of an earlier one.
 //!
 //! A thread that does not come back in time, as it computes or blocks inside of a poll, is helped out by the threads of the
-//! [`GlobalTimer`](super::GlobalTimer)s that its timers belong to: they fire what is late.
+//! [`TimerThread`](crate::TimerThread)s that its timers belong to: they fire what is late.
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
@@ -17,7 +17,7 @@ use std::time::Instant;
 use adaptif_gatotkaca_timers::contracts::TimerDrive;
 use adaptif_gatotkaca_timers::{Timer, TimerHandle, TimerWheel};
 
-use super::watch::Watch;
+use crate::watch::Watch;
 
 struct Local {
     /// How many [`LocalDriver`]s there are. Without one nobody would drive the wheel.
@@ -135,12 +135,12 @@ pub fn process() -> bool {
 /// Makes `timer` one of the calling thread, or one of the wheel `global` if the thread drives none ([`enter`]). To be called before each poll and each reset
 /// of a local timer: its task may be on another thread than the last time, and only the thread itself may set timers of its wheel.
 ///
-/// Nobody steps in if the thread does not come back: for that there is [`GlobalTimer::settle`](super::GlobalTimer::settle).
+/// Nobody steps in if the thread does not come back: for that there is [`GlobalTimer::settle`](crate::GlobalTimer::settle).
 pub fn settle(timer: Pin<&mut Timer<TimerHandle>>, global: &TimerHandle) {
     settle_watched(timer, global, None);
 }
 
-pub(super) fn settle_watched(timer: Pin<&mut Timer<TimerHandle>>, global: &TimerHandle, watch: Option<&Arc<Watch>>) {
+pub(crate) fn settle_watched(timer: Pin<&mut Timer<TimerHandle>>, global: &TimerHandle, watch: Option<&Arc<Watch>>) {
     if let Some(right) = other_wheel(timer.handle(), global, watch) {
         timer.move_to(right);
     }

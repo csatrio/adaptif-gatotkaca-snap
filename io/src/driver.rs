@@ -4,7 +4,7 @@
 //! handles it. One thread at a time polls; the others sleep. [`Reactor::run`] is the thread of the reactor's own, which steps in when nobody
 //! else has polled for a while.
 //!
-//! A thread with a `Parker` also drives its own timers (`timers::local`), with or without the turn: it waits no longer than until the
+//! A thread with a `Parker` also drives its own timers (`gk_snap_timer::local`), with or without the turn: it waits no longer than until the
 //! first of them.
 
 use std::cell::Cell;
@@ -15,9 +15,10 @@ use std::task::{Wake, Waker};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
+use gk_snap_timer::local;
+
 use crate::lock;
 use crate::reactor::Reactor;
-use crate::timers::local;
 
 /// How long a thread polls without being woken itself. The events are then clearly those of others.
 const HOGGING: Duration = Duration::from_micros(500);

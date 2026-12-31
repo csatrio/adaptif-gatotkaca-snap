@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use adaptif_gatotkaca_snap_contracts::config::RuntimeConfig;
+use gk_snap_timer::TimerThread;
 
 use crate::block_on::block_on;
 use crate::context;
@@ -20,8 +21,16 @@ use crate::sync::lock;
 #[derive(Debug)]
 pub struct SnapRuntime {
     handle: SnapHandle,
-    /// The thread that waits for I/O and signals when no other does. `None` once it was joined.
-    admin: Mutex<Option<thread::JoinHandle<()>>>,
+    /// `None` once they were joined.
+    threads: Mutex<Option<Threads>>,
+}
+
+/// Those that belong to no pool.
+#[derive(Debug)]
+struct Threads {
+    timer: TimerThread,
+    /// The one that waits for I/O and signals when no other does.
+    admin: thread::JoinHandle<()>,
 }
 
 impl SnapRuntime {
@@ -47,10 +56,11 @@ impl SnapRuntime {
     }
 
     fn with(flavor: Flavor, workers: usize, config: &RuntimeConfig) -> io::Result<Self> {
-        let executor = Executor::new(flavor, workers, config.max_blocking_threads.map(NonZeroUsize::get))?;
+        let timer = TimerThread::start("snap-timer")?;
+        let executor = Executor::new(flavor, workers, config.max_blocking_threads.map(NonZeroUsize::get), timer.timers().clone())?;
         let reactor = executor.reactor.clone();
         let admin = thread::Builder::new().name("snap-admin".into()).spawn(move || reactor.run())?;
-        Ok(Self { handle: SnapHandle::of(executor), admin: Mutex::new(Some(admin)) })
+        Ok(Self { handle: SnapHandle::of(executor), threads: Mutex::new(Some(Threads { timer, admin })) })
     }
 
     /// A handle that spawns work here from any thread.
@@ -104,14 +114,15 @@ impl SnapRuntime {
         executor.stop(clean);
         // Last, so that I/O and timers work while the tasks flush. Neither thread has anything to wait for, so they end at once.
         executor.reactor.stop();
-        executor.timer.stop();
-        if let Some(admin) = lock(&self.admin).take()
-            && admin.thread().id() != thread::current().id()
-            // In a waker that this thread wakes in its turn to poll. The admin thread may be waiting for that turn: it ends right after.
-            && !executor.reactor.is_polled_here()
-        {
-            // It catches what a waker panics with, and has nothing else to tell.
-            let _ = admin.join();
+        // Not under the lock: the wakers of timers are foreign code.
+        let threads = lock(&self.threads).take();
+        if let Some(Threads { timer, admin }) = threads {
+            drop(timer);
+            // In a waker that this thread wakes in its turn to poll, the admin thread may be waiting for that turn: it ends right after.
+            if admin.thread().id() != thread::current().id() && !executor.reactor.is_polled_here() {
+                // It catches what a waker panics with, and has nothing else to tell.
+                let _ = admin.join();
+            }
         }
         if clean { ShutdownResult::Clean } else { ShutdownResult::TimedOut }
     }

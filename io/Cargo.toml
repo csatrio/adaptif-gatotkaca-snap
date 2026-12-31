@@ -1,6 +1,6 @@
 [package]
 name = "adaptif-gatotkaca-snap-io"
-description = "The reactor of Gatotkaca Snap: sockets, signals and timers, polled by whoever waits. Adapted from async-io, on `mio`."
+description = "The reactor of Gatotkaca Snap: sockets and signals, polled by whoever waits. Adapted from async-io, on `mio`."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,7 +21,7 @@ doctest = false
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true
 adaptif-gatotkaca-snap-contracts.workspace = true
-adaptif-gatotkaca-timers.workspace = true
+gk-snap-timer.workspace = true
 
 # The socket calls that std does not have: `libc` and `windows-sys`, both in the tree of `mio` already.
 [target.'cfg(unix)'.dependencies]
