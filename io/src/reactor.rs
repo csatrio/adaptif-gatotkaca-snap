@@ -8,7 +8,6 @@ use std::task::Waker;
 use std::time::Duration;
 
 use adaptif_gatotkaca_snap_contracts::error::SnapError;
-use gk_snap_timer::TimerHandle;
 
 use crate::driver::Helper;
 use crate::lock;
@@ -16,6 +15,7 @@ use crate::poller::{Poller, SIGNAL_KEY, Waiter};
 use crate::signals::SignalHub;
 use crate::slab::Slab;
 use crate::source::Source;
+use crate::timers::GlobalTimer;
 
 /// The reactor has been stopped: it will wake nobody any more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub struct Reactor {
     sources: Mutex<Slab<Arc<Source>>>,
     pub(crate) signals: SignalHub,
     /// For the limits of time of the sockets here, wherever they are polled.
-    timers: Option<TimerHandle>,
+    timers: Option<Arc<GlobalTimer>>,
     /// Set when the runtime begins to shut down: the interface's `register` fails from then on.
     refuses: AtomicBool,
     stopped: AtomicBool,
@@ -64,11 +64,11 @@ impl Reactor {
     /// # Errors
     ///
     /// As [`new`](Self::new).
-    pub fn with_timers(timers: TimerHandle) -> io::Result<Arc<Self>> {
+    pub fn with_timers(timers: Arc<GlobalTimer>) -> io::Result<Arc<Self>> {
         Self::make(Some(timers))
     }
 
-    fn make(timers: Option<TimerHandle>) -> io::Result<Arc<Self>> {
+    fn make(timers: Option<Arc<GlobalTimer>>) -> io::Result<Arc<Self>> {
         let (poller, waiter) = Poller::new()?;
         Ok(Arc::new(Self {
             poller,
@@ -85,7 +85,7 @@ impl Reactor {
     }
 
     /// Its timers, if it was given any.
-    pub fn timers(&self) -> Option<&TimerHandle> {
+    pub fn timers(&self) -> Option<&Arc<GlobalTimer>> {
         self.timers.as_ref()
     }
 

@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_snap_contracts::error::SnapError;
 use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
+use adaptif_gatotkaca_snap_io::timers::shared::contracts::Timers;
+use adaptif_gatotkaca_snap_io::timers::shared::{Timer, TimerHandle};
 use adaptif_gatotkaca_snap_io::{Async, Reactor, Ready, Socket, Stopped, time_limits};
-use gk_snap_timer::{Timer, TimerScope};
 
 use crate::budget;
 
@@ -187,11 +188,18 @@ impl<T: Socket> Shared<T> {
     }
 }
 
-fn poll_timer(reactor: &Reactor, timer: &mut Option<Timer>, end: Instant, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+fn poll_timer(
+    reactor: &Reactor,
+    timer: &mut Option<Pin<Box<Timer<TimerHandle>>>>,
+    end: Instant,
+    cx: &mut Context<'_>,
+) -> Poll<io::Result<()>> {
     // Whoever has a limit has timers: `set_limit`.
     let Some(timers) = reactor.timers() else { return Poll::Pending };
-    let timer = timer.get_or_insert_with(|| Timer::new(timers, TimerScope::Local, end));
-    Pin::new(timer).poll(cx).map_err(|_| Stopped.into())
+    let timer = timer.get_or_insert_with(|| Box::pin(timers.timer(end.into())));
+    // A timer of the thread that polls it, which serves the socket anyway.
+    timers.settle(timer.as_mut());
+    timer.as_mut().poll(cx).map_err(|_| Stopped.into())
 }
 
 /// Runs `future` for no longer than `limit`, or ends with the error `over`.

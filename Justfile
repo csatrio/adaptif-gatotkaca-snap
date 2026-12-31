@@ -25,7 +25,7 @@ test: test-rust
 # The done gate: run before declaring work finished.
 verify: check test
 
-own_packages := "-p adaptif-gatotkaca-snap -p adaptif-gatotkaca-snap-contracts -p adaptif-gatotkaca-snap-io -p adaptif-gatotkaca-snap-task -p gk-snap-timer -p tokio"
+own_packages := "-p adaptif-gatotkaca-snap -p adaptif-gatotkaca-snap-contracts -p adaptif-gatotkaca-snap-io -p adaptif-gatotkaca-snap-task -p tokio"
 
 # Everything but the shim, which nothing of snap needs.
 build:
@@ -45,13 +45,13 @@ check-contracts:
 
 # That an error of snap's own is a constant of `contracts::error`: `io::Error::new` and `other` allocate, and those need nobody's.
 check-errors:
-    @found="$(grep -rnE '\bError::(new|other)\b' contracts/src io/src src task/src timer/src || true)"; \
+    @found="$(grep -rnE '\bError::(new|other)\b' contracts/src io/src src task/src || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  use an error of contracts::error:"; echo "$found"; exit 1; }
 
-# That no test is left out in silence: `contracts`, `io`, `task` and `timer` have `test = false`, so a test or an example in their sources would not
+# That no test is left out in silence: `contracts`, `io` and `task` have `test = false`, so a test or an example in their sources would not
 # run, and a file beside a `main.rs` in `tests/` is only a test if that names it.
 check-tests:
-    @found="$(grep -rnE '#\[test\]|cfg\(test\)|^ *//[/!] *```' contracts/src io/src task/src timer/src || true)"; \
+    @found="$(grep -rnE '#\[test\]|cfg\(test\)|^ *//[/!] *```' contracts/src io/src task/src || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  tests of these crates go in tests/:"; echo "$found"; exit 1; }
     @for main in tests/*/main.rs */tests/*/main.rs; do for file in "${main%main.rs}"*.rs; do name="$(basename "$file" .rs)"; \
         [[ "$name" == main ]] || grep -qx "mod $name;" "$main" || { echo "FAIL  $main does not name $file"; exit 1; }; \

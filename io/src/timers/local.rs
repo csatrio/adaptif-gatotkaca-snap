@@ -4,20 +4,20 @@
 //! until [`next_wake`]. Only the thread itself puts timers into its wheel, so it need not be told of an earlier one.
 //!
 //! A thread that does not come back in time, as it computes or blocks inside of a poll, is helped out by the threads of the
-//! [`GlobalTimer`](crate::GlobalTimer)s that its timers belong to: they fire what is late.
+//! [`GlobalTimer`](super::GlobalTimer)s that its timers belong to: they fire what is late.
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
+use std::pin::Pin;
 use std::ptr;
 use std::sync::{Arc, Weak};
 use std::task::{Wake, Waker};
 use std::time::Instant;
 
 use adaptif_gatotkaca_timers::contracts::TimerDrive;
-use adaptif_gatotkaca_timers::{TimerHandle as WheelHandle, TimerWheel};
+use adaptif_gatotkaca_timers::{Timer, TimerHandle, TimerWheel};
 
-use crate::global::Global;
-use crate::watch::Watch;
+use super::watch::Watch;
 
 struct Local {
     /// How many [`LocalDriver`]s there are. Without one nobody would drive the wheel.
@@ -34,7 +34,7 @@ struct LocalWheel {
     /// Behind an `Arc` for the watchers. It is stopped before this one goes, so none of them ever does that.
     wheel: Arc<TimerWheel>,
     /// The name of it, to compare with that of a timer.
-    handle: WheelHandle,
+    handle: TimerHandle,
 }
 
 impl LocalWheel {
@@ -132,24 +132,38 @@ pub fn process() -> bool {
     wheel.fire_due(Instant::now()).unwrap_or(true)
 }
 
+/// Makes `timer` one of the calling thread, or one of the wheel `global` if the thread drives none ([`enter`]). To be called before each poll and each reset
+/// of a local timer: its task may be on another thread than the last time, and only the thread itself may set timers of its wheel.
+///
+/// Nobody steps in if the thread does not come back: for that there is [`GlobalTimer::settle`](super::GlobalTimer::settle).
+pub fn settle(timer: Pin<&mut Timer<TimerHandle>>, global: &TimerHandle) {
+    settle_watched(timer, global, None);
+}
+
+pub(super) fn settle_watched(timer: Pin<&mut Timer<TimerHandle>>, global: &TimerHandle, watch: Option<&Arc<Watch>>) {
+    if let Some(right) = other_wheel(timer.handle(), global, watch) {
+        timer.move_to(right);
+    }
+}
+
 /// The wheel that is right for a local timer polled here, if it is not `at` already. On a thread that drives none that is `global`.
-pub(crate) fn other_wheel(at: &WheelHandle, global: &Global) -> Option<WheelHandle> {
-    let choose = |right: &WheelHandle| (at != right).then(|| right.clone());
+fn other_wheel(at: &TimerHandle, global: &TimerHandle, watch: Option<&Arc<Watch>>) -> Option<TimerHandle> {
+    let choose = |right: &TimerHandle| (at != right).then(|| right.clone());
     let chosen = LOCAL.try_with(|local| {
         let Local { drivers, wheel, watchers, .. } = &mut *local.borrow_mut();
         if *drivers == 0 {
-            return choose(&global.wheel);
+            return choose(global);
         }
         let local = wheel.get_or_insert_with(LocalWheel::new);
         let right = choose(&local.handle);
         if right.is_some()
-            && let Some(watch) = &global.watch
+            && let Some(watch) = watch
         {
             have_watched(&local.wheel, watchers, watch);
         }
         right
     });
-    chosen.unwrap_or_else(|_| choose(&global.wheel))
+    chosen.unwrap_or_else(|_| choose(global))
 }
 
 /// Has the thread of `watch` look after `wheel`, that of this thread, if it does not yet.

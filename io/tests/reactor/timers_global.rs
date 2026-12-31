@@ -1,14 +1,15 @@
 //! The timer thread.
 #![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, mpsc};
-use std::task::{Context, Poll, Wake, Waker};
+use std::task::{Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gk_snap_timer::{GlobalTimer, Timer, TimerError, TimerScope, local};
+use adaptif_gatotkaca_snap_io::timers::shared::contracts::TimerError;
+use adaptif_gatotkaca_snap_io::timers::{GlobalTimer, local};
+
+use crate::timers::{Home, Owned, Scope};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -24,9 +25,9 @@ fn act(what: impl Fn() + Send + Sync + 'static) -> Waker {
     Waker::from(Arc::new(Act(what)))
 }
 
-fn set(timer: &GlobalTimer, when: Instant, waker: &Waker) -> Timer {
-    let mut timer = Timer::new(&timer.handle(), TimerScope::Global, when);
-    assert!(Pin::new(&mut timer).poll(&mut Context::from_waker(waker)).is_pending());
+fn set(timer: &GlobalTimer, when: Instant, waker: &Waker) -> Owned {
+    let mut timer = Owned::new(&Home::Wheel(timer.handle().clone()), Scope::Global, when);
+    assert!(timer.poll(waker).is_pending());
     timer
 }
 
@@ -77,7 +78,7 @@ fn stop_wakes_who_waits_and_ends_the_thread() {
     let mut timer = set(&global, Instant::now() + PATIENCE * 10, &act(move || sender.send(()).unwrap()));
     global.stop();
     receiver.try_recv().unwrap();
-    assert_eq!(Pin::new(&mut timer).poll(&mut Context::from_waker(Waker::noop())), Poll::Ready(Err(TimerError::Stopped)));
+    assert_eq!(timer.poll(Waker::noop()), Poll::Ready(Err(TimerError::Stopped)));
     // A second time, and once more when dropped.
     global.stop();
 }
@@ -86,7 +87,7 @@ fn stop_wakes_who_waits_and_ends_the_thread() {
 #[test]
 fn it_can_be_dropped_on_its_own_thread() {
     let global = GlobalTimer::start("test-timer").unwrap();
-    let handle = global.handle();
+    let handle = Home::Wheel(global.handle().clone());
     let held = Arc::new(Mutex::new(Some(global)));
     let (sender, receiver) = mpsc::channel();
     let waker = act({
@@ -96,8 +97,8 @@ fn it_can_be_dropped_on_its_own_thread() {
             sender.send(()).unwrap();
         }
     });
-    let mut timer = Timer::new(&handle, TimerScope::Global, Instant::now() + Duration::from_millis(20));
-    let _ = Pin::new(&mut timer).poll(&mut Context::from_waker(&waker));
+    let mut timer = Owned::new(&handle, Scope::Global, Instant::now() + Duration::from_millis(20));
+    let _ = timer.poll(&waker);
     receiver.recv_timeout(PATIENCE).unwrap();
 }
 
@@ -124,15 +125,15 @@ fn it_survives_a_waker_whose_destructor_panics() {
     receiver.recv_timeout(PATIENCE).unwrap();
 }
 
-fn local_timer(global: &GlobalTimer, after: Duration) -> Timer {
-    Timer::new(&global.handle(), TimerScope::Local, Instant::now() + after)
+fn local_timer(global: &Arc<GlobalTimer>, after: Duration) -> Owned {
+    Owned::new(&Home::Thread(global.clone()), Scope::Local, Instant::now() + after)
 }
 
 /// Each timer is set by a thread that says it drives its timers, and then blocks until this one fires. The timer thread goes to sleep at any moment
 /// meanwhile.
 #[test]
 fn it_steps_in_for_threads_that_do_not_come_back() {
-    let global = GlobalTimer::start("test-timer").unwrap();
+    let global = Arc::new(GlobalTimer::start("test-timer").unwrap());
     thread::scope(|scope| {
         for number in 0..4 {
             let global = &global;
@@ -142,7 +143,7 @@ fn it_steps_in_for_threads_that_do_not_come_back() {
                     let (sender, receiver) = mpsc::channel();
                     let waker = act(move || sender.send(thread::current().name().map(String::from)).unwrap());
                     let mut timer = local_timer(global, Duration::from_micros((number * 700 + round * 130) % 4000));
-                    if Pin::new(&mut timer).poll(&mut Context::from_waker(&waker)).is_ready() {
+                    if timer.poll(&waker).is_ready() {
                         continue;
                     }
                     // Unless the timer thread has fired it already: this thread may wait longer than that for a CPU.
@@ -150,7 +151,7 @@ fn it_steps_in_for_threads_that_do_not_come_back() {
                     let by = receiver.recv_timeout(PATIENCE).unwrap();
                     assert_eq!(by.as_deref(), Some("test-timer"));
                     assert!(timer.deadline().is_over(), "early");
-                    assert_eq!(Pin::new(&mut timer).poll(&mut Context::from_waker(&waker)), Poll::Ready(Ok(())));
+                    assert_eq!(timer.poll(&waker), Poll::Ready(Ok(())));
                 }
             });
         }
@@ -161,15 +162,15 @@ fn it_steps_in_for_threads_that_do_not_come_back() {
 #[test]
 fn it_steps_in_also_when_the_first_timer_was_that_of_another_runtime() {
     for _ in 0..20 {
-        let (gone, stays) = (GlobalTimer::start("gone").unwrap(), GlobalTimer::start("stays").unwrap());
+        let (gone, stays) = (Arc::new(GlobalTimer::start("gone").unwrap()), Arc::new(GlobalTimer::start("stays").unwrap()));
         let _driver = local::enter();
         let mut first = local_timer(&gone, Duration::from_millis(10));
-        assert!(Pin::new(&mut first).poll(&mut Context::from_waker(Waker::noop())).is_pending());
+        assert!(first.poll(Waker::noop()).is_pending());
         let (sender, receiver) = mpsc::channel();
         let mut second = local_timer(&stays, Duration::from_millis(20));
         let waker = act(move || sender.send(()).unwrap());
-        assert!(Pin::new(&mut second).poll(&mut Context::from_waker(&waker)).is_pending());
-        drop(gone);
+        assert!(second.poll(&waker).is_pending());
+        gone.stop();
         receiver.recv_timeout(PATIENCE).unwrap();
         assert!(second.is_elapsed());
     }
@@ -178,19 +179,19 @@ fn it_steps_in_also_when_the_first_timer_was_that_of_another_runtime() {
 /// A timeout that is far away, and one that is disarmed, do not keep an earlier one from being heard of.
 #[test]
 fn it_hears_of_an_earlier_local_timer_while_it_waits_for_a_later_one() {
-    let global = GlobalTimer::start("test-timer").unwrap();
+    let global = Arc::new(GlobalTimer::start("test-timer").unwrap());
     let _driver = local::enter();
     let mut far = local_timer(&global, PATIENCE * 3);
-    assert!(Pin::new(&mut far).poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    assert!(far.poll(Waker::noop()).is_pending());
     let mut gone = local_timer(&global, PATIENCE * 2);
-    assert!(Pin::new(&mut gone).poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    assert!(gone.poll(Waker::noop()).is_pending());
     gone.disarm();
     // The thread waits for them by now.
     thread::sleep(Duration::from_millis(20));
     let (sender, receiver) = mpsc::channel();
     let waker = act(move || sender.send(()).unwrap());
     let mut soon = local_timer(&global, Duration::from_millis(5));
-    assert!(Pin::new(&mut soon).poll(&mut Context::from_waker(&waker)).is_pending());
+    assert!(soon.poll(&waker).is_pending());
     receiver.recv_timeout(PATIENCE).unwrap();
     assert!(!far.is_elapsed());
 }

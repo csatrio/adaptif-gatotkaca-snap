@@ -261,7 +261,7 @@ crates in the sections above are those of `polling`. The build times since are i
 
 ## The timer wheel against a map (2026-12-29)
 
-Of the wheel that was in `timer/` until R112. `docs/NOTES.md` of `adaptif-gatotkaca-timers` compares it with the present one.
+Of the wheel that was in `timer/` until 2026-12-31. `docs/NOTES.md` of `adaptif-gatotkaca-timers` compares it with the present one.
 
 One thread, Linux, release, the best of 7 rounds of a million. "Map": a `Mutex<BTreeMap<(Instant, u64), Waker>>`, as in `io`.
 
@@ -287,7 +287,7 @@ The added millisecond is the wheel's: it rounds a deadline up to its tick, and e
 
 ## The timers of `adaptif-gatotkaca-timers` against the wheel that was here (2026-12-31)
 
-`web-tests/bench`, Linux, release, 9 rounds in turns, medians. Before: commit d62dbff (R112).
+`web-tests/bench`, Linux, release, 9 rounds in turns, medians. Before: commit d62dbff. After: 6f40e5c.
 
 | | 1 worker, before | after | 12 workers, before | after |
 |---|---|---|---|---|

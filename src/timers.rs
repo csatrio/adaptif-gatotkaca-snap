@@ -3,21 +3,38 @@
 //! Each has a [`TimerScope`]. Those that bound an operation of a socket are local: [`Timeout`] and [`Deadline`] are driven by the thread that
 //! polls the task, at no cost to others; while that computes or blocks, the timer thread fires them, some milliseconds late. The others are global: [`Sleep`], [`Interval`] and the timed
 //! callbacks are driven by the runtime's timer thread. `with_scope` changes it.
+//!
+//! The wheels are those of `adaptif-gatotkaca-timers` ([`shared`]), as in every Gatotkaca runtime, and so a timer can wait in the wheel of another one: `with_wheel`
+//! takes theirs, and [`SnapHandle::timer_wheel`] gives ours.
 
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer, GatotkacaTimerTask};
 use adaptif_gatotkaca_snap_contracts::task::TaskHandle;
-use gk_snap_timer::{Timer, TimerHandle};
+use adaptif_gatotkaca_snap_io::timers::GlobalTimer;
 
-pub use gk_snap_timer::TimerScope;
+pub use adaptif_gatotkaca_snap_io::timers::shared;
 
 use crate::budget;
 use crate::handle::{JoinHandle, SnapHandle};
+use shared::{Timer, TimerHandle};
+
+/// Who drives a timer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TimerScope {
+    /// The thread that polls it, between its other polls: for a timeout of a socket, which that thread serves anyway. It costs no other
+    /// thread anything. If the thread computes, or blocks, the runtime's timer thread steps in, and the timer is some milliseconds late.
+    ///
+    /// If another thread polls it later, it moves there. On a thread that is not of a runtime and not in `block_on` it is a global one.
+    Local,
+    /// The runtime's timer thread, whatever thread polls it. For what has to be in time whatever the others do.
+    Global,
+}
 
 /// A tick this late is still on time: the schedule goes on as if it had been punctual.
 const LATE: Duration = Duration::from_millis(5);
@@ -25,39 +42,62 @@ const LATE: Duration = Duration::from_millis(5);
 /// Completes at an instant. From [`GatotkacaTimer::sleep`].
 #[must_use = "futures do nothing unless polled"]
 pub struct Sleep {
-    timers: TimerHandle,
+    timers: Arc<GlobalTimer>,
     scope: TimerScope,
+    /// Of another runtime: it goes there, whatever `scope` says.
+    wheel: Option<TimerHandle>,
     /// `None`: so far away that the clock cannot tell it. It never completes.
     when: Option<Instant>,
     /// Made by the first poll that has to wait.
     /// If it is armed and has not fired, it is set for `when`.
-    timer: Option<Timer>,
+    timer: Option<Pin<Box<Timer<TimerHandle>>>>,
 }
 
 impl Sleep {
     pub(crate) fn new(handle: &SnapHandle, scope: TimerScope, when: Option<Instant>) -> Self {
-        Self { timers: handle.executor.timer.handle(), scope, when, timer: None }
+        Self { timers: handle.executor.timer.clone(), scope, wheel: None, when, timer: None }
     }
 
     /// Has it driven by the thread that polls it, or by the runtime's timer thread, which is the default.
     pub fn with_scope(mut self, scope: TimerScope) -> Self {
         self.scope = scope;
+        self.wheel = None;
         self.timer = None;
         self
+    }
+
+    /// Has it driven by whoever drives `wheel`, that of another runtime, until [`with_scope`](Self::with_scope) is called.
+    ///
+    /// It is as late as that one is. If the wheel is stopped before the time has come, polling panics, as it does after the shutdown of this runtime.
+    pub fn with_wheel(mut self, wheel: TimerHandle) -> Self {
+        self.wheel = Some(wheel);
+        self.timer = None;
+        self
+    }
+
+    /// Before the timer is polled or reset: a local one goes to the wheel of this thread.
+    fn settle(&mut self) {
+        if let Some(timer) = &mut self.timer
+            && self.wheel.is_none()
+            && self.scope == TimerScope::Local
+        {
+            self.timers.settle(timer.as_mut());
+        }
     }
 
     /// Completes at `when` instead. `None`: never.
     pub fn reset(&mut self, when: Option<Instant>) {
         self.when = when;
+        let waits = self.timer.as_ref().is_some_and(|timer| timer.is_armed() && !timer.is_elapsed());
         // Only a timer that somebody waits for: else the next poll sets it. The task is woken at the new time and not before, as in tokio: a
         // poll for nothing would run on another thread, in the middle of what this task or another one is doing.
-        if let Some(timer) = &mut self.timer
-            && timer.is_armed()
-            && !timer.is_elapsed()
-        {
+        if waits {
+            self.settle();
+        }
+        if let Some(timer) = self.timer.as_mut().filter(|_| waits) {
             match when {
-                Some(when) => timer.reset(when),
-                None => timer.disarm(),
+                Some(when) => timer.as_mut().reset(when),
+                None => timer.as_mut().disarm(),
             }
         }
     }
@@ -75,7 +115,7 @@ impl Sleep {
     /// Wakes nobody any more, until it is polled again.
     fn disarm(&mut self) {
         if let Some(timer) = &mut self.timer {
-            timer.disarm();
+            timer.as_mut().disarm();
         }
     }
 
@@ -86,12 +126,18 @@ impl Sleep {
             self.disarm();
             return Poll::Ready(());
         }
-        let timer = self.timer.get_or_insert_with(|| Timer::new(&self.timers, self.scope, when));
+        if self.timer.is_none() {
+            // The wheel links it where it is, so it is boxed: pinning it in place would need unsafe code.
+            let wheel = self.wheel.as_ref().unwrap_or(self.timers.handle());
+            self.timer = Some(Box::pin(Timer::new(wheel.clone(), when)));
+        }
+        self.settle();
+        let Some(timer) = &mut self.timer else { return Poll::Pending };
         if !timer.is_armed() || timer.is_elapsed() {
             // It was for an earlier use.
-            timer.reset(when);
+            timer.as_mut().reset(when);
         }
-        match Pin::new(timer).poll(cx) {
+        match timer.as_mut().poll(cx) {
             Poll::Ready(Ok(())) => Poll::Ready(()),
             // Nothing would ever wake the task: say so instead of hanging.
             Poll::Ready(Err(_)) => panic!("a timer was polled after its runtime was shut down"),
@@ -165,6 +211,12 @@ impl<F: Future> Timeout<F> {
         self.sleep = self.sleep.with_scope(scope);
         self
     }
+
+    /// Has it driven by whoever drives `wheel`, that of another runtime. As [`Sleep::with_wheel`].
+    pub fn with_wheel(mut self, wheel: TimerHandle) -> Self {
+        self.sleep = self.sleep.with_wheel(wheel);
+        self
+    }
 }
 
 impl<F: Future> Future for Timeout<F> {
@@ -196,6 +248,12 @@ impl Interval {
     /// Has it driven by the thread that polls it, or by the runtime's timer thread, which is the default.
     pub fn with_scope(mut self, scope: TimerScope) -> Self {
         self.sleep = self.sleep.with_scope(scope);
+        self
+    }
+
+    /// Has it driven by whoever drives `wheel`, that of another runtime. As [`Sleep::with_wheel`].
+    pub fn with_wheel(mut self, wheel: TimerHandle) -> Self {
+        self.sleep = self.sleep.with_wheel(wheel);
         self
     }
 
@@ -243,6 +301,13 @@ impl Deadline {
     /// Has it driven by the thread that polls it, which is the default, or by the runtime's timer thread. It is disarmed then.
     pub fn with_scope(mut self, scope: TimerScope) -> Self {
         self.sleep = self.sleep.with_scope(scope);
+        self.armed = false;
+        self
+    }
+
+    /// Has it driven by whoever drives `wheel`, that of another runtime. It is disarmed then. As [`Sleep::with_wheel`].
+    pub fn with_wheel(mut self, wheel: TimerHandle) -> Self {
+        self.sleep = self.sleep.with_wheel(wheel);
         self.armed = false;
         self
     }

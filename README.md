@@ -1,6 +1,6 @@
 # Gatotkaca Snap
 
-An async runtime for Rust that compiles fast and has few dependencies: 13 crates on Linux, its own included. It is made for desktop
+An async runtime for Rust that compiles fast and has few dependencies: 12 crates on Linux, its own included. It is made for desktop
 applications, and as a quick development runtime for the Gatotkaca products.
 
 - **Tasks** on a pool of threads or on one thread, blocking calls, local tasks, cancellation tokens, a graceful shutdown.
@@ -321,6 +321,36 @@ Two arguments make an interval panic: a period of zero, given to `interval`, and
 |---|---|---|
 | `Local` | the thread that polls it. If a task computes or blocks there, the timer thread steps in, and the timer is some milliseconds late | `timeout`, `deadline`, and the time limits of sockets |
 | `Global` | a timer thread of the runtime | `sleep`, `interval`, `run_after`, `run_every` |
+
+**Timers of other runtimes.** The timers are those of [`adaptif-gatotkaca-timers`](https://crates.io/crates/adaptif-gatotkaca-timers), re-exported as `timers::shared`. Runtimes that use
+that crate can put timers into each other's wheels:
+
+| Call | Does |
+|---|---|
+| `handle.timer_wheel()` | gives the `TimerHandle` of this runtime's timer thread. Another runtime makes a timer for it, or moves one there with `move_to` |
+| `with_wheel(handle)` on a sleep, timeout, interval or deadline | has it wait in the wheel of another runtime, given by its `TimerHandle` |
+
+```rust
+use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
+use adaptif_gatotkaca_snap::timers::shared::contracts::{Deadline, Timers};
+use adaptif_gatotkaca_snap::{RuntimeConfig, SnapRuntime};
+use std::pin::pin;
+use std::time::Duration;
+
+fn main() -> std::io::Result<()> {
+    let (one, other) = (SnapRuntime::new(&RuntimeConfig::default())?, SnapRuntime::new(&RuntimeConfig::default())?);
+    let theirs = other.handle().timer_wheel().clone();
+    one.block_on(async {
+        // A timer of the shared type: any executor can wait for it.
+        pin!(theirs.timer(Deadline::after(Duration::from_millis(5)))).await?;
+        // One of snap's, in that wheel.
+        one.handle().sleep(Duration::from_millis(5)).with_wheel(theirs).await;
+        Ok(())
+    })
+}
+```
+
+A wheel is only as punctual as whoever drives it. Once its runtime has shut down, a timer in it gives `TimerError::Stopped`, and a sleep of snap's panics, as after the shutdown of its own.
 
 ## Sockets
 
@@ -834,8 +864,7 @@ mostly behind it with twelve. `docs/NOTES.md` in the repository has all figures,
 | `adaptif-gatotkaca-snap` | `.` | the library |
 | `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, on the standard library alone: configuration, socket options, errors |
 | `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
-| `adaptif-gatotkaca-snap-io` | `io/` | the reactor, sockets and signals, adapted from async-io and async-net |
-| `gk-snap-timer` | `timer/` | what drives the timers: each thread its own, a timer thread the rest |
+| `adaptif-gatotkaca-snap-io` | `io/` | the reactor, sockets and signals, adapted from async-io and async-net, and what drives the timers |
 | `tokio` (not on crates.io) | `tokio-shim/` | snap as the runtime under [adaptif-gatotkaca-tokio-shim](https://github.com/csatrio/adaptif-gatotkaca-tokio-shim), which has tokio's API without a runtime |
 
 An application names only the first. It re-exports the second as `contracts`.

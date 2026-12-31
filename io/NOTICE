@@ -5,6 +5,10 @@ Parts of this software are adapted from the smol project, <https://github.com/sm
 
 - This crate is adapted from async-io 2.7.0 (<https://github.com/smol-rs/async-io>) and async-net 2.0.0
   (<https://github.com/smol-rs/async-net>), by Stjepan Glavina and contributors: the reactor, who polls it, the sockets and their readiness.
+- `src/timers/`, in how timers follow their tasks between threads, is adapted from the time driver of monoio-gatotkaca
+  (<https://github.com/csatrio/monoio-gatotkaca>), a fork of Monoio (<https://github.com/bytedance/monoio>), Copyright (c) 2024 Monoio Contributors,
+  "MIT OR Apache-2.0", which has it from tokio (<https://github.com/tokio-rs/tokio>), Copyright (c) 2021 Tokio Contributors, MIT. The wheel is in
+  `adaptif-gatotkaca-timers`, which has a notice of its own. The MIT license notice below is that of these, too.
 
 ===============================================================================
 

@@ -4,19 +4,27 @@ What each tag changed, newest first.
 
 ## Unreleased
 
+### Added
+- Runtimes that use [`adaptif-gatotkaca-timers`](https://crates.io/crates/adaptif-gatotkaca-timers) can put timers into each other's wheels (`docs/QA.md`, R113):
+  `SnapHandle::timer_wheel` gives the wheel of snap's timer thread, and `with_wheel`, on `Sleep`, `Timeout`, `Interval` and `Deadline`, takes that of another runtime. That crate is
+  re-exported as `timers::shared`.
+
 ### Changed
-- The timers are those of [`adaptif-gatotkaca-timers`](https://crates.io/crates/adaptif-gatotkaca-timers), which the Gatotkaca runtimes share (`docs/QA.md`, R112). The interface
-  and the behaviour of the library are the same. One more crate: 13 on Linux.
-- **Breaking, for who names `gk-snap-timer` or `adaptif-gatotkaca-snap-io` itself**: the former has no wheel of its own and no unsafe code any more. `TimerWheel` is that of
-  `adaptif-gatotkaca-timers`, without `notify` and `process`; a `TimerHandle` is made of one with `From`. `Timer` is `Unpin`: `reset` and `disarm` take `&mut self`.
-  `Stopped` is `TimerError::Stopped`, and `Timer::deadline` gives a `Deadline`.
+- The timers are those of `adaptif-gatotkaca-timers`, on the standard library alone. How the timers of the library behave is the same. 12 crates on Linux, as before.
+- `timers::TimerScope` is a type of the library.
+
+### Removed
+- **Breaking:** the crate `gk-snap-timer`. What drove its timers is `adaptif_gatotkaca_snap_io::timers`; its timers, handles and errors are those of `adaptif-gatotkaca-timers`:
+  `Timer` and `TimerHandle` of that crate, `Stopped` is `TimerError::Stopped`, `TimerWheel::process` is `fire_due`, and `TimerScope::Local` is a call of `GlobalTimer::settle` before
+  each poll and reset.
+- **Breaking, in `adaptif-gatotkaca-snap-io`:** `Reactor::with_timers` takes an `Arc<GlobalTimer>`, and `Reactor::timers` gives it.
 
 ### Fixed
-- `gk-snap-timer`: a thread that ended with a leaked `LocalDriver` left who waited for its timers asleep. They are woken now
+- A thread that ended with a leaked `LocalDriver` left who waited for its timers asleep. They are woken now
   (`a_thread_that_ends_with_a_leaked_guard_wakes_who_waits_for_its_timers`). Nothing of snap leaks one.
 
 ### Tests
-- `timer/tests/wheel.rs` is gone with the wheel: its tests are in the repository of `adaptif-gatotkaca-timers`. `just miri` covers `task` alone.
+- The tests of the wheel are in the repository of `adaptif-gatotkaca-timers`; those of what drives it are in `io/tests/reactor/`. `just miri` covers `task` alone.
 
 ## [0.2.2] - 2026-12-30
 
@@ -216,7 +224,8 @@ The first release: `adaptif-gatotkaca-snap`, with its crates `-contracts`, `-tas
 
 ## Retired decisions
 
-- Retired: R95 (`gk-snap-timer` is the timer wheel of monoio-gatotkaca, with unsafe code), by the user's decision of 2026-12-31; R112 is in its place.
+- Retired: R95 (`gk-snap-timer` is the timer wheel of monoio-gatotkaca, with unsafe code), by the user's decision of 2026-12-31; R113 is in its place.
+- Retired: R112 (the crate `gk-snap-timer` drives the timers of `adaptif-gatotkaca-timers`), by the user's decision of the same day; R113 is in its place.
 - Retired: R36 (`just check-msrv` before a phase ends), and with it the same rule for `just check-cross`, by the user's decision of 2026-12-30: other systems are a bonus (`AGENTS.md`,
   rule 7). The recipes stay, for whoever wants them.
 - Retired: R91 (applications patch `adaptif-gatotkaca-snap` to the tag of the shim, too), by the user's decision of 2026-12-29; R105 is in its place.

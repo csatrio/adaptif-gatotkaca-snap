@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::future::Future;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
@@ -22,6 +22,8 @@ use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, Ga
 use adaptif_gatotkaca_snap::contracts::task::{Spawn, TaskHandle};
 use adaptif_gatotkaca_snap::net::{SocketOptions, UdpSocket};
 use adaptif_gatotkaca_snap::timers::TimerScope;
+use adaptif_gatotkaca_snap::timers::shared::contracts::{Deadline, TimerDrive, TimerError, Timers};
+use adaptif_gatotkaca_snap::timers::shared::{TimerHandle, TimerWheel};
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapHandle, SnapNet, SnapRuntime, task_local};
 
 /// What the interface hands out.
@@ -293,19 +295,31 @@ impl Wake for WokenOn {
 }
 
 /// Polls `timer` once in a task, and returns the thread that wakes it.
-fn who_wakes(rt: &SnapRuntime, mut timer: impl Future + Unpin + Send + 'static) -> String {
+fn who_wakes(rt: &SnapRuntime, timer: impl Future + Unpin + Send + 'static) -> String {
+    try_who_wakes(rt, timer).expect("a timer that is still to come")
+}
+
+/// As [`who_wakes`], again with a new timer if the machine is so busy that the time had come before the first poll.
+fn who_wakes_one_of<F: Future + Unpin + Send + 'static>(rt: &SnapRuntime, make: impl Fn() -> F) -> String {
+    (0..50).find_map(|_| try_who_wakes(rt, make())).expect("a timer that is still to come")
+}
+
+/// `None` if it is ready at once.
+fn try_who_wakes(rt: &SnapRuntime, mut timer: impl Future + Unpin + Send + 'static) -> Option<String> {
     let woken = Arc::new(WokenOn::default());
     let waker = Waker::from(woken.clone());
     let handle = rt.handle();
     rt.block_on(rt.handle().spawn(async move {
-        assert!(std::pin::Pin::new(&mut timer).poll(&mut Context::from_waker(&waker)).is_pending());
+        if std::pin::Pin::new(&mut timer).poll(&mut Context::from_waker(&waker)).is_ready() {
+            return None;
+        }
         // It stays alive in this task, which something else wakes, on the thread that is asked for.
         let start = Instant::now();
         while woken.0.lock().unwrap().is_none() {
             assert!(start.elapsed() < Duration::from_secs(10), "nobody was woken");
             adaptif_gatotkaca_runtime::runtime::GatotkacaRuntimeHandle::yield_now(&handle).await;
         }
-        woken.0.lock().unwrap().take().unwrap()
+        woken.0.lock().unwrap().take()
     }))
     .unwrap()
 }
@@ -662,4 +676,113 @@ fn a_scope_may_be_dropped_where_its_value_cannot_be_set() {
     let seen = seen.lock().unwrap();
     assert_eq!(seen[..2], [Some("free".to_owned()), Some("outer".to_owned())]);
     assert_eq!(seen.len(), 3);
+}
+
+/// Another runtime's timers: a wheel of the shared crate, and a thread that is its engine.
+struct OtherEngine {
+    wheel: TimerHandle,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl OtherEngine {
+    fn start() -> Self {
+        struct Unpark(std::thread::Thread);
+        impl Wake for Unpark {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+        let wheel = TimerWheel::new(Instant::now());
+        let (handle, stop) = (wheel.handle(), Arc::new(AtomicBool::new(false)));
+        let stopped = stop.clone();
+        let run = move || {
+            let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+            while !stopped.load(Ordering::SeqCst) {
+                match wheel.poll_timers(Instant::now(), &waker).unwrap() {
+                    Some(next) => std::thread::park_timeout(next.saturating_duration_since(Instant::now())),
+                    None => std::thread::park(),
+                }
+            }
+        };
+        let thread = std::thread::Builder::new().name("other-engine".into()).spawn(run).unwrap();
+        Self { wheel: handle, stop, thread: Some(thread) }
+    }
+}
+
+impl Drop for OtherEngine {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let thread = self.thread.take().unwrap();
+        thread.thread().unpark();
+        thread.join().unwrap();
+    }
+}
+
+/// Every timer of snap's can wait in the wheel of another runtime, and goes back to ours.
+#[test]
+fn timers_of_snap_wait_in_the_wheel_of_another_runtime() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let (handle, other) = (rt.handle(), OtherEngine::start());
+    let time = Duration::from_millis(10);
+    let wheel = || other.wheel.clone();
+    let there = "other-engine";
+    assert_eq!(who_wakes_one_of(&rt, || handle.sleep(time).with_wheel(wheel())), there);
+    assert_eq!(who_wakes_one_of(&rt, || handle.sleep(time).with_scope(TimerScope::Local).with_wheel(wheel())), there);
+    assert_eq!(who_wakes_one_of(&rt, || handle.timeout(time, std::future::pending::<()>()).with_wheel(wheel())), there);
+    assert_eq!(who_wakes_one_of(&rt, || handle.sleep(time).with_wheel(wheel()).with_scope(TimerScope::Global)), "snap-timer");
+    let second_tick = || {
+        let mut ticks = handle.interval(time).with_wheel(wheel());
+        // The first one is at once.
+        rt.block_on(ticks.tick());
+        Box::pin(async move { ticks.tick().await })
+    };
+    assert_eq!(who_wakes_one_of(&rt, second_tick), there);
+    let armed = || {
+        let mut deadline = Box::pin(handle.deadline().with_wheel(wheel()));
+        deadline.as_mut().arm(time);
+        std::future::poll_fn(move |cx| deadline.as_mut().poll_expired(cx))
+    };
+    assert_eq!(who_wakes_one_of(&rt, armed), there);
+}
+
+/// A timer of the shared crate, made by who knows nothing of snap, waits in snap's wheel, moves between the runtimes and back, and hears of the end.
+#[test]
+fn timers_of_another_runtime_wait_in_the_wheel_of_snap() {
+    let rt = SnapRuntime::new(&config(1)).unwrap();
+    let other = OtherEngine::start();
+    let after = |millis| Deadline::after(Duration::from_millis(millis));
+    let ours = rt.handle().timer_wheel().clone();
+    assert_eq!(who_wakes_one_of(&rt, || Box::pin(ours.timer(after(10)))), "snap-timer");
+
+    // On a thread of nobody's, with a waker of its own.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let woken = Waker::from(Arc::new(Told(sender)));
+    let mut cx = Context::from_waker(&woken);
+    let mut timer = Box::pin(ours.timer(after(60_000)));
+    assert!(timer.as_mut().poll(&mut cx).is_pending());
+    timer.as_mut().move_to(other.wheel.clone());
+    timer.as_mut().reset(after(10));
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(10)).unwrap(), "other-engine");
+    timer.as_mut().move_to(ours);
+    timer.as_mut().reset(after(10));
+    if timer.as_mut().poll(&mut cx).is_pending() {
+        assert_eq!(receiver.recv_timeout(Duration::from_secs(10)).unwrap(), "snap-timer");
+    }
+    assert_eq!(timer.as_mut().poll(&mut cx), Poll::Ready(Ok(())));
+
+    timer.as_mut().reset(Deadline::Never);
+    assert!(timer.as_mut().poll(&mut cx).is_pending());
+    drop(rt);
+    receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(timer.as_mut().poll(&mut cx), Poll::Ready(Err(TimerError::Stopped)));
+}
+
+/// Tells which thread woke it.
+struct Told(std::sync::mpsc::Sender<String>);
+
+impl Wake for Told {
+    fn wake(self: Arc<Self>) {
+        self.0.send(std::thread::current().name().unwrap_or_default().into()).unwrap();
+    }
 }

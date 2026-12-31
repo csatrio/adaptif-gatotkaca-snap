@@ -28,7 +28,6 @@ dependencies = [
  "adaptif-gatotkaca-snap-task",
  "adaptif-gatotkaca-threadpool",
  "adaptif-gatotkaca-threadpool-interface",
- "gk-snap-timer",
 ]
 
 [[package]]
@@ -41,7 +40,7 @@ version = "0.2.2"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap-contracts",
- "gk-snap-timer",
+ "adaptif-gatotkaca-timers",
  "libc",
  "mio",
  "windows-sys 0.61.2",
@@ -503,14 +502,6 @@ dependencies = [
  "r-efi",
  "rand_core",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "gk-snap-timer"
-version = "0.2.2"
-dependencies = [
- "adaptif-gatotkaca-timers",
- "mio",
 ]
 
 [[package]]
@@ -1045,7 +1036,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1220,7 +1211,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

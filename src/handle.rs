@@ -8,6 +8,7 @@ use std::task::{Context, Poll};
 
 use adaptif_gatotkaca_snap_contracts::task::{JoinError, Spawn, TaskHandle};
 use adaptif_gatotkaca_snap_io::Reactor;
+use adaptif_gatotkaca_snap_io::timers::shared::TimerHandle;
 use adaptif_gatotkaca_snap_task as task;
 
 use crate::cancellation::CancellationToken;
@@ -38,6 +39,12 @@ impl SnapHandle {
     /// What watches this runtime's sockets and timers: for sockets made with [`Async`](adaptif_gatotkaca_snap_io::Async) directly.
     pub fn reactor(&self) -> &Arc<Reactor> {
         &self.executor.reactor
+    }
+
+    /// The wheel of this runtime's timer thread, for timers of other runtimes: whoever has it makes a [`Timer`](crate::timers::shared::Timer) for it, or moves one
+    /// there, and waits for that on any thread. It is ready with an error once this runtime has shut down.
+    pub fn timer_wheel(&self) -> &TimerHandle {
+        self.executor.timer.handle()
     }
 
     /// A number of its own for each runtime of the process.
