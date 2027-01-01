@@ -68,10 +68,6 @@ categories = ["asynchronous", "concurrency", "network-programming"]
 # compiles them, and without them the download is smaller. `cargo test` therefore needs the repository, not the package.
 include = ["/src/**/*.rs", "/README.md", "/PARITY.md", "/NOTICE", "/LICENSE-*"]
 
-# Its tests are in `tests/`. Without this cargo builds and starts an empty run for the library (`just check-tests` sees that it stays empty).
-[lib]
-test = false
-
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true
 gatotkaca-snap-contracts.workspace = true

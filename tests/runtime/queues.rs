@@ -1,12 +1,10 @@
-//! The queues of the executor: lanes, the shared queue and the workers that sleep.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::task::{Wake, Waker};
 
 use gatotkaca_snap_core::task::{self as task, Runnable, Schedule};
 
-use adaptif_gatotkaca_snap::testing::{Queues, SHARED_EVERY, Search};
+use crate::queues::{Queues, SHARED_EVERY, Search};
 
 /// The tasks of this test are never polled.
 struct Nowhere;

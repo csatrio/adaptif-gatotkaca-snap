@@ -49,7 +49,7 @@ The member crates have new names, and two of them are gone (`docs/QA.md`, R115, 
   reaches the future and the awaiter's waker through `sync::UnsafeCell::access`, whose answer lives as long as the access. `Schedule` and the spawn functions are in `api.rs`.
   No interface and no behaviour changed.
 - Snap's build on Linux has 11 crates, itself and its members included: one fewer, since the task is a module of core as the timer is.
-- The library's tests are modules of `tests/runtime/` now (`cancellation`, `executor`, `queues`), not `src/tests/` and `src/tests.rs`; its `[lib]` has `test = false`, and its doctests stay. What those tests use that is not public is the hidden module `testing` (`docs/QA.md`, R121).
+- The library's tests are modules of `tests/runtime/` now, named by `src/tests.rs` and compiled into its test target under `cfg(test)`; `src/tests.rs` holds no tests, the hooks in the library stay under `cfg(test)`, and `tests/runtime/` has no `main.rs` (`docs/QA.md`, R121).
 
 ## [0.3.0] - 2027-01-01
 

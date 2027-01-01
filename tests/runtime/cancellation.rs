@@ -1,13 +1,10 @@
-//! The cancellation token.
-
 use std::future::Future;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 
-use adaptif_gatotkaca_snap::CancellationToken;
-use adaptif_gatotkaca_snap::testing;
+use crate::CancellationToken;
 
 #[derive(Default)]
 struct Wakes(AtomicUsize);
@@ -67,7 +64,7 @@ fn children_that_are_gone_do_not_pile_up() {
     for _ in 0..10_000 {
         drop(token.child_token());
     }
-    assert!(testing::children(&token) < 16, "{}", testing::children(&token));
+    assert!(token.children() < 16, "{}", token.children());
     token.cancel();
     assert!(kept.is_cancelled());
 }

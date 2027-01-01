@@ -47,10 +47,11 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `gatotkaca-snap-core/`: the reactor, sockets and signals; its module `timer` (`src/timer/`), what drives the timers of `adaptif-gatotkaca-timers`: each thread its own, a timer thread
   the rest (user, 2027-01-01: `docs/QA.md`, R116); and its module `task` (`src/task/`), the task, adapted from async-task, with its unsafe code. Rules: `gatotkaca-snap-core/AGENTS.md`.
 - `src/net/`: the sockets, a file for each kind. A method named as in std gets a step in `tests/runtime/as_std/scenarios.rs`, which runs on std and on snap.
-- `tests/runtime/`, `gatotkaca-snap-core/tests/reactor/`, `gatotkaca-snap-core/tests/timer/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
-  needs a process of its own gets a binary of its own: `gatotkaca-snap-core/tests/signals/`, with a module for each system (`unix`, `windows`), of which only that of the system is compiled.
-  `gatotkaca-snap-core/tests/task.rs` tests the task. `contracts`, `core` and the library have no tests in `src/`; those of the library are modules of
-  `tests/runtime/` (`cancellation`, `executor`, `queues`), and reach what is not public through the hidden module `testing` (`src/testing.rs`).
+- `tests/runtime/`: the library's tests, a module per subject, compiled as modules of its own test target by `src/tests.rs` under `cfg(test)` (there is no `main.rs`; a
+  new test file is named in `src/tests.rs`). `gatotkaca-snap-core/tests/reactor/` and `gatotkaca-snap-core/tests/timer/`: one test binary each, a module per subject;
+  a new test file is named in its `main.rs`. A test that needs a process of its own gets a binary of its own: `gatotkaca-snap-core/tests/signals/`, with a module for
+  each system (`unix`, `windows`), of which only that of the system is compiled. `gatotkaca-snap-core/tests/task.rs` tests the task. `contracts`, `core` and the library
+  have no tests in `src/`; `src/tests.rs` only names those modules, and the hooks that the tests use in the library are under `cfg(test)`.
 - `tokio-shim/`: the package `tokio`: snap as the runtime under `adaptif-gatotkaca-tokio-shim`, the part of tokio's API that `gatotkaca-web` and
   `reqwest` and `salvo` need. That crate is `core/` of `~/rust-dev/adaptif-gatotkaca-tokio-shim`, and knows nothing of snap. Rules: `tokio-shim/AGENTS.md`.
 - `web-tests/`: tests against other projects, a workspace of its own, and `reqwest/` and `salvo/` in it two others, on the shim. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.

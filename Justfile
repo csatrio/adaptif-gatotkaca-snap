@@ -58,15 +58,17 @@ check-errors:
     [[ -z "$found" ]] || { echo "FAIL  use an error of contracts::error:"; echo "$found"; exit 1; }
 
 # That no test is left out in silence: `contracts` and `core` have `test = false`, so a test or an example in their sources would not
-# run, and a file beside a `main.rs` in `tests/` is only a test if that names it.
+# run; a file beside a `main.rs` in `tests/` is only a test if that names it; and the library's files in `tests/runtime/` are modules of
+# its test target only if `src/tests.rs` names them.
 check-tests:
     @found="$(grep -rnE '#\[test\]|cfg\(test\)|^ *//[/!] *```' gatotkaca-snap-contracts/src gatotkaca-snap-core/src || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  tests of these crates go in tests/:"; echo "$found"; exit 1; }
-    @found="$(grep -rnE '#\[test\]|cfg\(test\)' src || true)"; \
+    @found="$(grep -rnE '#\[test\]' src || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  tests of the library go in tests/:"; echo "$found"; exit 1; }
-    @for main in tests/*/main.rs */tests/*/main.rs; do for file in "${main%main.rs}"*.rs; do name="$(basename "$file" .rs)"; \
+    @for main in tests/*/main.rs */tests/*/main.rs; do [[ -f "$main" ]] || continue; for file in "${main%main.rs}"*.rs; do name="$(basename "$file" .rs)"; \
         [[ "$name" == main ]] || grep -qx "mod $name;" "$main" || { echo "FAIL  $main does not name $file"; exit 1; }; \
     done; done
+    @for file in tests/runtime/*.rs; do grep -q "\"../$file\"" src/tests.rs || { echo "FAIL  src/tests.rs does not name $file"; exit 1; }; done
 
 test-rust:
     cargo test -q --workspace --all-features

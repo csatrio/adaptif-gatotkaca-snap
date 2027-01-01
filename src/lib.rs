@@ -7,6 +7,10 @@
 #[doc = include_str!("../README.md")]
 struct Readme;
 
+/// The tests name the crate as its users do.
+#[cfg(test)]
+extern crate self as adaptif_gatotkaca_snap;
+
 mod block_on;
 pub mod budget;
 mod cancellation;
@@ -21,8 +25,8 @@ mod queues;
 mod runtime;
 mod sync;
 mod task_local;
-#[doc(hidden)]
-pub mod testing;
+#[cfg(test)]
+mod tests;
 pub mod timers;
 
 pub use gatotkaca_snap_contracts as contracts;

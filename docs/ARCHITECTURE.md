@@ -108,7 +108,8 @@ stubs for signals and timers; `core/` joins them under the crate name for `execu
 atomics, locks, thread-locals, clock and map from `src/primitives.rs`. It runs them on the task and the reactor of the other model crates, and on a thread pool of its own.
 `just loom` runs the models of two threads, `just loom full` those of three parties too.
 
-Build and test: `just build`, `just test`, `just miri`, `just loom`, `just stress`. `tests/runtime/interface.rs` holds
+Build and test: `just build`, `just test`, `just miri`, `just loom`, `just stress`. The library's tests are modules of `tests/runtime/`, named in
+`src/tests.rs` and compiled into its test target under `cfg(test)`. `tests/runtime/interface.rs` holds
 the interface crate's own behaviour tests, `tests/runtime/snap.rs` what snap promises beyond them. `tests/runtime/as_std.rs` runs the same scenarios on the sockets
 of std and on ours and compares what they saw (`SHOW=1` with `--nocapture` prints it); `tests/runtime/sockets.rs` has what that cannot see;
 `tests/runtime/executor.rs`, `queues.rs` and `cancellation.rs` test the executor, its queues and the cancellation token.
