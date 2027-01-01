@@ -1,6 +1,7 @@
 [package]
 name = "gatotkaca-snap-io"
 description = "The reactor of Gatotkaca Snap: sockets and signals, polled by whoever waits, and who drives its timers. Adapted from async-io, on `mio`."
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

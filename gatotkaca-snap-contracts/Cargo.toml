@@ -1,6 +1,7 @@
 [package]
 name = "gatotkaca-snap-contracts"
 description = "Structs and traits shared by the crates of Gatotkaca Snap. Standard library only."
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

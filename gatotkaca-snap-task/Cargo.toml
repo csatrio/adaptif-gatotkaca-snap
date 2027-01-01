@@ -1,6 +1,7 @@
 [package]
 name = "gatotkaca-snap-task"
 description = "The task of Gatotkaca Snap: a future, its state and its output in one allocation. Adapted from async-task."
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

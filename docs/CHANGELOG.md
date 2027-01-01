@@ -9,6 +9,7 @@ The member crates have new names, and one of them is gone (`docs/QA.md`, R115, R
 The package `tokio` is 1.55.1+snap.7.
 
 ### Added
+- A short `README.md` for each of the three member crates: `gatotkaca-snap-contracts`, `gatotkaca-snap-io` and `gatotkaca-snap-task`.
 - `loom-models/`, and `just loom`: loom models of `gatotkaca-snap-task`, of the reactor of `gatotkaca-snap-io` (`docs/QA.md`, R117) and of the executor (`docs/QA.md`, R118).
   91 models, each a race of two or three operations in every order: waking, joining and cancelling a task; waiting for a source against its events, its removal and the end of
   the reactor; a `Parker` against what wakes it; the queues and the list of workers that sleep; the cancellation token; a whole executor on threads of loom, with the shipped
