@@ -16,7 +16,7 @@ default:
 fmt: fmt-rust fmt-shell
 
 # Format check, lint and dependency rule. Writes no source.
-check: check-rust check-contracts check-errors check-tests check-shim check-shell
+check: check-rust check-contracts check-errors check-tests check-systems check-shim check-shell
     @if [ -e .github/workflows ]; then echo 'AGENTS.md rule 14: no CI workflow in this repository' >&2; exit 1; fi
 
 # Tests.
@@ -45,6 +45,14 @@ check-contracts:
     test "$(cargo tree -q -p gatotkaca-snap-contracts --edges normal,build,dev --target all --prefix none | wc -l)" -eq 1
 
 # That an error of snap's own is a constant of `contracts::error`: `io::Error::new` and `other` allocate, and those need nobody's.
+# That a build on unix takes nothing of Windows (docs/QA.md, R119): no crate of it in the tree of Linux, and no test binary that is a
+# whole file for Windows, which unix would build and start empty.
+check-systems:
+    @found="$(cargo tree -q --workspace -e normal,build,dev --target x86_64-unknown-linux-gnu --prefix none | grep -iE '^(windows|winapi)' | sort -u || true)"; \
+    [[ -z "$found" ]] || { echo "FAIL  crates of Windows in a build for Linux: put them under [target.'cfg(windows)'.dependencies]:"; echo "$found"; exit 1; }
+    @found="$(grep -lE '^#!\[cfg\(windows\)\]' tests/*.rs */tests/*.rs 2>/dev/null || true)"; \
+    [[ -z "$found" ]] || { echo "FAIL  a test binary for one system alone: make it a module of one that each system has (gatotkaca-snap-io/tests/signals/):"; echo "$found"; exit 1; }
+
 check-errors:
     @found="$(grep -rnE '\bError::(new|other)\b' gatotkaca-snap-contracts/src gatotkaca-snap-io/src src gatotkaca-snap-task/src || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  use an error of contracts::error:"; echo "$found"; exit 1; }

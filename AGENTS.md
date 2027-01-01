@@ -49,7 +49,7 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
   (user, 2027-01-01: `docs/QA.md`, R116). Rules: `gatotkaca-snap-io/AGENTS.md`.
 - `src/net/`: the sockets, a file for each kind. A method named as in std gets a step in `tests/runtime/as_std/scenarios.rs`, which runs on std and on snap.
 - `tests/runtime/`, `gatotkaca-snap-io/tests/reactor/`, `gatotkaca-snap-io/tests/timer/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
-  needs a process of its own (`gatotkaca-snap-io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io` and `task` have no tests in `src/`.
+  needs a process of its own gets a binary of its own: `gatotkaca-snap-io/tests/signals/`, with a module for each system (`unix`, `windows`), of which only that of the system is compiled. `contracts`, `io` and `task` have no tests in `src/`.
 - `tokio-shim/`: the package `tokio`: snap as the runtime under `adaptif-gatotkaca-tokio-shim`, the part of tokio's API that `gatotkaca-web` and
   `reqwest` and `salvo` need. That crate is `core/` of `~/rust-dev/adaptif-gatotkaca-tokio-shim`, and knows nothing of snap. Rules: `tokio-shim/AGENTS.md`.
 - `web-tests/`: tests against other projects, a workspace of its own, and `reqwest/` and `salvo/` in it two others, on the shim. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.
@@ -188,6 +188,8 @@ User decisions (2026-12-26) unless marked otherwise.
 6. **Versions are declared once**, in `[workspace.dependencies]`.
 7. **Linux is what counts** (user, 2026-12-30). That it works on Windows, macOS and FreeBSD is a bonus: code for them stays, but no phase, bug hunt or release waits
    for a check there. The same goes for the oldest Rust: `rust-version` is 1.89, the runtime interface's, and nothing checks it.
+   A build on unix takes nothing of Windows (user, 2027-01-01: `docs/QA.md`, R119): its crates under `[target.'cfg(windows)'.dependencies]`, its code under `#[cfg(windows)]`, and no test
+   binary for it alone. `just check` looks.
 8. Run `just verify` before saying work is done, and report its real result.
 9. **Commit at the end of every phase** of a plan (user, 2026-12-26), so changes are easy to follow: one phase, one commit,
    with `just verify` passing. Other commits, tags and pushes only when asked. Add the `docs/CHANGELOG.md` entry before any

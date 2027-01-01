@@ -10,6 +10,10 @@ What each tag changed, newest first.
 - The module forbids unsafe code itself, as the crate did. Its tests are `gatotkaca-snap-io/tests/timer/`, its notice is in `gatotkaca-snap-io/NOTICE`, and its rows of parity
   are in `PARITY.md`, "Who drives the timers".
 
+### Changed
+- A build on unix compiles nothing of Windows (`docs/QA.md`, R119). The crates and the sources were gated already; the test of Ctrl-C was a file of its own, which Linux built
+  and started empty. It is the module `windows` of `gatotkaca-snap-io/tests/signals/` now, beside `unix`, and `just check-systems` keeps it so.
+
 ### Added
 - `loom-models/`, and `just loom`: loom models of `gatotkaca-snap-task` and of the reactor of `gatotkaca-snap-io` (`docs/QA.md`, R117). 41 of them, each a race of two or three
   operations in every order: waking, joining and cancelling a task; waiting for a source against its events, its removal and the end of the reactor; a `Parker` against what

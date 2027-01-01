@@ -1,6 +1,4 @@
 //! Signals reach every listener. A process of its own, and one test: signals are for the whole process.
-#![cfg(unix)]
-#![allow(clippy::expect_used, reason = "in a test, a missing value is the failure")]
 
 use std::pin::Pin;
 use std::process::Command;

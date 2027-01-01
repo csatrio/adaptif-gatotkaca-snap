@@ -1,6 +1,4 @@
 //! Ctrl-C reaches a listener. A process of its own, and one test: the event is for every process of a console.
-#![cfg(windows)]
-#![allow(clippy::expect_used, reason = "in a test, a missing value is the failure")]
 
 use std::os::windows::process::CommandExt;
 use std::pin::Pin;
@@ -26,7 +24,7 @@ fn ctrl_c_reaches_a_listener() {
         std::process::exit(i32::from(child() != Some(true)));
     }
     let mut child = Command::new(std::env::current_exe().expect("this executable"))
-        .args(["--exact", "ctrl_c_reaches_a_listener", "--nocapture"])
+        .args(["--exact", "windows::ctrl_c_reaches_a_listener", "--nocapture"])
         .env(CHILD, "1")
         .creation_flags(CREATE_NEW_CONSOLE)
         .spawn()

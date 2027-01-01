@@ -217,7 +217,7 @@ does not have. In the list of macOS only, and for no `cfg` of `gatotkaca-web`: t
 from that day on (R60). `just verify` does not run there: its scripts are for unix.
 
 Tested on 2026-12-27 at commit `3cd8c3c`, the Windows work with `main` (`68ccac7`) merged in. `cargo test --workspace --all-features`
-passed ten times in a row, 202 tests each time, none ignored; 10.6 to 12.4 s a run with everything built. `gatotkaca-snap-io/tests/signals_windows.rs`
+passed ten times in a row, 202 tests each time, none ignored; 10.6 to 12.4 s a run with everything built. `gatotkaca-snap-io/tests/signals/windows.rs`
 alone passed twenty times in a row, and clippy passes for all targets with `-D warnings`.
 
 | Test binary | Tests |
@@ -226,8 +226,8 @@ alone passed twenty times in a row, and clippy passes for all targets with `-D w
 | `tests/runtime` | 94 |
 | `gatotkaca-snap-contracts/tests/spawn.rs` | 2 |
 | `gatotkaca-snap-io/tests/reactor` | 21 |
-| `gatotkaca-snap-io/tests/signals.rs`, unix only | 0 |
-| `gatotkaca-snap-io/tests/signals_windows.rs` | 1 |
+| `gatotkaca-snap-io/tests/signals/unix.rs`, unix only | 0 |
+| `gatotkaca-snap-io/tests/signals/windows.rs` | 1 |
 | `gatotkaca-snap-task/tests/task.rs` | 26 |
 | `tokio-shim`, unit tests | 11 |
 | `tokio-shim/tests/shim.rs` | 12 |
@@ -235,7 +235,7 @@ alone passed twenty times in a row, and clippy passes for all targets with `-D w
 
 Before the merge (`764853d`) it was 201: `generic_code_spawns_through_the_contract` of `tests/runtime` is new, and none is gone.
 
-What does not run on Windows: the tests under `cfg(unix)` (all of `gatotkaca-snap-io/tests/signals.rs` and `gatotkaca-snap-io/tests/reactor/readiness.rs`, those of
+What does not run on Windows: the tests under `cfg(unix)` (all of `gatotkaca-snap-io/tests/signals/unix.rs` and `gatotkaca-snap-io/tests/reactor/readiness.rs`, those of
 Unix sockets, `reuse_port`, the hangup signal and a socket registered twice, and the shim's test of a datagram socket's readiness), the
 bash suites, and the suites of `gatotkaca-web`.
 
