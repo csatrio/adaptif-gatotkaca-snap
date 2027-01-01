@@ -11,9 +11,9 @@ use std::task::{Context, Poll, ready};
 use adaptif_gatotkaca_runtime::net::{GatotkacaAsyncWrite, GatotkacaNet};
 use adaptif_gatotkaca_snap::contracts::socket::SocketOptions;
 use adaptif_gatotkaca_snap::{SnapNet, net};
-use adaptif_gatotkaca_snap_io::{ApplyOptions, Async, Ready, bind_tcp};
 use adaptif_gatotkaca_tokio_shim::backend::{Direction, NetImpl, TcpListenerImpl, TcpOption, TcpStreamImpl, UdpSocketImpl};
 use adaptif_gatotkaca_tokio_shim::io::{AsyncRead, AsyncWrite, ReadBuf};
+use gatotkaca_snap_io::{ApplyOptions, Async, Ready, bind_tcp};
 
 use crate::Backend;
 
@@ -100,7 +100,7 @@ impl NetImpl for Backend {
 
     fn open_tcp(v4: bool) -> io::Result<std::net::TcpStream> {
         let family = if v4 { SocketAddr::from(([0; 4], 0)) } else { SocketAddr::from(([0; 16], 0)) };
-        adaptif_gatotkaca_snap_io::open_tcp(family, &SocketOptions::new())
+        gatotkaca_snap_io::open_tcp(family, &SocketOptions::new())
     }
 
     async fn connect_tcp_socket(&self, socket: std::net::TcpStream, addr: SocketAddr) -> io::Result<Tcp> {
@@ -246,7 +246,7 @@ impl UdpSocketImpl for Udp {
 
     #[cfg(feature = "io-util")]
     fn recv_buf(socket: &std::net::UdpSocket, buf: &mut impl adaptif_gatotkaca_runtime::bytes::BufMut) -> io::Result<usize> {
-        adaptif_gatotkaca_snap_io::recv_buf(socket, buf)
+        gatotkaca_snap_io::recv_buf(socket, buf)
     }
 
     #[cfg(feature = "io-util")]
@@ -254,7 +254,7 @@ impl UdpSocketImpl for Udp {
         socket: &std::net::UdpSocket,
         buf: &mut impl adaptif_gatotkaca_runtime::bytes::BufMut,
     ) -> io::Result<(usize, SocketAddr)> {
-        adaptif_gatotkaca_snap_io::recv_buf_from(socket, buf)
+        gatotkaca_snap_io::recv_buf_from(socket, buf)
     }
 }
 

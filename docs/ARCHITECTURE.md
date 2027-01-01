@@ -11,7 +11,7 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 - Each of these threads has a timer wheel of its own for local timers: timeouts and deadlines, which mostly bound an operation of a socket. It
   waits no longer than until the first, and looks after each task. A local timer moves to the thread that polls it next. If a thread
   blocks in place or ends, the tasks that wait for its timers are woken and register them elsewhere.
-  If it does not come back from a poll, `snap-timer` fires its timers 2 ms after their time (`timer/src/watch.rs`; R110).
+  If it does not come back from a poll, `snap-timer` fires its timers 2 ms after their time (`gatotkaca-snap-timer/src/watch.rs`; R110).
 - `snap-timer`, one thread for each runtime: the same wheel for global timers, which are sleeps, intervals and timed callbacks. It waits in
   mio's poll, on a poller of its own.
 - `snap-task`, a `GkThreadPool`: polls tasks. `workers` long jobs of it, one for each CPU by default, started with the first task, each take a task, poll
@@ -54,7 +54,7 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
   `try_clone` shares them, as the system does. A limit is a local timer, set when the call first has to wait. When it is over the call is tried once more, so
   the error is the system's own.
 - The poll calls of the interface do not look at the modes: they keep their `Ready` between polls and nobody can tell when such a call began.
-- What is made with options takes the steps of std's `bind` itself, in `io/src/connect.rs`, with the options in between; without any it is std's `bind`.
+- What is made with options takes the steps of std's `bind` itself, in `gatotkaca-snap-io/src/connect.rs`, with the options in between; without any it is std's `bind`.
 - A Unix socket whose peer or listener is full can be told nothing by the system: `Pauses` tries again after 1, 2, 4 and then every 8 ms.
 
 ## Modules
@@ -76,11 +76,11 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 
 ## Crates
 
-- `task/`: what an executor is built from. `spawn` gives a `Runnable` (one poll) and a `JoinHandle`; a `Schedule` receives the task
+- `gatotkaca-snap-task/`: what an executor is built from. `spawn` gives a `Runnable` (one poll) and a `JoinHandle`; a `Schedule` receives the task
   whenever it is woken, and is told when its future is gone.
-- `io/`: the reactor, and the `Parker` with which a thread waits and polls it, adapted from async-io on `mio`: `Async` sockets, signals, and the interface's
+- `gatotkaca-snap-io/`: the reactor, and the `Parker` with which a thread waits and polls it, adapted from async-io on `mio`: `Async` sockets, signals, and the interface's
   readiness. Only `poller.rs` and `sys.rs` know `mio`. It starts no thread.
-- `timer/`: `gk-snap-timer`, what drives the timer wheels of `adaptif-gatotkaca-timers`, which have no thread or clock: `local`, the wheel of a
+- `gatotkaca-snap-timer/`: `gatotkaca-snap-timer`, what drives the timer wheels of `adaptif-gatotkaca-timers`, which have no thread or clock: `local`, the wheel of a
   thread; `TimerThread`, which owns the other wheel, and `GlobalTimer`, its name and a `TimerGlobal` (`LocalDriver`, the guard of a polling thread, is a `TimerLocal`); `watch`, how that thread helps the others. The timers are of the types of that crate alone, so another runtime can put its
   own into the wheel of `TimerThread` (`SnapHandle::timer_wheel`), and `Sleep` and the like can wait in that of another runtime (`with_wheel`).
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. The API is in `adaptif-gatotkaca-tokio-shim`, a crate of a repository of its own that
@@ -92,7 +92,7 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
   application ──> tokio (tokio-shim/) ──> adaptif-gatotkaca-tokio-shim ──> bytes, pin-project-lite
        └──────────────────┴─────────────> adaptif-gatotkaca-snap
   ```
-- `contracts/`: `config` with `RuntimeConfig`; `error` with `SnapError`, every error of snap's own; `socket` with `SocketOptions`, which is data; `task` with `JoinError`, `TaskHandle`, `Spawn`.
+- `gatotkaca-snap-contracts/`: `config` with `RuntimeConfig`; `error` with `SnapError`, every error of snap's own; `socket` with `SocketOptions`, which is data; `task` with `JoinError`, `TaskHandle`, `Spawn`.
 
 `web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
 `just test-reqwest` sends requests of `reqwest`, on the shim, to a server of std's; `web-tests/reqwest/` is a workspace of its own for it. `just test-salvo` compiles `salvo` with every

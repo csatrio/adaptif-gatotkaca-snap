@@ -11,8 +11,8 @@ edition = "2024"
 publish = false
 
 [dev-dependencies]
-adaptif-gatotkaca-snap-contracts = { path = "../contracts" }
-adaptif-gatotkaca-snap-io = { path = "../io" }
+gatotkaca-snap-contracts = { path = "../gatotkaca-snap-contracts" }
+gatotkaca-snap-io = { path = "../gatotkaca-snap-io" }
 # The originals that `io` follows (`tests/smol_parity.rs`).
 async-io = "2.7.0"
 async-net = "2.0.0"

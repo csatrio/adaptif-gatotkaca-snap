@@ -12,15 +12,15 @@ use adaptif_gatotkaca_runtime::bytes::{BufMut, Bytes};
 use adaptif_gatotkaca_runtime::net::GatotkacaDatagramSocket;
 #[cfg(unix)]
 use adaptif_gatotkaca_runtime::net::UnixSocketAddr;
-use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
-use adaptif_gatotkaca_snap_io::{Async, Ready, Socket, bind_udp};
+use gatotkaca_snap_contracts::socket::SocketOptions;
+use gatotkaca_snap_io::{Async, Ready, Socket, bind_udp};
 // What the interface wants of a datagram that is longer than the buffer, which is that it is cut, needs calls of our own on Windows.
 #[cfg(not(windows))]
-use adaptif_gatotkaca_snap_io::{recv_buf as recv_cut, recv_buf_from as recv_from_cut};
+use gatotkaca_snap_io::{recv_buf as recv_cut, recv_buf_from as recv_from_cut};
 #[cfg(unix)]
-use adaptif_gatotkaca_snap_io::{recv_buf, recv_buf_from_unix};
+use gatotkaca_snap_io::{recv_buf, recv_buf_from_unix};
 #[cfg(windows)]
-use adaptif_gatotkaca_snap_io::{recv_cut, recv_from_cut};
+use gatotkaca_snap_io::{recv_cut, recv_from_cut};
 
 use super::shape::{AsInterface, AsStd, Shape};
 use super::shared::{Direction, Shared};
@@ -167,7 +167,7 @@ impl UnixDatagram {
     ///
     /// The system's error.
     pub fn bind_addr(handle: &SnapHandle, address: &UnixSocketAddr, options: &SocketOptions) -> io::Result<Self> {
-        Self::made(handle, adaptif_gatotkaca_snap_io::bind_unix_datagram(address, options)?, options)
+        Self::made(handle, gatotkaca_snap_io::bind_unix_datagram(address, options)?, options)
     }
 
     /// A socket without a name, which nobody can send to.

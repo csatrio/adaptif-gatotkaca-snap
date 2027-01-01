@@ -17,7 +17,7 @@ applications, and as a quick development runtime for the Gatotkaca products.
 
 **Linux is what snap is made and tested for.** There it passes its own tests, those of `gatotkaca-web`, and with the `tokio` package those of `reqwest`, `salvo` and tokio itself.
 
-Windows, macOS and FreeBSD are a bonus: there is code for them, and nobody promises that it works. 0.1.1 passed its own tests on Windows, and 0.1.0 on macOS; 0.2.0 to 0.3.0 have
+Windows, macOS and FreeBSD are a bonus: there is code for them, and nobody promises that it works. 0.1.1 passed its own tests on Windows, and 0.1.0 on macOS; 0.2.0 to 0.4.0 have
 not been run on either.
 
 Three tests of `gatotkaca-web` are left out by name, for reasons that are not snap's (`docs/QA.md`, R80). Rust 1.89 or later is needed.
@@ -26,7 +26,7 @@ Three tests of `gatotkaca-web` are left out by name, for reasons that are not sn
 
 ```toml
 [dependencies]
-adaptif-gatotkaca-snap = "0.3"
+adaptif-gatotkaca-snap = "0.4"
 adaptif-gatotkaca-runtime = "0.7"
 ```
 
@@ -634,11 +634,11 @@ In the `Cargo.toml` at the root of the workspace:
 
 ```toml
 [dependencies]
-adaptif-gatotkaca-snap = "0.3"
+adaptif-gatotkaca-snap = "0.4"
 reqwest = "0.13"
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.3.0" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.4.0" }
 ```
 
 **The tag is that of the snap you use.** The package takes its snap from crates.io, in the version of its tag, so it shares the one of your application.
@@ -682,7 +682,7 @@ It needs the patch, its own `tokio = "1"`, and no change to its code. It need no
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.3.0" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.4.0" }
 ```
 
 ```rust,ignore
@@ -725,7 +725,7 @@ salvo = { version = "1.3.1", default-features = false, features = ["http1", "htt
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.3.0" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.4.0" }
 ```
 
 ```rust,ignore
@@ -753,7 +753,7 @@ library than rustls. Patch them in beside `tokio` if you need that:
 
 ```toml
 [patch.crates-io]
-tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.3.0" }
+tokio = { git = "https://github.com/csatrio/adaptif-gatotkaca-snap", tag = "v0.4.0" }
 tokio-rustls = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 tokio-util = { git = "https://github.com/csatrio/adaptif-gatotkaca-tokio-shim", tag = "v2.1.0" }
 ```
@@ -813,7 +813,7 @@ If a crate needs something that is missing, please open an issue. What `gatotkac
 |---|---|
 | `cargo tree -i tokio` shows a version without `+snap`, or cargo warns "patch `tokio` was not used" | `Cargo.lock` still names the real one: `cargo update tokio`. If that does not help, a crate asks for a feature that the package does not declare (`process`, `signal`, `io-std`, `test-util`, `parking_lot`, `tracing`), or for a newer tokio than 1.55.1. Then cargo drops the patch. `cargo tree -i tokio -e features` shows who asks for what: turn it off there |
 | "there is no reactor running" though a runtime runs | there are two snaps in the build (`cargo tree -d`). Let your `adaptif-gatotkaca-snap` have the version of the tag |
-| the same, and you take snap from git or a folder | patch `adaptif-gatotkaca-snap` and `adaptif-gatotkaca-snap-io` to that place as well |
+| the same, and you take snap from git or a folder | patch `adaptif-gatotkaca-snap` and `gatotkaca-snap-io` to that place as well |
 | the linker misses a name that begins with `__adaptif_gatotkaca_tokio_shim` | a crate depends on `adaptif-gatotkaca-tokio-shim` alone. It has to depend on `tokio` |
 
 ### Tested with
@@ -821,14 +821,19 @@ If a crate needs something that is missing, please open an issue. What `gatotkac
 On Linux: `gatotkaca-web`'s whole test suite but for three tests, `reqwest` 0.13 and `salvo` 1.3.1. `reqwest` compiles with every feature; `http3` and `hickory-dns` have not been run. For Windows and macOS `reqwest` has only been
 compiled, and `salvo` not even that.
 
+## Upgrading from 0.3
+
+An application that uses the library alone changes the version, and nothing else. The `tokio` package needs the tag `v0.4.0`. Who names one of the other crates takes its new
+name: `gatotkaca-snap-contracts`, `-io` and `-task` in the place of `adaptif-gatotkaca-snap-contracts`, `-io` and `-task`, and `gatotkaca-snap-timer` in that of `gk-snap-timer`.
+
 ## Upgrading from 0.2
 
 An application that uses the library alone changes the version, and nothing else: timers behave as before.
 
-- **`tokio` package:** its tag has to be that of the new version, `v0.3.0`.
-- **`gk-snap-timer`, if you name it yourself:** the wheel is now in `adaptif-gatotkaca-timers`, and this crate only drives it. `Timer`, `TimerHandle` and the errors are those of that crate,
-  re-exported as `gk_snap_timer::shared`. `TimerThread::start` starts the thread, and `timers()` of it gives the `GlobalTimer` that makes timers.
-- **`Reactor::with_timers` and `Reactor::timers`** of `adaptif-gatotkaca-snap-io` have a `GlobalTimer` in the place of a `TimerHandle`.
+- **`tokio` package:** its tag has to be that of the new version, `v0.4.0`.
+- **`gatotkaca-snap-timer`, if you name it yourself:** the wheel is now in `adaptif-gatotkaca-timers`, and this crate only drives it. `Timer`, `TimerHandle` and the errors are those of that crate,
+  re-exported as `gatotkaca_snap_timer::shared`. `TimerThread::start` starts the thread, and `timers()` of it gives the `GlobalTimer` that makes timers.
+- **`Reactor::with_timers` and `Reactor::timers`** of `gatotkaca-snap-io` have a `GlobalTimer` in the place of a `TimerHandle`.
 
 ## Upgrading from 0.1
 
@@ -853,8 +858,8 @@ The compiler finds all but the last three of these:
 - **Two pools:** one for tasks, where a thread serves any number of waiting tasks, and one for blocking calls, so that these can never take the threads of the tasks. A thread that has nothing to
   run waits for I/O and signals itself; one more steps in when all are busy.
 - **Timer wheels:** one for each thread, driven by its own polls, and one for the timer thread, which also fires what a busy thread is late with. The wheel itself is that of
-  `adaptif-gatotkaca-timers`, which has no thread and no clock; `timer/` brings both, without a lock of its own.
-- **No unsafe code** but in the crates made for it: `task/` and `io/`.
+  `adaptif-gatotkaca-timers`, which has no thread and no clock; `gatotkaca-snap-timer/` brings both, without a lock of its own.
+- **No unsafe code** but in the crates made for it: `gatotkaca-snap-task/` and `gatotkaca-snap-io/`.
 
 ### How fast it builds and runs
 
@@ -876,10 +881,10 @@ mostly behind it with twelve. `docs/NOTES.md` in the repository has all figures,
 | Crate | Folder | Holds |
 |---|---|---|
 | `adaptif-gatotkaca-snap` | `.` | the library |
-| `adaptif-gatotkaca-snap-contracts` | `contracts/` | shared structs and traits, on the standard library alone: configuration, socket options, errors |
-| `adaptif-gatotkaca-snap-task` | `task/` | the task, adapted from async-task |
-| `adaptif-gatotkaca-snap-io` | `io/` | the reactor, sockets and signals, adapted from async-io and async-net |
-| `gk-snap-timer` | `timer/` | what drives the timers: each thread its own, a timer thread the rest |
+| `gatotkaca-snap-contracts` | `gatotkaca-snap-contracts/` | shared structs and traits, on the standard library alone: configuration, socket options, errors |
+| `gatotkaca-snap-task` | `gatotkaca-snap-task/` | the task, adapted from async-task |
+| `gatotkaca-snap-io` | `gatotkaca-snap-io/` | the reactor, sockets and signals, adapted from async-io and async-net |
+| `gatotkaca-snap-timer` | `gatotkaca-snap-timer/` | what drives the timers: each thread its own, a timer thread the rest |
 | `tokio` (not on crates.io) | `tokio-shim/` | snap as the runtime under [adaptif-gatotkaca-tokio-shim](https://github.com/csatrio/adaptif-gatotkaca-tokio-shim), which has tokio's API without a runtime |
 
 An application names only the first. It re-exports the second as `contracts`.

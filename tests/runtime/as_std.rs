@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
 use adaptif_gatotkaca_snap::net::SocketOptions;
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapRuntime};
-use adaptif_gatotkaca_snap_io::{listen_tcp, listen_unix};
+use gatotkaca_snap_io::{listen_tcp, listen_unix};
 
 type Test<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 

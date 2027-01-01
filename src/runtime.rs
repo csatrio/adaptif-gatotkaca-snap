@@ -8,8 +8,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
-use adaptif_gatotkaca_snap_contracts::config::RuntimeConfig;
-use gk_snap_timer::TimerThread;
+use gatotkaca_snap_contracts::config::RuntimeConfig;
+use gatotkaca_snap_timer::TimerThread;
 
 use crate::block_on::block_on;
 use crate::context;

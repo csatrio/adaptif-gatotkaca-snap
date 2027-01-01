@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 
-use adaptif_gatotkaca_snap_io::Parker;
+use gatotkaca_snap_io::Parker;
 
 use crate::budget;
 use crate::context;

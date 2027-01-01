@@ -6,10 +6,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use adaptif_gatotkaca_snap_contracts::task::{JoinError, Spawn, TaskHandle};
-use adaptif_gatotkaca_snap_io::Reactor;
-use adaptif_gatotkaca_snap_task as task;
-use gk_snap_timer::shared::TimerHandle;
+use gatotkaca_snap_contracts::task::{JoinError, Spawn, TaskHandle};
+use gatotkaca_snap_io::Reactor;
+use gatotkaca_snap_task as task;
+use gatotkaca_snap_timer::shared::TimerHandle;
 
 use crate::cancellation::CancellationToken;
 use crate::context::{self, EnterGuard};
@@ -36,7 +36,7 @@ impl SnapHandle {
         context::enter(self.clone())
     }
 
-    /// What watches this runtime's sockets and timers: for sockets made with [`Async`](adaptif_gatotkaca_snap_io::Async) directly.
+    /// What watches this runtime's sockets and timers: for sockets made with [`Async`](gatotkaca_snap_io::Async) directly.
     pub fn reactor(&self) -> &Arc<Reactor> {
         &self.executor.reactor
     }

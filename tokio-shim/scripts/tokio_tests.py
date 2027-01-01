@@ -169,7 +169,7 @@ def main(directory):
         'async-stream = "0.3"\nbytes = "1"\nfutures = "0.3"\nfutures-core = "0.3"\nfutures-io = "0.3"\nfutures-sink = "0.3"\nfutures-test = "0.3"\n'
         'futures-util = "0.3"\nlibc = "0.2"\nrand = "0.9"\npin-project-lite = "0.2"\ntokio-stream = "0.1"\ntempfile = "3"\n'
         # The shim names snap by its version, which is that beside it and not the one on crates.io (docs/QA.md, R105).
-        f'[patch.crates-io]\ntokio = {{ path = "{SHIM}" }}\nadaptif-gatotkaca-snap = {{ path = "{SHIM.parent}" }}\nadaptif-gatotkaca-snap-io = {{ path = "{SHIM.parent}/io" }}\n'
+        f'[patch.crates-io]\ntokio = {{ path = "{SHIM}" }}\nadaptif-gatotkaca-snap = {{ path = "{SHIM.parent}" }}\ngatotkaca-snap-io = {{ path = "{SHIM.parent}/gatotkaca-snap-io" }}\n'
         '[[test]]\nname = "tokio_tests"\npath = "tests/all.rs"\n[profile.dev]\ndebug = "line-tables-only"\n',
     )
     write("src/lib.rs", "")

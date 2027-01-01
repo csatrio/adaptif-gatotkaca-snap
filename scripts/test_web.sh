@@ -61,7 +61,7 @@ fi
 patch=(
     --config "patch.crates-io.tokio.path=\"$root/tokio-shim\""
     --config "patch.crates-io.adaptif-gatotkaca-snap.path=\"$root\""
-    --config "patch.crates-io.adaptif-gatotkaca-snap-io.path=\"$root/io\""
+    --config "patch.crates-io.gatotkaca-snap-io.path=\"$root/gatotkaca-snap-io\""
 )
 export CARGO_TARGET_DIR="$dir/target"
 # The lock file names the real tokio. Nothing else in it changes.

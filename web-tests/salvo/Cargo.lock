@@ -20,38 +20,15 @@ dependencies = [
 
 [[package]]
 name = "adaptif-gatotkaca-snap"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "adaptif-gatotkaca-runtime",
- "adaptif-gatotkaca-snap-contracts",
- "adaptif-gatotkaca-snap-io",
- "adaptif-gatotkaca-snap-task",
  "adaptif-gatotkaca-threadpool",
  "adaptif-gatotkaca-threadpool-interface",
- "gk-snap-timer",
-]
-
-[[package]]
-name = "adaptif-gatotkaca-snap-contracts"
-version = "0.3.0"
-
-[[package]]
-name = "adaptif-gatotkaca-snap-io"
-version = "0.3.0"
-dependencies = [
- "adaptif-gatotkaca-runtime",
- "adaptif-gatotkaca-snap-contracts",
- "gk-snap-timer",
- "libc",
- "mio",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "adaptif-gatotkaca-snap-task"
-version = "0.3.0"
-dependencies = [
- "adaptif-gatotkaca-snap-contracts",
+ "gatotkaca-snap-contracts",
+ "gatotkaca-snap-io",
+ "gatotkaca-snap-task",
+ "gatotkaca-snap-timer",
 ]
 
 [[package]]
@@ -1232,6 +1209,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "gatotkaca-snap-contracts"
+version = "0.4.0"
+
+[[package]]
+name = "gatotkaca-snap-io"
+version = "0.4.0"
+dependencies = [
+ "adaptif-gatotkaca-runtime",
+ "gatotkaca-snap-contracts",
+ "gatotkaca-snap-timer",
+ "libc",
+ "mio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "gatotkaca-snap-task"
+version = "0.4.0"
+dependencies = [
+ "gatotkaca-snap-contracts",
+]
+
+[[package]]
+name = "gatotkaca-snap-timer"
+version = "0.4.0"
+dependencies = [
+ "adaptif-gatotkaca-timers",
+ "mio",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1297,14 +1305,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
 dependencies = [
  "polyval 0.7.3",
-]
-
-[[package]]
-name = "gk-snap-timer"
-version = "0.3.0"
-dependencies = [
- "adaptif-gatotkaca-timers",
- "mio",
 ]
 
 [[package]]
@@ -4055,12 +4055,12 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.55.1+snap.6"
+version = "1.55.1+snap.7"
 dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap",
- "adaptif-gatotkaca-snap-io",
  "adaptif-gatotkaca-tokio-shim",
+ "gatotkaca-snap-io",
 ]
 
 [[package]]

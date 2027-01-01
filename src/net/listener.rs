@@ -10,8 +10,8 @@ use std::task::{Context, Poll, ready};
 use adaptif_gatotkaca_runtime::net::GatotkacaListener;
 #[cfg(unix)]
 use adaptif_gatotkaca_runtime::net::UnixSocketAddr;
-use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
-use adaptif_gatotkaca_snap_io::{Async, Ready, Socket, accept_tcp, listen_tcp};
+use gatotkaca_snap_contracts::socket::SocketOptions;
+use gatotkaca_snap_io::{Async, Ready, Socket, accept_tcp, listen_tcp};
 
 use super::shape::{AsInterface, AsStd, Shape};
 use super::shared::{Direction, Shared};
@@ -158,7 +158,7 @@ impl UnixListener {
     ///
     /// The system's error.
     pub fn bind_addr(handle: &SnapHandle, address: &UnixSocketAddr, options: &SocketOptions) -> io::Result<Self> {
-        Self::made(handle, adaptif_gatotkaca_snap_io::listen_unix(address, options, None)?, options)
+        Self::made(handle, gatotkaca_snap_io::listen_unix(address, options, None)?, options)
     }
 
     /// Waits for a connection, and returns it with the address of the peer, which mostly has no name. Dropping the future loses none.

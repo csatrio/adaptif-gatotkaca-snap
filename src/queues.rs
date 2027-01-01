@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst, fence};
 use std::task::Waker;
 
-use adaptif_gatotkaca_snap_task::Runnable;
+use gatotkaca_snap_task::Runnable;
 
 use crate::sync::lock;
 

@@ -2,6 +2,9 @@
 
 ## Changes
 
+### 0.4.0, 2027-01-01
+- Renamed from `adaptif-gatotkaca-snap-contracts` to `gatotkaca-snap-contracts` (`docs/QA.md`, R115). No change to the code.
+
 ### 0.3.0, 2027-01-01
 - No change; released with the other crates.
 

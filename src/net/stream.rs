@@ -16,11 +16,11 @@ use adaptif_gatotkaca_runtime::net::{
 };
 #[cfg(unix)]
 use adaptif_gatotkaca_runtime::net::{GatotkacaUnixStream, UnixCredentials, UnixSocketAddr};
-use adaptif_gatotkaca_snap_contracts::error::SnapError;
-use adaptif_gatotkaca_snap_contracts::socket::SocketOptions;
-use adaptif_gatotkaca_snap_io::{Async, Ready, Socket, open_tcp, recv_buf};
+use gatotkaca_snap_contracts::error::SnapError;
+use gatotkaca_snap_contracts::socket::SocketOptions;
+use gatotkaca_snap_io::{Async, Ready, Socket, open_tcp, recv_buf};
 #[cfg(unix)]
-use adaptif_gatotkaca_snap_io::{open_unix, start_unix};
+use gatotkaca_snap_io::{open_unix, start_unix};
 
 use super::shape::{AsInterface, AsStd, Shape};
 #[cfg(unix)]
@@ -560,7 +560,7 @@ impl<S: Shape> GatotkacaUnixStream for Stream<std::os::unix::net::UnixStream, S>
     }
 
     fn peer_cred(&self) -> io::Result<UnixCredentials> {
-        adaptif_gatotkaca_snap_io::peer_credentials(self.get_ref())
+        gatotkaca_snap_io::peer_credentials(self.get_ref())
     }
 }
 

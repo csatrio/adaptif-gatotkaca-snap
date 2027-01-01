@@ -1,11 +1,11 @@
 [workspace]
-members = ["contracts", "io", "task", "timer", "tokio-shim"]
+members = ["gatotkaca-snap-contracts", "gatotkaca-snap-io", "gatotkaca-snap-task", "gatotkaca-snap-timer", "tokio-shim"]
 # Without the shim: nothing of snap needs it.
-default-members = [".", "contracts", "io", "task", "timer"]
+default-members = [".", "gatotkaca-snap-contracts", "gatotkaca-snap-io", "gatotkaca-snap-task", "gatotkaca-snap-timer"]
 resolver = "3"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.89"
 authors = ["PT Adaptif Sinergi Dinamis"]
@@ -16,11 +16,11 @@ homepage = "https://adaptif.co.id/"
 # Every version is declared here, once. A member takes it with `workspace = true`.
 [workspace.dependencies]
 # Of `tokio-shim` alone, and without a path: see `[patch.crates-io]` below.
-adaptif-gatotkaca-snap = "0.3.0"
-adaptif-gatotkaca-snap-contracts = { path = "contracts", version = "0.3.0" }
-adaptif-gatotkaca-snap-io = { path = "io", version = "0.3.0" }
-adaptif-gatotkaca-snap-task = { path = "task", version = "0.3.0" }
-gk-snap-timer = { path = "timer", version = "0.3.0" }
+adaptif-gatotkaca-snap = "0.4.0"
+gatotkaca-snap-contracts = { path = "gatotkaca-snap-contracts", version = "0.4.0" }
+gatotkaca-snap-io = { path = "gatotkaca-snap-io", version = "0.4.0" }
+gatotkaca-snap-task = { path = "gatotkaca-snap-task", version = "0.4.0" }
+gatotkaca-snap-timer = { path = "gatotkaca-snap-timer", version = "0.4.0" }
 # The runtime interface snap implements. It depends on `bytes`.
 adaptif-gatotkaca-runtime = "0.7.0"
 # The pool that has the threads of tasks and of blocking calls. It brings `adaptif-gatotkaca-arc`.
@@ -42,7 +42,7 @@ adaptif-gatotkaca-tokio-shim = { git = "https://github.com/csatrio/adaptif-gatot
 # that takes the shim from here does not get these.
 [patch.crates-io]
 adaptif-gatotkaca-snap = { path = "." }
-adaptif-gatotkaca-snap-io = { path = "io" }
+gatotkaca-snap-io = { path = "gatotkaca-snap-io" }
 
 [workspace.lints.rust]
 # Unsafe code lives only in a crate made for it, with its own `[lints]` table (AGENTS.md, "Rules").
@@ -72,12 +72,12 @@ include = ["/src/**/*.rs", "!/src/tests.rs", "!/src/tests/**", "/README.md", "/P
 
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true
-adaptif-gatotkaca-snap-contracts.workspace = true
-adaptif-gatotkaca-snap-io.workspace = true
-adaptif-gatotkaca-snap-task.workspace = true
+gatotkaca-snap-contracts.workspace = true
+gatotkaca-snap-io.workspace = true
+gatotkaca-snap-task.workspace = true
 adaptif-gatotkaca-threadpool.workspace = true
 adaptif-gatotkaca-threadpool-interface.workspace = true
-gk-snap-timer.workspace = true
+gatotkaca-snap-timer.workspace = true
 
 [lints]
 workspace = true

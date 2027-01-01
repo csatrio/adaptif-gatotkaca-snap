@@ -2,6 +2,23 @@
 
 What each tag changed, newest first.
 
+## [0.4.0] - 2027-01-01
+
+The member crates have new names (`docs/QA.md`, R115). The library keeps its name, and its interface is as in 0.3.0. The package `tokio` is 1.55.1+snap.7.
+
+### Changed
+- **Breaking, for who names a member crate itself.** Its folder has the name of the crate.
+
+| Until 0.3.0 | From 0.4.0 |
+|---|---|
+| `adaptif-gatotkaca-snap-contracts` (`contracts/`) | `gatotkaca-snap-contracts` |
+| `adaptif-gatotkaca-snap-io` (`io/`) | `gatotkaca-snap-io` |
+| `adaptif-gatotkaca-snap-task` (`task/`) | `gatotkaca-snap-task` |
+| `gk-snap-timer` (`timer/`) | `gatotkaca-snap-timer` |
+
+- The old names are to be deleted from crates.io, and `adaptif-gatotkaca-snap` up to 0.3.0 with them. What asks crates.io for those versions, also through the `tokio` of an
+  older tag, has to move to 0.4.0.
+
 ## [0.3.0] - 2027-01-01
 
 The timers are those that the Gatotkaca runtimes share. 0.3 and not 0.2.3 because of the two breaking changes below; the library's own interface only grew. The package `tokio`

@@ -74,11 +74,11 @@ use adaptif_gatotkaca_runtime::net::UnixSocketAddr;
 #[cfg(doc)]
 use adaptif_gatotkaca_runtime::net::{GatotkacaAsyncRead, GatotkacaAsyncWrite};
 use adaptif_gatotkaca_runtime::net::{GatotkacaNet, ListenOptions, TlsAcceptError};
-use adaptif_gatotkaca_snap_contracts::error::SnapError;
-use adaptif_gatotkaca_snap_io::{Async, Socket, bind_tcp};
+use gatotkaca_snap_contracts::error::SnapError;
+use gatotkaca_snap_io::{Async, Socket, bind_tcp};
 
-pub use adaptif_gatotkaca_snap_contracts::socket::{Interface, Linger, Refused, SocketOptions};
-pub use adaptif_gatotkaca_snap_io::ApplyOptions;
+pub use gatotkaca_snap_contracts::socket::{Interface, Linger, Refused, SocketOptions};
+pub use gatotkaca_snap_io::ApplyOptions;
 
 #[cfg(unix)]
 pub use datagram::UnixDatagram;

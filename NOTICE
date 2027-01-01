@@ -3,16 +3,16 @@ adaptif-gatotkaca-snap
 Parts of this software are adapted from the smol project, <https://github.com/smol-rs>, whose crates are licensed under
 "Apache-2.0 OR MIT". Their MIT license notice follows.
 
-- `task/` is adapted from async-task 4.8.0 (<https://github.com/smol-rs/async-task>), by Stjepan Glavina and contributors: the
+- `gatotkaca-snap-task/` is adapted from async-task 4.8.0 (<https://github.com/smol-rs/async-task>), by Stjepan Glavina and contributors: the
   states of a task and the transitions between them.
-- `io/` is adapted from async-io 2.7.0 (<https://github.com/smol-rs/async-io>) and async-net 2.0.0
+- `gatotkaca-snap-io/` is adapted from async-io 2.7.0 (<https://github.com/smol-rs/async-io>) and async-net 2.0.0
   (<https://github.com/smol-rs/async-net>), by Stjepan Glavina and contributors: the reactor, who polls it, the sockets and their readiness.
 - `src/queues.rs` follows async-executor 1.14.1 (<https://github.com/smol-rs/async-executor>), by Stjepan Glavina and contributors, in how
   workers take tasks from each other, and `adaptif-gatotkaca-threadpool` in how they are woken.
 
-- `timer/`, in how timers follow their tasks between threads, is adapted from the time driver of monoio-gatotkaca (<https://github.com/csatrio/monoio-gatotkaca>), a fork of Monoio
+- `gatotkaca-snap-timer/`, in how timers follow their tasks between threads, is adapted from the time driver of monoio-gatotkaca (<https://github.com/csatrio/monoio-gatotkaca>), a fork of Monoio
   (<https://github.com/bytedance/monoio>), Copyright (c) 2024 Monoio Contributors, "MIT OR Apache-2.0", which has it from tokio, Copyright (c)
-  2021 Tokio Contributors, MIT. `timer/NOTICE` has more.
+  2021 Tokio Contributors, MIT. `gatotkaca-snap-timer/NOTICE` has more.
 
 ===============================================================================
 

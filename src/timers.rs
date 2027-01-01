@@ -14,10 +14,10 @@ use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer, GatotkacaTimerTask};
-use adaptif_gatotkaca_snap_contracts::task::TaskHandle;
-use gk_snap_timer::GlobalTimer;
+use gatotkaca_snap_contracts::task::TaskHandle;
+use gatotkaca_snap_timer::GlobalTimer;
 
-pub use gk_snap_timer::{TimerScope, shared};
+pub use gatotkaca_snap_timer::{TimerScope, shared};
 
 use crate::budget;
 use crate::handle::{JoinHandle, SnapHandle};

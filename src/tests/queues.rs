@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::task::{Wake, Waker};
 
-use adaptif_gatotkaca_snap_task::{self as task, Runnable, Schedule};
+use gatotkaca_snap_task::{self as task, Runnable, Schedule};
 
 use crate::queues::{Queues, SHARED_EVERY, Search};
 

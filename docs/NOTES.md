@@ -217,25 +217,25 @@ does not have. In the list of macOS only, and for no `cfg` of `gatotkaca-web`: t
 from that day on (R60). `just verify` does not run there: its scripts are for unix.
 
 Tested on 2026-12-27 at commit `3cd8c3c`, the Windows work with `main` (`68ccac7`) merged in. `cargo test --workspace --all-features`
-passed ten times in a row, 202 tests each time, none ignored; 10.6 to 12.4 s a run with everything built. `io/tests/signals_windows.rs`
+passed ten times in a row, 202 tests each time, none ignored; 10.6 to 12.4 s a run with everything built. `gatotkaca-snap-io/tests/signals_windows.rs`
 alone passed twenty times in a row, and clippy passes for all targets with `-D warnings`.
 
 | Test binary | Tests |
 |---|---|
 | `adaptif-gatotkaca-snap`, unit tests | 34 |
 | `tests/runtime` | 94 |
-| `contracts/tests/spawn.rs` | 2 |
-| `io/tests/reactor` | 21 |
-| `io/tests/signals.rs`, unix only | 0 |
-| `io/tests/signals_windows.rs` | 1 |
-| `task/tests/task.rs` | 26 |
+| `gatotkaca-snap-contracts/tests/spawn.rs` | 2 |
+| `gatotkaca-snap-io/tests/reactor` | 21 |
+| `gatotkaca-snap-io/tests/signals.rs`, unix only | 0 |
+| `gatotkaca-snap-io/tests/signals_windows.rs` | 1 |
+| `gatotkaca-snap-task/tests/task.rs` | 26 |
 | `tokio-shim`, unit tests | 11 |
 | `tokio-shim/tests/shim.rs` | 12 |
 | `adaptif-gatotkaca-snap`, doc test | 1 |
 
 Before the merge (`764853d`) it was 201: `generic_code_spawns_through_the_contract` of `tests/runtime` is new, and none is gone.
 
-What does not run on Windows: the tests under `cfg(unix)` (all of `io/tests/signals.rs` and `io/tests/reactor/readiness.rs`, those of
+What does not run on Windows: the tests under `cfg(unix)` (all of `gatotkaca-snap-io/tests/signals.rs` and `gatotkaca-snap-io/tests/reactor/readiness.rs`, those of
 Unix sockets, `reuse_port`, the hangup signal and a socket registered twice, and the shim's test of a datagram socket's readiness), the
 bash suites, and the suites of `gatotkaca-web`.
 
@@ -261,7 +261,7 @@ crates in the sections above are those of `polling`. The build times since are i
 
 ## The timer wheel against a map (2026-12-29)
 
-Of the wheel that was in `timer/` until 2026-12-31. `docs/NOTES.md` of `adaptif-gatotkaca-timers` compares it with the present one.
+Of the wheel that was in `gatotkaca-snap-timer/` until 2026-12-31. `docs/NOTES.md` of `adaptif-gatotkaca-timers` compares it with the present one.
 
 One thread, Linux, release, the best of 7 rounds of a million. "Map": a `Mutex<BTreeMap<(Instant, u64), Waker>>`, as in `io`.
 
