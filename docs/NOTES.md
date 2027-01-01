@@ -261,7 +261,7 @@ crates in the sections above are those of `polling`. The build times since are i
 
 ## The timer wheel against a map (2026-12-29)
 
-Of the wheel that was in `gatotkaca-snap-timer/` until 2026-12-31. `docs/NOTES.md` of `adaptif-gatotkaca-timers` compares it with the present one.
+Of the wheel that was in the crate `gk-snap-timer` until 2026-12-31. `docs/NOTES.md` of `adaptif-gatotkaca-timers` compares it with the present one.
 
 One thread, Linux, release, the best of 7 rounds of a million. "Map": a `Mutex<BTreeMap<(Instant, u64), Waker>>`, as in `io`.
 

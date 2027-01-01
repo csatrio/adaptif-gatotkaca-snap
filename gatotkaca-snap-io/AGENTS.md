@@ -30,7 +30,7 @@ Scope: `gatotkaca-snap-io`. The root `AGENTS.md` applies as well.
 
 ## The module `timer` (`src/timer/`)
 
-It was the crate `gatotkaca-snap-timer` until 0.4.0 (`docs/QA.md`, R116), and is kept apart from the rest: nothing in it names the reactor, and the reactor
+It was the crate `gk-snap-timer` until 0.4.0 (`docs/QA.md`, R116), and is kept apart from the rest: nothing in it names the reactor, and the reactor
 names only `GlobalTimer` and `local`. Its tests are `tests/timer/`, its rows of parity W11 to W16 of `PARITY.md`.
 
 - **What drives the timers, not the timers.** The wheel and its future are `adaptif-gatotkaca-timers` (`docs/QA.md`, R114), which has no thread, clock or way

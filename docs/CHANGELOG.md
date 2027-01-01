@@ -2,42 +2,23 @@
 
 What each tag changed, newest first.
 
-## Unreleased
-
-### Changed
-- **Breaking, for who names `gatotkaca-snap-timer` itself.** It is the module `timer` of `gatotkaca-snap-io` (`docs/QA.md`, R116): `gatotkaca_snap_io::timer` in the place of
-  `gatotkaca_snap_timer`, with the same names in it. The crate is published no more. The library's interface is as it was; its `timers::shared` and `TimerScope` come from there.
-- The module forbids unsafe code itself, as the crate did. Its tests are `gatotkaca-snap-io/tests/timer/`, its notice is in `gatotkaca-snap-io/NOTICE`, and its rows of parity
-  are in `PARITY.md`, "Who drives the timers".
-
-### Changed
-- A build on unix compiles nothing of Windows (`docs/QA.md`, R119). The crates and the sources were gated already; the test of Ctrl-C was a file of its own, which Linux built
-  and started empty. It is the module `windows` of `gatotkaca-snap-io/tests/signals/` now, beside `unix`, and `just check-systems` keeps it so.
-
-### Added
-- `loom-models/`, and `just loom`: loom models of `gatotkaca-snap-task` and of the reactor of `gatotkaca-snap-io` (`docs/QA.md`, R117). 41 of them, each a race of two or three
-  operations in every order: waking, joining and cancelling a task; waiting for a source against its events, its removal and the end of the reactor; a `Parker` against what
-  wakes it. They compile the shipped files with loom's types. Nothing of it is in a build of snap.
-- The hunt with them (2027-01-01) found no bug. Each model was seen to fail on a change of the line it guards: 28 such changes, of which 24 fail a model; of the other four, two change
-  nothing that can be seen and two need no race, and are left to the tests of std (`docs/TODO.md`).
-
-- The models cover the executor, and more of the task (`docs/QA.md`, R118): 91 models now. `loom-models/executor` has 37: the queues and the list of workers that sleep, the
-  cancellation token, and a whole executor on threads of loom, with the shipped task and the shipped `Parker` under it: a task that comes, is woken or has its event seen while
-  the worker goes to sleep; two workers; `block_in_place`; `block_on` against another `block_on` and against a shutdown; the thread of pinned tasks; a thread that the pool does not
-  get; each of them against the shutdown. `task` has 13 more: a task that wakes itself, the last reference against a poll that stays pending, `is_finished`, `refuse`.
-- The second hunt (2027-01-01) found no bug in the shipped code either. It found three faults of loom instead, which the models now go around (`docs/GOTCHAS.md`). Of 45 changes
-  made to `raw.rs`, `queues.rs`, `executor.rs`, `block_on.rs` and `cancellation.rs` to see the new models fail, 39 fail one; the other six change nothing that a model can assert
-  (`docs/TODO.md`).
-
-### Changed
-- The library names the types that its threads share state through in a module `primitives`, as `task` and `io` do in `sync`; `local.rs` of `task` takes its thread from `sync`.
-  No interface and no behaviour changed.
-- `gatotkaca-snap-task` and `gatotkaca-snap-io` name the types that their threads share state through in a module `sync`. `task` reaches the future and the awaiter's waker
-  through `sync::UnsafeCell::access`, whose answer lives as long as the access. `Schedule` and the spawn functions are in `api.rs`. No interface and no behaviour changed.
-
 ## [0.4.0] - 2027-01-01
 
-The member crates have new names (`docs/QA.md`, R115). The library keeps its name, and its interface is as in 0.3.0. The package `tokio` is 1.55.1+snap.7.
+The member crates have new names, and one of them is gone (`docs/QA.md`, R115, R116): the three beside the library are `gatotkaca-snap-contracts`, `gatotkaca-snap-io` and
+`gatotkaca-snap-task`, and what drove the timers, `gk-snap-timer`, is the module `timer` of `gatotkaca-snap-io`. The library keeps its name, and its interface is as in 0.3.0.
+The package `tokio` is 1.55.1+snap.7.
+
+### Added
+- `loom-models/`, and `just loom`: loom models of `gatotkaca-snap-task`, of the reactor of `gatotkaca-snap-io` (`docs/QA.md`, R117) and of the executor (`docs/QA.md`, R118).
+  91 models, each a race of two or three operations in every order: waking, joining and cancelling a task; waiting for a source against its events, its removal and the end of
+  the reactor; a `Parker` against what wakes it; the queues and the list of workers that sleep; the cancellation token; a whole executor on threads of loom, with the shipped
+  task and the shipped `Parker` under it: a task that comes, is woken or has its event seen while the worker goes to sleep; two workers; `block_in_place`; `block_on` against
+  another `block_on` and against a shutdown; the thread of pinned tasks; a thread that the pool does not get; each of them against the shutdown. They compile the shipped files
+  with loom's types. Nothing of it is in a build of snap.
+- The hunts with them (2027-01-01) found no bug in the shipped code. Each model was seen to fail on a change of the line it guards: 28 such changes in the first, of which
+  24 fail a model, the other four changing nothing that can be seen or needing no race (`docs/TODO.md`); and 45 in the second, made to `raw.rs`, `queues.rs`, `executor.rs`,
+  `block_on.rs` and `cancellation.rs`, of which 39 fail one, the other six changing nothing that a model can assert (`docs/TODO.md`). The second found three faults of loom
+  instead, which the models now go around (`docs/GOTCHAS.md`).
 
 ### Changed
 - **Breaking, for who names a member crate itself.** Its folder has the name of the crate.
@@ -47,10 +28,22 @@ The member crates have new names (`docs/QA.md`, R115). The library keeps its nam
 | `adaptif-gatotkaca-snap-contracts` (`contracts/`) | `gatotkaca-snap-contracts` |
 | `adaptif-gatotkaca-snap-io` (`io/`) | `gatotkaca-snap-io` |
 | `adaptif-gatotkaca-snap-task` (`task/`) | `gatotkaca-snap-task` |
-| `gk-snap-timer` (`timer/`) | `gatotkaca-snap-timer` |
+| `gk-snap-timer` (`timer/`) | `gatotkaca_snap_io::timer` (module of `gatotkaca-snap-io`) |
 
+- **Breaking, for who names `gk-snap-timer` itself.** It is the module `timer` of `gatotkaca-snap-io` (`docs/QA.md`, R116): `gatotkaca_snap_io::timer` in the place of
+  `gk_snap_timer`, with the same names in it. The crate is gone, and none is published for it. The library's interface is as it was; its `timers::shared` and
+  `TimerScope` come from there.
+- The module forbids unsafe code itself, as the crate did. Its tests are `gatotkaca-snap-io/tests/timer/`, its notice is in `gatotkaca-snap-io/NOTICE`, and its rows of parity
+  are in `PARITY.md`, "Who drives the timers".
 - The old names are to be deleted from crates.io, and `adaptif-gatotkaca-snap` up to 0.3.0 with them. What asks crates.io for those versions, also through the `tokio` of an
   older tag, has to move to 0.4.0.
+- A build on unix compiles nothing of Windows (`docs/QA.md`, R119). The crates and the sources were gated already; the test of Ctrl-C was a file of its own, which Linux built
+  and started empty. It is the module `windows` of `gatotkaca-snap-io/tests/signals/` now, beside `unix`, and `just check-systems` keeps it so.
+- The library names the types that its threads share state through in a module `primitives`, as `task` and `io` do in `sync`; `local.rs` of `task` takes its thread from `sync`.
+  No interface and no behaviour changed.
+- `gatotkaca-snap-task` and `gatotkaca-snap-io` name the types that their threads share state through in a module `sync`. `task` reaches the future and the awaiter's waker
+  through `sync::UnsafeCell::access`, whose answer lives as long as the access. `Schedule` and the spawn functions are in `api.rs`. No interface and no behaviour changed.
+- Snap's build on Linux has 12 crates, itself and its members included: one fewer, since the timer crate is a module of `io`.
 
 ## [0.3.0] - 2027-01-01
 

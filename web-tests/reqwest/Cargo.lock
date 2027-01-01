@@ -28,7 +28,6 @@ dependencies = [
  "gatotkaca-snap-contracts",
  "gatotkaca-snap-io",
  "gatotkaca-snap-task",
- "gatotkaca-snap-timer",
 ]
 
 [[package]]
@@ -464,8 +463,8 @@ name = "gatotkaca-snap-io"
 version = "0.4.0"
 dependencies = [
  "adaptif-gatotkaca-runtime",
+ "adaptif-gatotkaca-timers",
  "gatotkaca-snap-contracts",
- "gatotkaca-snap-timer",
  "libc",
  "mio",
  "windows-sys 0.61.2",
@@ -476,14 +475,6 @@ name = "gatotkaca-snap-task"
 version = "0.4.0"
 dependencies = [
  "gatotkaca-snap-contracts",
-]
-
-[[package]]
-name = "gatotkaca-snap-timer"
-version = "0.4.0"
-dependencies = [
- "adaptif-gatotkaca-timers",
- "mio",
 ]
 
 [[package]]

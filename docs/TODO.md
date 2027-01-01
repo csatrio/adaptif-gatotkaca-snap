@@ -1,9 +1,8 @@
 # TODO
 
-- `whoever_binds_sets_them_before` (`gatotkaca-snap-io/tests/reactor/options.rs`) failed with "Address already in use" in 1 of 122 runs of `just stress` on 2026-12-31. By reading: it binds a free
-  port of IPv6, and expects the same port of IPv4 to be free, which another process may have. The test has to try again with another port.
-- The baseline of `just test-web` is of `gatotkaca-web` 0c67f7e, and that repository is at 6e73007: run `just web-baseline normal` and `just web-baseline long`. Until then the recipes
-  stop before they test; on 2026-12-31 they were run against a clone at 0c67f7e (`GATOTKACA_WEB`).
+- The checkout of `~/rust-dev/gatotkaca-web` is on the local branch `tests-own-workspace-snap-0.2.2` at 6e73007, while the baseline is of `origin/main` 0c67f7e: `just test-web` stops
+  before it tests on the branch. Check out `main`, or point `GATOTKACA_WEB` at a clone of it (2027-01-01: it passed on 0c67f7e that way). A baseline for 6e73007 cannot be recorded:
+  its `Cargo.lock` names the old snap crates, deleted from crates.io.
 - What `just loom` does not model (`docs/QA.md`, R117, R118), and so still rests on reading and on `just stress`: `Reactor::run` and the turn that a `Parker` gives up for hogging, both
   of which rest on time, as does a shutdown whose limit passes while tasks still run; signals; the module `timer`, whose protocol in `watch.rs` has its other half in the wheel of
   `adaptif-gatotkaca-timers`; of the executor, `stand_in` and what `refuse_stranded` reads from the real pool (the models have a pool of their own, with one model of a refused

@@ -316,9 +316,16 @@ fn whoever_binds_sets_them_before() -> io::Result<()> {
     bind_udp(udp.local_addr()?, &shared)?;
     assert_eq!(errno(bind_udp(udp.local_addr()?, &options())), Err(Some(libc::EADDRINUSE)));
 
-    // The port of IPv4 stays free.
-    let v6 = listen_tcp(ip("[::]:0"), &options().only_v6(true), None)?;
-    listen_tcp((Ipv4Addr::UNSPECIFIED, v6.local_addr()?.port()).into(), &options(), None)?;
+    // The port of IPv4 stays free. Another process may hold the ephemeral port that IPv6 chose, so try again there.
+    let mut tries = 0;
+    loop {
+        let v6 = listen_tcp(ip("[::]:0"), &options().only_v6(true), None)?;
+        match listen_tcp((Ipv4Addr::UNSPECIFIED, v6.local_addr()?.port()).into(), &options(), None) {
+            Ok(_) => break,
+            Err(error) if error.raw_os_error() == Some(libc::EADDRINUSE) && tries < 16 => tries += 1,
+            Err(error) => return Err(error),
+        }
+    }
     let nowhere = ip("192.0.2.1:0");
     bind_udp(nowhere, &options().freebind_v4(true))?;
     assert_eq!(errno(bind_udp(nowhere, &options())), Err(Some(libc::EADDRNOTAVAIL)));

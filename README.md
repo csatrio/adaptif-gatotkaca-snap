@@ -1,6 +1,6 @@
 # Gatotkaca Snap
 
-An async runtime for Rust that compiles fast and has few dependencies: 13 crates on Linux, its own included. It is made for desktop
+An async runtime for Rust that compiles fast and has few dependencies: 12 crates on Linux, its own included. It is made for desktop
 applications, and as a quick development runtime for the Gatotkaca products.
 
 - **Tasks** on a pool of threads or on one thread, blocking calls, local tasks, cancellation tokens, a graceful shutdown.
@@ -10,7 +10,7 @@ applications, and as a quick development runtime for the Gatotkaca products.
 
 **Contents:** [Status](#status) · [Install](#install) · [Quick start](#quick-start) · [The runtime](#the-runtime) · [Tasks](#tasks) ·
 [Time](#time) · [Sockets](#sockets) · [Files](#files) · [Signals](#signals) · [Other descriptors](#other-descriptors) · [Errors](#errors) ·
-[Code for any runtime](#code-for-any-runtime) · [Crates that need tokio](#crates-that-need-tokio) · [Upgrading from 0.2](#upgrading-from-02) · [Upgrading from 0.1](#upgrading-from-01) ·
+[Code for any runtime](#code-for-any-runtime) · [Crates that need tokio](#crates-that-need-tokio) · [Upgrading from 0.3](#upgrading-from-03) · [Upgrading from 0.2](#upgrading-from-02) · [Upgrading from 0.1](#upgrading-from-01) ·
 [Design](#design) · [Workspace](#workspace) · [Development](#development)
 
 ## Status
@@ -647,7 +647,7 @@ Then check that the patch is used:
 
 ```sh
 cargo update tokio     # if there is a Cargo.lock already: it still names the real one
-cargo tree -i tokio    # must show one version, which ends in +snap.5
+cargo tree -i tokio    # must show one version, which ends in +snap.7
 ```
 
 **Do not skip the check.** If the patch does not fit, cargo only warns, and builds the real tokio. See [If something goes wrong](#if-something-goes-wrong).
@@ -821,23 +821,20 @@ If a crate needs something that is missing, please open an issue. What `gatotkac
 On Linux: `gatotkaca-web`'s whole test suite but for three tests, `reqwest` 0.13 and `salvo` 1.3.1. `reqwest` compiles with every feature; `http3` and `hickory-dns` have not been run. For Windows and macOS `reqwest` has only been
 compiled, and `salvo` not even that.
 
-## Upgrading from 0.4
-
-An application that uses the library alone changes nothing. Who names `gatotkaca-snap-timer` takes `gatotkaca-snap-io` in its place, and writes
-`gatotkaca_snap_io::timer` where it wrote `gatotkaca_snap_timer`: the names in it are the same.
-
 ## Upgrading from 0.3
 
 An application that uses the library alone changes the version, and nothing else. The `tokio` package needs the tag `v0.4.0`. Who names one of the other crates takes its new
-name: `gatotkaca-snap-contracts`, `-io` and `-task` in the place of `adaptif-gatotkaca-snap-contracts`, `-io` and `-task`, and `gatotkaca-snap-timer` in that of `gk-snap-timer`.
+name: `gatotkaca-snap-contracts`, `-io` and `-task` in the place of `adaptif-gatotkaca-snap-contracts`, `-io` and `-task`. `gk-snap-timer` is gone: who names it takes
+`gatotkaca-snap-io`, and writes `gatotkaca_snap_io::timer` where it wrote `gk_snap_timer`; the names in it are the same.
 
 ## Upgrading from 0.2
 
 An application that uses the library alone changes the version, and nothing else: timers behave as before.
 
 - **`tokio` package:** its tag has to be that of the new version, `v0.4.0`.
-- **`gatotkaca-snap-timer`, if you name it yourself:** the wheel is now in `adaptif-gatotkaca-timers`, and this crate only drives it (after 0.4 it is the module `gatotkaca_snap_io::timer`). `Timer`, `TimerHandle` and the errors are those of that crate,
-  re-exported as `gatotkaca_snap_timer::shared`. `TimerThread::start` starts the thread, and `timers()` of it gives the `GlobalTimer` that makes timers.
+- **`gk-snap-timer`, if you name it yourself:** the wheel is now in `adaptif-gatotkaca-timers`, and the module `gatotkaca_snap_io::timer` of `gatotkaca-snap-io` drives it.
+  `Timer`, `TimerHandle` and the errors are those of that crate, re-exported as `gatotkaca_snap_io::timer::shared`. `TimerThread::start` starts the thread, and `timers()` of
+  it gives the `GlobalTimer` that makes timers.
 - **`Reactor::with_timers` and `Reactor::timers`** of `gatotkaca-snap-io` have a `GlobalTimer` in the place of a `TimerHandle`.
 
 ## Upgrading from 0.1

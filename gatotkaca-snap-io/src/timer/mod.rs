@@ -1,5 +1,5 @@
 //! Who drives the timers of Gatotkaca Snap. The timers themselves, a hierarchical timing wheel, are those of `adaptif-gatotkaca-timers` ([`shared`]), which has no
-//! thread and no clock: this module brings both. It was the crate `gatotkaca-snap-timer` until 0.4.0, and knows nothing of the reactor.
+//! thread and no clock: this module brings both. It was the crate `gk-snap-timer` until 0.4.0, and knows nothing of the reactor.
 //!
 //! It has no unsafe code, and may get none: the crate around it allows that, this module does not.
 //!
