@@ -59,7 +59,7 @@ fn block_on_races_block_on() {
 }
 
 /// A task that waits, polled once by a thread that was in `block_on` for a moment.
-fn waiting_task(run: &Arc<Run>) -> (Arc<Gate>, gatotkaca_snap_task::JoinHandle<()>) {
+fn waiting_task(run: &Arc<Run>) -> (Arc<Gate>, gatotkaca_snap_core::task::JoinHandle<()>) {
     let gate = Arc::new(Gate::default());
     let task = run.executor.spawn(run.future(Some(gate.clone())));
     let polls = thread::spawn({

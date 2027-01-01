@@ -1,4 +1,4 @@
-//! What `gatotkaca-snap-io/src/sync.rs` names, with loom's types, and with what loom lacks.
+//! What `gatotkaca-snap-core/src/sync.rs` names, with loom's types, and with what loom lacks.
 
 use std::sync::LockResult;
 use std::time::Duration;

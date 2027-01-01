@@ -18,7 +18,7 @@
 use std::collections::VecDeque;
 use std::task::Waker;
 
-use gatotkaca_snap_task::Runnable;
+use gatotkaca_snap_core::task::Runnable;
 
 use crate::primitives::{AtomicBool, AtomicUsize, Mutex, Ordering::SeqCst, fence};
 use crate::sync::lock;

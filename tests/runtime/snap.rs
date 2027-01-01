@@ -210,7 +210,7 @@ fn shutting_a_stream_down_twice_is_no_error() {
     #[cfg(unix)]
     {
         let (client, server) = std::os::unix::net::UnixStream::pair().unwrap();
-        let socket = gatotkaca_snap_io::Async::new(rt.handle().reactor(), client).unwrap();
+        let socket = gatotkaca_snap_core::Async::new(rt.handle().reactor(), client).unwrap();
         let mut client = <SnapNet as GatotkacaNet>::UnixStream::new(socket);
         drop(server);
         rt.block_on(async {

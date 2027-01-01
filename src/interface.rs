@@ -13,7 +13,7 @@ use adaptif_gatotkaca_threadpool_interface::BlockingExecutor;
 use gatotkaca_snap_contracts::config::RuntimeConfig;
 use gatotkaca_snap_contracts::error::SnapError;
 use gatotkaca_snap_contracts::task::{JoinError, TaskHandle};
-use gatotkaca_snap_io::{Readiness, SignalListener};
+use gatotkaca_snap_core::{Readiness, SignalListener};
 
 use crate::budget::{self, Unconstrained, YieldNow};
 use crate::cancellation::{CancellationToken, Cancelled};

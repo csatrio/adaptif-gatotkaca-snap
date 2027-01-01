@@ -40,9 +40,9 @@ use std::time::Duration;
 
 use adaptif_gatotkaca_threadpool::GkThreadPool;
 use gatotkaca_snap_contracts::error::SnapError;
-use gatotkaca_snap_io::timer::{GlobalTimer, local};
-use gatotkaca_snap_io::{Parker, Reactor};
-use gatotkaca_snap_task::{self as task, AbortHandle, JoinHandle, Runnable, Schedule};
+use gatotkaca_snap_core::task::{self as task, AbortHandle, JoinHandle, Runnable, Schedule};
+use gatotkaca_snap_core::timer::{GlobalTimer, local};
+use gatotkaca_snap_core::{Parker, Reactor};
 
 use crate::budget;
 use crate::cancellation::CancellationToken;

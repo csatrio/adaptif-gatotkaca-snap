@@ -14,7 +14,7 @@ use std::thread;
 use std::time::Duration;
 
 use gatotkaca_snap_contracts::socket::SocketOptions;
-use gatotkaca_snap_io::{Async, Reactor, Ready, Socket, bind_tcp};
+use gatotkaca_snap_core::{Async, Reactor, Ready, Socket, bind_tcp};
 use futures_lite::future::{block_on, zip};
 use futures_lite::io::{AsyncReadExt, AsyncWriteExt};
 

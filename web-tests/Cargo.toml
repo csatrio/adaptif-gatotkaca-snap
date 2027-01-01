@@ -12,7 +12,7 @@ publish = false
 
 [dev-dependencies]
 gatotkaca-snap-contracts = { path = "../gatotkaca-snap-contracts" }
-gatotkaca-snap-io = { path = "../gatotkaca-snap-io" }
+gatotkaca-snap-core = { path = "../gatotkaca-snap-core" }
 # The originals that `io` follows (`tests/smol_parity.rs`).
 async-io = "2.7.0"
 async-net = "2.0.0"

@@ -28,7 +28,7 @@ pub mod timers;
 pub use gatotkaca_snap_contracts as contracts;
 pub use gatotkaca_snap_contracts::config::RuntimeConfig;
 pub use gatotkaca_snap_contracts::task::JoinError;
-pub use gatotkaca_snap_task::AbortHandle;
+pub use gatotkaca_snap_core::task::AbortHandle;
 
 pub use cancellation::{CancellationToken, Cancelled};
 pub use context::EnterGuard;

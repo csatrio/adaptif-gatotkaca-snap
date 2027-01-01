@@ -26,8 +26,7 @@ dependencies = [
  "adaptif-gatotkaca-threadpool",
  "adaptif-gatotkaca-threadpool-interface",
  "gatotkaca-snap-contracts",
- "gatotkaca-snap-io",
- "gatotkaca-snap-task",
+ "gatotkaca-snap-core",
 ]
 
 [[package]]
@@ -73,7 +72,7 @@ name = "gatotkaca-snap-contracts"
 version = "0.4.0"
 
 [[package]]
-name = "gatotkaca-snap-io"
+name = "gatotkaca-snap-core"
 version = "0.4.0"
 dependencies = [
  "adaptif-gatotkaca-runtime",
@@ -82,13 +81,6 @@ dependencies = [
  "libc",
  "mio",
  "windows-sys",
-]
-
-[[package]]
-name = "gatotkaca-snap-task"
-version = "0.4.0"
-dependencies = [
- "gatotkaca-snap-contracts",
 ]
 
 [[package]]
@@ -150,7 +142,7 @@ dependencies = [
  "adaptif-gatotkaca-runtime",
  "adaptif-gatotkaca-snap",
  "adaptif-gatotkaca-tokio-shim",
- "gatotkaca-snap-io",
+ "gatotkaca-snap-core",
  "libc",
 ]
 

@@ -1,0 +1,48 @@
+[package]
+name = "gatotkaca-snap-core"
+description = "The core of Gatotkaca Snap: the reactor, sockets and signals, who drives its timers, and the task. Adapted from async-io and async-task, on `mio`."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["async", "reactor", "task", "networking", "gatotkaca"]
+categories = ["asynchronous", "network-programming"]
+# Rules for work on the repository, and the tests, not part of the crate: a build of it never compiles them.
+exclude = ["AGENTS.md", "CLAUDE.md", "/tests/"]
+
+# Its tests are in `tests/`. Without these cargo builds and starts two empty runs for it (`just check-tests` sees that they stay empty).
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+adaptif-gatotkaca-runtime.workspace = true
+gatotkaca-snap-contracts.workspace = true
+# The timers that the module `timer` drives (docs/QA.md, R114, R116).
+adaptif-gatotkaca-timers.workspace = true
+
+# The socket calls that std does not have: `libc` and `windows-sys`, both in the tree of `mio` already.
+[target.'cfg(unix)'.dependencies]
+# `os-ext` has `SourceFd`, with which mio watches a descriptor of the caller's.
+mio = { workspace = true, features = ["os-ext"] }
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# There only the sockets of `net` can be watched (`Watched` in src/sys.rs).
+mio = { workspace = true, features = ["net"] }
+windows-sys.workspace = true
+
+# Unsafe code is allowed here (AGENTS.md, rule 4), so the crate has its own table instead of the workspace's.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
+unwrap_used = "deny"
+expect_used = "deny"

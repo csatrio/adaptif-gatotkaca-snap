@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-pub(crate) use gatotkaca_snap_io::Instant;
+pub(crate) use gatotkaca_snap_core::Instant;
 pub(crate) use loom::sync::atomic::fence;
 pub(crate) use loom::sync::{Condvar, Mutex, MutexGuard};
 pub(crate) use std::sync::PoisonError;

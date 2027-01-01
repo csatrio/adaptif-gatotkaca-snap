@@ -11,7 +11,7 @@ The library `adaptif-gatotkaca-snap`: a runtime that implements the interface `a
 - Each of these threads has a timer wheel of its own for local timers: timeouts and deadlines, which mostly bound an operation of a socket. It
   waits no longer than until the first, and looks after each task. A local timer moves to the thread that polls it next. If a thread
   blocks in place or ends, the tasks that wait for its timers are woken and register them elsewhere.
-  If it does not come back from a poll, `snap-timer` fires its timers 2 ms after their time (`gatotkaca-snap-io/src/timer/watch.rs`; R110).
+  If it does not come back from a poll, `snap-timer` fires its timers 2 ms after their time (`gatotkaca-snap-core/src/timer/watch.rs`; R110).
 - `snap-timer`, one thread for each runtime: the same wheel for global timers, which are sleeps, intervals and timed callbacks. It waits in
   mio's poll, on a poller of its own.
 - `snap-task`, a `GkThreadPool`: polls tasks. `workers` long jobs of it, one for each CPU by default, started with the first task, each take a task, poll
@@ -46,7 +46,7 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 
 ## Sockets
 
-- `net::Stream`, `Listener` and `Datagram` are handles of one `Shared`: the socket of `io` and its modes. `Clone` gives another handle. Their `Shape` says whether
+- `net::Stream`, `Listener` and `Datagram` are handles of one `Shared`: the socket of `core` and its modes. `Clone` gives another handle. Their `Shape` says whether
   their methods are those of std (`net::TcpStream`) or only the traits of the interface (`SnapNet::TcpStream`), and is nothing at run time.
 - An `async` call named as in std goes through `Shared::run`: it takes one operation from the budget and tries the call of std on the non-blocking socket. Only if
   that says `WouldBlock` does it wait for the reactor.
@@ -54,7 +54,7 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
   `try_clone` shares them, as the system does. A limit is a local timer, set when the call first has to wait. When it is over the call is tried once more, so
   the error is the system's own.
 - The poll calls of the interface do not look at the modes: they keep their `Ready` between polls and nobody can tell when such a call began.
-- What is made with options takes the steps of std's `bind` itself, in `gatotkaca-snap-io/src/connect.rs`, with the options in between; without any it is std's `bind`.
+- What is made with options takes the steps of std's `bind` itself, in `gatotkaca-snap-core/src/connect.rs`, with the options in between; without any it is std's `bind`.
 - A Unix socket whose peer or listener is full can be told nothing by the system: `Pauses` tries again after 1, 2, 4 and then every 8 ms.
 
 ## Modules
@@ -70,17 +70,17 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
 | `sync` | locks that ignore poisoning: nothing runs user code under them |
 | `timers`, `task_local` | sleeps, timeouts, intervals, deadlines, timed callbacks; the `task_local!` macro |
 | `fs` | `std::fs` on the blocking pool |
-| `net` | the sockets of `io` in the shape of std's and in that of the interface: `stream`, `listener`, `datagram`; `shape` is the mark on their types, `shared` what the handles of a socket have in common |
+| `net` | the sockets of `core` in the shape of std's and in that of the interface: `stream`, `listener`, `datagram`; `shape` is the mark on their types, `shared` what the handles of a socket have in common |
 | `interface` | the interface's traits on the types of this crate, signals, the blocking pool |
 | `handle`, `runtime` | the public types |
 
 ## Crates
 
-- `gatotkaca-snap-task/`: what an executor is built from. `spawn` gives a `Runnable` (one poll) and a `JoinHandle`; a `Schedule` receives the task
-  whenever it is woken, and is told when its future is gone.
-- `gatotkaca-snap-io/`: the reactor, and the `Parker` with which a thread waits and polls it, adapted from async-io on `mio`: `Async` sockets, signals, and the interface's
+- `gatotkaca-snap-core/`: the reactor, and the `Parker` with which a thread waits and polls it, adapted from async-io on `mio`: `Async` sockets, signals, and the interface's
   readiness. Only `poller.rs` and `sys.rs` know `mio`, and `timer/global.rs` for its own wait. The reactor starts no thread.
-- `gatotkaca-snap-io/src/timer/`: the module `timer` of that crate (R116), which forbids unsafe code and knows nothing of the reactor: what drives the timer wheels of `adaptif-gatotkaca-timers`, which have no thread or clock: `local`, the wheel of a
+- `gatotkaca-snap-core/src/task/`: the module `task` of that crate: what an executor is built from, adapted from async-task. `spawn` gives a `Runnable` (one poll) and a `JoinHandle`; a `Schedule` receives the task
+  whenever it is woken, and is told when its future is gone.
+- `gatotkaca-snap-core/src/timer/`: the module `timer` of that crate (R116), which forbids unsafe code and knows nothing of the reactor: what drives the timer wheels of `adaptif-gatotkaca-timers`, which have no thread or clock: `local`, the wheel of a
   thread; `TimerThread`, which owns the other wheel, and `GlobalTimer`, its name and a `TimerGlobal` (`LocalDriver`, the guard of a polling thread, is a `TimerLocal`); `watch`, how that thread helps the others. The timers are of the types of that crate alone, so another runtime can put its
   own into the wheel of `TimerThread` (`SnapHandle::timer_wheel`), and `Sleep` and the like can wait in that of another runtime (`with_wheel`).
 - `tokio-shim/`: the package `tokio`, for `[patch.crates-io]`. The API is in `adaptif-gatotkaca-tokio-shim`, a crate of a repository of its own that
@@ -94,17 +94,18 @@ from the shared queue as well. Each lane has a lock of its own, which two thread
   ```
 - `gatotkaca-snap-contracts/`: `config` with `RuntimeConfig`; `error` with `SnapError`, every error of snap's own; `socket` with `SocketOptions`, which is data; `task` with `JoinError`, `TaskHandle`, `Spawn`.
 
-`web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares `io` with the real async-net.
+`web-tests/` is a workspace of its own for tests that need other projects. `just test-parity` compares the reactor of `core` with the real async-net.
 `just test-reqwest` sends requests of `reqwest`, on the shim, to a server of std's; `web-tests/reqwest/` is a workspace of its own for it. `just test-salvo` compiles `salvo` with every
 feature, on the shim and on the `tokio-util` and `tokio-rustls` of that other repository, and sends requests over TLS, with each crypto provider.
 `just test-web` runs the suite of `gatotkaca-web` on the shim; `just test-web-direct` puts `web-tests/engine/` in the place of the engine its
 tests bring, so their servers use `SnapRuntime`, `SnapNet` and `SnapFs` and only their clients the shim. `just bench` compares speed and build
 times with tokio and smol.
 
-`loom-models/` is a workspace of its own as well (R117): `task/` and `io/` there compile files of `gatotkaca-snap-task/src/` and `gatotkaca-snap-io/src/` by path, with a module
-`sync` that has loom's types in the place of the crate's own `sync.rs`, which has std's. `io/` brings a poller, a clock that stands still, and stubs for signals and timers.
+`loom-models/` is a workspace of its own as well (R117): `task/` and `io/` there compile files of `gatotkaca-snap-core/src/task/` and `gatotkaca-snap-core/src/` by path, with a module
+`sync` that has loom's types in the place of the crate's own `sync.rs`, which has std's. `task/` wraps the task files as the module `task`; `io/` brings a poller, a clock that stands still, and
+stubs for signals and timers; `core/` joins them under the crate name for `executor/`.
 `executor/` there does the same for the library (R118): `src/queues.rs`, `executor.rs`, `block_on.rs`, `context.rs`, `budget.rs`, `cancellation.rs` and `sync.rs`, which take their
-atomics, locks, thread-locals, clock and map from `src/primitives.rs`. It runs them on the task and the reactor of the other two, and on a thread pool of its own.
+atomics, locks, thread-locals, clock and map from `src/primitives.rs`. It runs them on the task and the reactor of the other model crates, and on a thread pool of its own.
 `just loom` runs the models of two threads, `just loom full` those of three parties too.
 
 Build and test: `just build`, `just test`, `just miri`, `just loom`, `just stress`. `tests/runtime/interface.rs` holds

@@ -25,7 +25,7 @@ test: test-rust
 # The done gate: run before declaring work finished.
 verify: check test
 
-own_packages := "-p adaptif-gatotkaca-snap -p gatotkaca-snap-contracts -p gatotkaca-snap-io -p gatotkaca-snap-task -p tokio"
+own_packages := "-p adaptif-gatotkaca-snap -p gatotkaca-snap-contracts -p gatotkaca-snap-core -p tokio"
 
 # Everything but the shim, which nothing of snap needs.
 build:
@@ -34,7 +34,7 @@ build:
 # By name, since `--all` also formats what a path leads to: the repository of the shim, when it is tested from its folder.
 fmt-rust:
     cargo fmt {{ own_packages }}
-    cargo fmt --manifest-path loom-models/Cargo.toml -p snap-loom-task -p snap-loom-io -p snap-loom-executor
+    cargo fmt --manifest-path loom-models/Cargo.toml -p snap-loom-task -p snap-loom-io -p snap-loom-core -p snap-loom-executor
 
 check-rust:
     cargo fmt {{ own_packages }} -- --check -l
@@ -51,16 +51,16 @@ check-systems:
     @found="$(cargo tree -q --workspace -e normal,build,dev --target x86_64-unknown-linux-gnu --prefix none | grep -iE '^(windows|winapi)' | sort -u || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  crates of Windows in a build for Linux: put them under [target.'cfg(windows)'.dependencies]:"; echo "$found"; exit 1; }
     @found="$(grep -lE '^#!\[cfg\(windows\)\]' tests/*.rs */tests/*.rs 2>/dev/null || true)"; \
-    [[ -z "$found" ]] || { echo "FAIL  a test binary for one system alone: make it a module of one that each system has (gatotkaca-snap-io/tests/signals/):"; echo "$found"; exit 1; }
+    [[ -z "$found" ]] || { echo "FAIL  a test binary for one system alone: make it a module of one that each system has (gatotkaca-snap-core/tests/signals/):"; echo "$found"; exit 1; }
 
 check-errors:
-    @found="$(grep -rnE '\bError::(new|other)\b' gatotkaca-snap-contracts/src gatotkaca-snap-io/src src gatotkaca-snap-task/src || true)"; \
+    @found="$(grep -rnE '\bError::(new|other)\b' gatotkaca-snap-contracts/src gatotkaca-snap-core/src src || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  use an error of contracts::error:"; echo "$found"; exit 1; }
 
-# That no test is left out in silence: `contracts`, `io` and `task` have `test = false`, so a test or an example in their sources would not
+# That no test is left out in silence: `contracts` and `core` have `test = false`, so a test or an example in their sources would not
 # run, and a file beside a `main.rs` in `tests/` is only a test if that names it.
 check-tests:
-    @found="$(grep -rnE '#\[test\]|cfg\(test\)|^ *//[/!] *```' gatotkaca-snap-contracts/src gatotkaca-snap-io/src gatotkaca-snap-task/src || true)"; \
+    @found="$(grep -rnE '#\[test\]|cfg\(test\)|^ *//[/!] *```' gatotkaca-snap-contracts/src gatotkaca-snap-core/src || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  tests of these crates go in tests/:"; echo "$found"; exit 1; }
     @for main in tests/*/main.rs */tests/*/main.rs; do for file in "${main%main.rs}"*.rs; do name="$(basename "$file" .rs)"; \
         [[ "$name" == main ]] || grep -qx "mod $name;" "$main" || { echo "FAIL  $main does not name $file"; exit 1; }; \
@@ -111,11 +111,11 @@ stress seconds="45":
 # The unsafe code of `task` under Miri, over several thread schedules. Needs a nightly toolchain with the miri component.
 miri:
     export MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-many-seeds=0..8"; \
-    cargo +nightly miri test -q --target-dir target/miri -p gatotkaca-snap-task --test task
+    cargo +nightly miri test -q --target-dir target/miri -p gatotkaca-snap-core --test task
 
-# The loom models of `task`, of the reactor of `io` and of the executor (loom-models/): every order of two operations that race. `full`: those of
-# three parties too. No part of `verify`: it is a build of its own, with loom. After a change to `gatotkaca-snap-task/src/`, to the reactor, or to
-# `src/executor.rs`, `queues.rs`, `block_on.rs` or `cancellation.rs`.
+# The loom models of the task and the reactor of `core` and of the executor (loom-models/): every order of two operations that race. `full`:
+# those of three parties too. No part of `verify`: it is a build of its own, with loom. After a change to `gatotkaca-snap-core/src/task/`, to the
+# reactor, or to `src/executor.rs`, `queues.rs`, `block_on.rs` or `cancellation.rs`.
 loom tier="small" *filter:
     scripts/loom.sh {{ tier }} {{ filter }}
 

@@ -1,4 +1,4 @@
-//! The poller of the models, in the place of `gatotkaca-snap-io/src/poller.rs`, which is mio: loom cannot look into a wait of the system.
+//! The poller of the models, in the place of `gatotkaca-snap-core/src/poller.rs`, which is mio: loom cannot look into a wait of the system.
 //!
 //! It keeps to what that file says of mio. A wait ends with an event or with `notify`, which is kept for the next wait if nobody waits. An
 //! object tells of a change once (`Os::set`), and of its state of the moment whenever it is armed. What is not armed tells of nothing.

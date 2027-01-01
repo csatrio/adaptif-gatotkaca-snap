@@ -6,7 +6,7 @@ use std::sync::Arc;
 use loom::thread;
 
 use adaptif_gatotkaca_runtime::readiness::{GatotkacaReadiness, GatotkacaRegistration};
-use gatotkaca_snap_io::Readiness;
+use gatotkaca_snap_core::Readiness;
 
 use super::rig::{Gate, Run, check};
 use crate::budget::YieldNow;
@@ -214,7 +214,7 @@ fn an_event_races_sleep_of_the_worker() {
             registration.readable().await.unwrap();
             counted.await;
         }));
-        let tells = thread::spawn(move || gatotkaca_snap_io::os_of(&reactor).set(OBJECT, true, false));
+        let tells = thread::spawn(move || gatotkaca_snap_core::os_of(&reactor).set(OBJECT, true, false));
         tells.join().unwrap();
         run.shut_down(true);
         assert_eq!(run.ran(), 1);

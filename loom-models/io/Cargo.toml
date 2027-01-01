@@ -1,6 +1,6 @@
 [package]
 name = "snap-loom-io"
-description = "The reactor of gatotkaca-snap-io, compiled with loom's types over a poller of the models' own, and the models of it"
+description = "The reactor of gatotkaca-snap-core, compiled with loom's types over a poller of the models' own, and the models of it"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

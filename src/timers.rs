@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::timers::{GatotkacaDeadline, GatotkacaInterval, GatotkacaTimer, GatotkacaTimerTask};
 use gatotkaca_snap_contracts::task::TaskHandle;
-use gatotkaca_snap_io::timer::GlobalTimer;
+use gatotkaca_snap_core::timer::GlobalTimer;
 
-pub use gatotkaca_snap_io::timer::{TimerScope, shared};
+pub use gatotkaca_snap_core::timer::{TimerScope, shared};
 
 use crate::budget;
 use crate::handle::{JoinHandle, SnapHandle};

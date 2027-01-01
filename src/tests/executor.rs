@@ -17,7 +17,7 @@ use adaptif_gatotkaca_runtime::fs::GatotkacaFs;
 use adaptif_gatotkaca_runtime::net::GatotkacaNet;
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
-use gatotkaca_snap_io::Async;
+use gatotkaca_snap_core::Async;
 
 use crate::contracts::task::TaskHandle;
 use crate::executor::TASK_THREADS;

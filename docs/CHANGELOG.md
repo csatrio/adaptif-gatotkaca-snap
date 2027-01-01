@@ -4,13 +4,13 @@ What each tag changed, newest first.
 
 ## [0.4.0] - 2027-01-01
 
-The member crates have new names, and one of them is gone (`docs/QA.md`, R115, R116): the three beside the library are `gatotkaca-snap-contracts`, `gatotkaca-snap-io` and
-`gatotkaca-snap-task`, and what drove the timers, `gk-snap-timer`, is the module `timer` of `gatotkaca-snap-io`. The library keeps its name, and its interface is as in 0.3.0.
-The package `tokio` is 1.55.1+snap.7.
+The member crates have new names, and two of them are gone (`docs/QA.md`, R115, R116, R120): the two beside the library are `gatotkaca-snap-contracts` and
+`gatotkaca-snap-core` (the former `gatotkaca-snap-io`, with the task of `gatotkaca-snap-task` as its module `task`); what drove the timers, `gk-snap-timer`, is the module
+`timer` of `gatotkaca-snap-core`. The library keeps its name, and its interface is as in 0.3.0. The package `tokio` is 1.55.1+snap.7.
 
 ### Added
-- A short `README.md` for each of the three member crates: `gatotkaca-snap-contracts`, `gatotkaca-snap-io` and `gatotkaca-snap-task`.
-- `loom-models/`, and `just loom`: loom models of `gatotkaca-snap-task`, of the reactor of `gatotkaca-snap-io` (`docs/QA.md`, R117) and of the executor (`docs/QA.md`, R118).
+- A short `README.md` for each of the two member crates: `gatotkaca-snap-contracts` and `gatotkaca-snap-core`.
+- `loom-models/`, and `just loom`: loom models of the task of `gatotkaca-snap-core`, of its reactor (`docs/QA.md`, R117) and of the executor (`docs/QA.md`, R118).
   91 models, each a race of two or three operations in every order: waking, joining and cancelling a task; waiting for a source against its events, its removal and the end of
   the reactor; a `Parker` against what wakes it; the queues and the list of workers that sleep; the cancellation token; a whole executor on threads of loom, with the shipped
   task and the shipped `Parker` under it: a task that comes, is woken or has its event seen while the worker goes to sleep; two workers; `block_in_place`; `block_on` against
@@ -27,24 +27,28 @@ The package `tokio` is 1.55.1+snap.7.
 | Until 0.3.0 | From 0.4.0 |
 |---|---|
 | `adaptif-gatotkaca-snap-contracts` (`contracts/`) | `gatotkaca-snap-contracts` |
-| `adaptif-gatotkaca-snap-io` (`io/`) | `gatotkaca-snap-io` |
-| `adaptif-gatotkaca-snap-task` (`task/`) | `gatotkaca-snap-task` |
-| `gk-snap-timer` (`timer/`) | `gatotkaca_snap_io::timer` (module of `gatotkaca-snap-io`) |
+| `adaptif-gatotkaca-snap-io` (`io/`) | `gatotkaca-snap-core` (`gatotkaca-snap-core/`) |
+| `adaptif-gatotkaca-snap-task` (`task/`) | `gatotkaca_snap_core::task` (module of `gatotkaca-snap-core`) |
+| `gk-snap-timer` (`timer/`) | `gatotkaca_snap_core::timer` (module of `gatotkaca-snap-core`) |
 
-- **Breaking, for who names `gk-snap-timer` itself.** It is the module `timer` of `gatotkaca-snap-io` (`docs/QA.md`, R116): `gatotkaca_snap_io::timer` in the place of
+- **Breaking, for who names `gatotkaca-snap-task` or `gatotkaca-snap-io` itself.** The task is the module `task` of `gatotkaca-snap-core` (`docs/QA.md`, R120):
+  `gatotkaca_snap_core::task` in the place of `gatotkaca_snap_task`, with the same names in it; and `gatotkaca-snap-io` is `gatotkaca-snap-core` in the place of
+  `gatotkaca_snap_io`. The two crates are gone, and none is published for them.
+- **Breaking, for who names `gk-snap-timer` itself.** It is the module `timer` of `gatotkaca-snap-core` (`docs/QA.md`, R116): `gatotkaca_snap_core::timer` in the place of
   `gk_snap_timer`, with the same names in it. The crate is gone, and none is published for it. The library's interface is as it was; its `timers::shared` and
   `TimerScope` come from there.
-- The module forbids unsafe code itself, as the crate did. Its tests are `gatotkaca-snap-io/tests/timer/`, its notice is in `gatotkaca-snap-io/NOTICE`, and its rows of parity
+- The module forbids unsafe code itself, as the crate did. Its tests are `gatotkaca-snap-core/tests/timer/`, its notice is in `gatotkaca-snap-core/NOTICE`, and its rows of parity
   are in `PARITY.md`, "Who drives the timers".
 - The old names are to be deleted from crates.io, and `adaptif-gatotkaca-snap` up to 0.3.0 with them. What asks crates.io for those versions, also through the `tokio` of an
   older tag, has to move to 0.4.0.
 - A build on unix compiles nothing of Windows (`docs/QA.md`, R119). The crates and the sources were gated already; the test of Ctrl-C was a file of its own, which Linux built
-  and started empty. It is the module `windows` of `gatotkaca-snap-io/tests/signals/` now, beside `unix`, and `just check-systems` keeps it so.
-- The library names the types that its threads share state through in a module `primitives`, as `task` and `io` do in `sync`; `local.rs` of `task` takes its thread from `sync`.
+  and started empty. It is the module `windows` of `gatotkaca-snap-core/tests/signals/` now, beside `unix`, and `just check-systems` keeps it so.
+- The library names the types that its threads share state through in a module `primitives`, as the task and the reactor of `gatotkaca-snap-core` do in their modules `sync`;
+  `local.rs` of the task takes its thread from `sync`. No interface and no behaviour changed.
+- `gatotkaca-snap-core` (the reactor and the task) names the types that its threads share state through in modules `sync`: `src/sync.rs` and `src/task/sync.rs`. The task
+  reaches the future and the awaiter's waker through `sync::UnsafeCell::access`, whose answer lives as long as the access. `Schedule` and the spawn functions are in `api.rs`.
   No interface and no behaviour changed.
-- `gatotkaca-snap-task` and `gatotkaca-snap-io` name the types that their threads share state through in a module `sync`. `task` reaches the future and the awaiter's waker
-  through `sync::UnsafeCell::access`, whose answer lives as long as the access. `Schedule` and the spawn functions are in `api.rs`. No interface and no behaviour changed.
-- Snap's build on Linux has 12 crates, itself and its members included: one fewer, since the timer crate is a module of `io`.
+- Snap's build on Linux has 11 crates, itself and its members included: one fewer, since the task is a module of core as the timer is.
 
 ## [0.3.0] - 2027-01-01
 

@@ -1,0 +1,16 @@
+[package]
+name = "snap-loom-core"
+description = "The two loom models of gatotkaca-snap-core under one crate name, for the executor's models"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+gatotkaca-snap-io = { package = "snap-loom-io", path = "../io" }
+gatotkaca-snap-task = { package = "snap-loom-task", path = "../task" }
+
+[lints]
+workspace = true

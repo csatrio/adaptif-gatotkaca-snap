@@ -1,4 +1,4 @@
-//! The numbers of the system for the errors that have one. By hand, as this crate has no dependency; `gatotkaca-snap-io/tests/reactor/errors.rs` compares them
+//! The numbers of the system for the errors that have one. By hand, as this crate has no dependency; `gatotkaca-snap-core/tests/reactor/errors.rs` compares them
 //! with those of `libc` and `windows-sys`.
 
 /// What a system calls these errors.

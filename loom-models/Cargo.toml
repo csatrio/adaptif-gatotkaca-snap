@@ -1,7 +1,7 @@
-# The loom models of `gatotkaca-snap-task` and `gatotkaca-snap-io`: a workspace of its own, so that loom and what it brings are in no
+# The loom models of `gatotkaca-snap-core`: a workspace of its own, so that loom and what it brings are in no
 # build of snap and in no `Cargo.lock` but this one (docs/QA.md, R117). `just loom` runs them.
 [workspace]
-members = ["task", "io", "executor"]
+members = ["task", "io", "core", "executor"]
 resolver = "3"
 
 [workspace.package]

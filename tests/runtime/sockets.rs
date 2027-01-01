@@ -16,7 +16,7 @@ use adaptif_gatotkaca_runtime::net::{
 use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
 use adaptif_gatotkaca_snap::net::{ApplyOptions, SocketOptions, TcpListener, TcpStream, UdpSocket};
 use adaptif_gatotkaca_snap::{RuntimeConfig, SnapHandle, SnapNet, SnapRuntime};
-use gatotkaca_snap_io::{Async, Reactor};
+use gatotkaca_snap_core::{Async, Reactor};
 
 const HOME: &str = "127.0.0.1:0";
 const LIMIT: Duration = Duration::from_millis(40);
@@ -278,7 +278,7 @@ mod linux {
 
     use adaptif_gatotkaca_runtime::net::GatotkacaDatagramSocket;
     use adaptif_gatotkaca_snap::net::{UnixDatagram, UnixListener, UnixStream};
-    use gatotkaca_snap_io::{listen_tcp, listen_unix};
+    use gatotkaca_snap_core::{listen_tcp, listen_unix};
 
     use super::*;
 

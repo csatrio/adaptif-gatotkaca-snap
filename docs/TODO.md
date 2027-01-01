@@ -9,5 +9,5 @@
   thread), and everything above it: `src/net/`, `fs.rs`, `timers.rs`, `runtime.rs`. Changes that the models do not see: the wake-up of those who still wait when `Source::deliver`
   cannot ask again, and a waker woken under the lock of the sources, which need no race; in `queues.rs`, the second look of `notify` under the lock and the order in which
   `reschedule` queues a task, which change how many threads wake and who runs first, and nothing that a model asserts.
-- Seen with the models, and no bug: in `Header::register` of `gatotkaca-snap-task/src/raw.rs` the look for a notification that came meanwhile can be left out without a model
+- Seen with the models, and no bug: in `Header::register` of `gatotkaca-snap-core/src/task/raw.rs` the look for a notification that came meanwhile can be left out without a model
   failing, since `poll_join` looks at the state again after it. And `poll_join` may close a completed task with `fetch_or`: nobody else closes one.

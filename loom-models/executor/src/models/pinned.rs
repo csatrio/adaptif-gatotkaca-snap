@@ -1,5 +1,5 @@
 //! The thread of the tasks that stay on one thread. Such a task fails, and leaks its future, if another thread polls or drops it
-//! (`gatotkaca-snap-task/src/local.rs`): so "each future is dropped once" says here that its own thread dropped it.
+//! (`gatotkaca-snap-core/src/task/local.rs`): so "each future is dropped once" says here that its own thread dropped it.
 
 use std::sync::Arc;
 

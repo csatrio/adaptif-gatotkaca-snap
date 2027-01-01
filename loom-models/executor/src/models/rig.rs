@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::task::{Wake, Waker};
 
-use gatotkaca_snap_task::{self as task, Runnable, Schedule};
+use gatotkaca_snap_core::task::{self as task, Runnable, Schedule};
 use loom::sync::{Condvar, Mutex};
 
 use crate::context;
@@ -246,7 +246,7 @@ impl Run {
     pub(super) fn with_threads(flavor: Flavor, workers: usize, most: Option<usize>) -> Arc<Self> {
         // Read when the pool is built, just below. The threads of a model are one thread of the system, which is the test's own.
         crate::executor::TASK_THREADS.set(most);
-        let executor = Executor::new(flavor, workers, Some(1), gatotkaca_snap_io::timer::GlobalTimer).unwrap();
+        let executor = Executor::new(flavor, workers, Some(1), gatotkaca_snap_core::timer::GlobalTimer).unwrap();
         Arc::new(Self { executor, made: AtomicUsize::new(0), runs: Arc::default(), drops: Arc::default() })
     }
 

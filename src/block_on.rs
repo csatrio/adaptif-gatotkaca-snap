@@ -5,7 +5,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 
-use gatotkaca_snap_io::Parker;
+use gatotkaca_snap_core::Parker;
 
 use crate::budget;
 use crate::context;

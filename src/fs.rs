@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use adaptif_gatotkaca_runtime::bytes::{BufMut, Bytes, BytesMut};
 use adaptif_gatotkaca_runtime::fs::{GatotkacaDirEntry, GatotkacaFile, GatotkacaFs, GatotkacaReadDir, OpenOptions};
 use gatotkaca_snap_contracts::error::SnapError;
-use gatotkaca_snap_io::{read_buf, read_buf_at};
+use gatotkaca_snap_core::{read_buf, read_buf_at};
 
 use crate::handle::SnapHandle;
 use crate::sync::lock;
