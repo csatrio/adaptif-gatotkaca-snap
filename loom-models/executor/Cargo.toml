@@ -1,0 +1,19 @@
+[package]
+name = "snap-loom-executor"
+description = "The executor of adaptif-gatotkaca-snap, compiled with loom's types over the task and the reactor of the other two members and a pool of the models' own, and the models of it"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+gatotkaca-snap-contracts.workspace = true
+# Under the names that the shipped files know them by.
+gatotkaca-snap-io = { package = "snap-loom-io", path = "../io" }
+gatotkaca-snap-task = { package = "snap-loom-task", path = "../task" }
+loom.workspace = true
+
+[lints]
+workspace = true

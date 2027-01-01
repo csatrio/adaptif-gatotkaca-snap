@@ -36,6 +36,7 @@ fn what_a_worker_takes_from_the_shared_queue_in_passing_is_announced_before_its_
     let (mut worker, mut sleeper) = (Search::new(0), Search::new(1));
     let wakes = Arc::new(Wakes::default());
     queues.sleep(&mut sleeper, &Waker::from(wakes.clone()));
+    assert_eq!(queues.counts(), (0, 1), "one of the two is awake, and does not search");
     let mut ids = 0..;
     for id in ids.by_ref().take(SHARED_EVERY) {
         queues.push_own(0, idle_task(id));
@@ -48,4 +49,5 @@ fn what_a_worker_takes_from_the_shared_queue_in_passing_is_announced_before_its_
     assert_eq!(found.len(), SHARED_EVERY);
     assert_eq!(queues.own_len(0), before - SHARED_EVERY + 1, "the last look took one of the two along");
     assert_eq!(wakes.0.load(SeqCst), 1, "the worker that sleeps was not told");
+    assert_eq!(queues.counts(), (1, 2), "and counts as awake and searching from then on");
 }

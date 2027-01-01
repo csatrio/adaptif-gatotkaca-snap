@@ -21,7 +21,7 @@ mod slab;
 mod source;
 mod sync;
 mod sys;
-mod timer;
+pub mod timer;
 
 #[cfg(test)]
 mod models;
@@ -30,6 +30,7 @@ pub use driver::Parker;
 pub use reactor::{Reactor, Stopped};
 pub use readiness::{Readiness, Registration};
 pub use source::Ready;
+pub use sync::Instant;
 
 use sync::{Mutex, MutexGuard, PoisonError};
 

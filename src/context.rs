@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 
 use crate::handle::SnapHandle;
+use crate::primitives::thread_local;
 
 thread_local! {
     static CURRENT: RefCell<Option<SnapHandle>> = const { RefCell::new(None) };

@@ -3,7 +3,6 @@
 use std::future::Future;
 use std::pin::pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 
 use gatotkaca_snap_io::Parker;
@@ -12,6 +11,7 @@ use crate::budget;
 use crate::context;
 use crate::executor::{Executor, Seat};
 use crate::handle::SnapHandle;
+use crate::primitives::{AtomicBool, Ordering};
 
 /// Wakes the thread, and says that it was the future that was woken: others wake the thread too.
 struct Woken {

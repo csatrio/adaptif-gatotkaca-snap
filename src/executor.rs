@@ -33,11 +33,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, OnceLock, Weak};
 use std::task::Waker;
-use std::thread::{self, ThreadId};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use adaptif_gatotkaca_threadpool::GkThreadPool;
 use gatotkaca_snap_contracts::error::SnapError;
@@ -49,6 +48,8 @@ use crate::budget;
 use crate::cancellation::CancellationToken;
 use crate::context::{self, Kind, Worker};
 use crate::handle::SnapHandle;
+use crate::primitives::thread::{self, ThreadId};
+use crate::primitives::{AtomicBool, AtomicUsize, Condvar, Instant, Mutex, Ordering};
 use crate::queues::{Queues, Search};
 use crate::sync::{lock, wait_until};
 

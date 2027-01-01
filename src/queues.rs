@@ -16,12 +16,11 @@
 //! No task is dropped under a lock: that runs code of the user.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst, fence};
 use std::task::Waker;
 
 use gatotkaca_snap_task::Runnable;
 
+use crate::primitives::{AtomicBool, AtomicUsize, Mutex, Ordering::SeqCst, fence};
 use crate::sync::lock;
 
 /// Tasks that a worker's own queue holds at most.
@@ -395,6 +394,13 @@ impl Queues {
     #[cfg(test)]
     pub(crate) fn sleeping(&self) -> usize {
         lock(&self.sleepers).len()
+    }
+
+    /// How many workers search, and how many are awake.
+    #[cfg(test)]
+    pub(crate) fn counts(&self) -> (usize, usize) {
+        let state = self.state.load(SeqCst);
+        (state % AWAKE, state / AWAKE)
     }
 
     // ===== ending =====

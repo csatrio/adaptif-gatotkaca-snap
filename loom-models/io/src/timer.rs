@@ -1,6 +1,6 @@
 //! A thread without timers.
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct GlobalTimer;
 
 pub mod local {
@@ -10,6 +10,13 @@ pub mod local {
 
     #[derive(Debug)]
     pub struct LocalDriver(PhantomData<*const ()>);
+
+    #[derive(Debug)]
+    pub struct Suspended(PhantomData<*const ()>);
+
+    pub fn suspend() -> Suspended {
+        Suspended(PhantomData)
+    }
 
     pub fn enter() -> LocalDriver {
         LocalDriver(PhantomData)

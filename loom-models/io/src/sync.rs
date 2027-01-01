@@ -27,15 +27,15 @@ pub(crate) mod thread {
 pub struct Instant;
 
 impl Instant {
-    pub(crate) fn now() -> Self {
+    pub fn now() -> Self {
         Self
     }
 
-    pub(crate) fn elapsed(self) -> Duration {
+    pub fn elapsed(self) -> Duration {
         Duration::ZERO
     }
 
-    pub(crate) fn saturating_duration_since(self, _: Self) -> Duration {
+    pub fn saturating_duration_since(self, _: Self) -> Duration {
         Duration::ZERO
     }
 }

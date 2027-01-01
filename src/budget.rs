@@ -5,6 +5,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+use crate::primitives::thread_local;
+
 /// Operations in one poll, as in tokio.
 const PER_POLL: u8 = 128;
 
