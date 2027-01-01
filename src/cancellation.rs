@@ -1,13 +1,12 @@
 //! Cancellation tokens.
 
-use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
 use std::task::{Context, Poll, Waker};
 
-use crate::primitives::Mutex;
+use crate::primitives::{HashMap, Mutex};
 use crate::sync::{lock, wake_all};
 
 /// A token that tasks watch to know when to stop. Clones share it; a child is cancelled with its parent, not the other way round.

@@ -103,6 +103,8 @@ times with tokio and smol.
 
 `loom-models/` is a workspace of its own as well (R117): `task/` and `io/` there compile files of `gatotkaca-snap-task/src/` and `gatotkaca-snap-io/src/` by path, with a module
 `sync` that has loom's types in the place of the crate's own `sync.rs`, which has std's. `io/` brings a poller, a clock that stands still, and stubs for signals and timers.
+`executor/` there does the same for the library (R118): `src/queues.rs`, `executor.rs`, `block_on.rs`, `context.rs`, `budget.rs`, `cancellation.rs` and `sync.rs`, which take their
+atomics, locks, thread-locals, clock and map from `src/primitives.rs`. It runs them on the task and the reactor of the other two, and on a thread pool of its own.
 `just loom` runs the models of two threads, `just loom full` those of three parties too.
 
 Build and test: `just build`, `just test`, `just miri`, `just loom`, `just stress`. `tests/runtime/interface.rs` holds

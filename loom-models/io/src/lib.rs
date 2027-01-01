@@ -27,12 +27,18 @@ pub mod timer;
 mod models;
 
 pub use driver::Parker;
+pub use poller::Os;
 pub use reactor::{Reactor, Stopped};
 pub use readiness::{Readiness, Registration};
 pub use source::Ready;
 pub use sync::Instant;
 
 use sync::{Mutex, MutexGuard, PoisonError};
+
+/// The system under `reactor`, for a model of another crate that lets an object become readable.
+pub fn os_of(reactor: &Reactor) -> std::sync::Arc<Os> {
+    reactor.poller.os()
+}
 
 /// As in `gatotkaca-snap-io/src/lib.rs`.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

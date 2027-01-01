@@ -3,7 +3,7 @@
 //! `pinned` the thread of tasks that stay on one.
 //!
 //! Left out: what rests on time (`drain` with a limit that passes), and what rests on the promises of the real pool about threads that the
-//! system refuses (`refuse_stranded`, `stand_in`).
+//! system refuses: `stand_in`, and `refuse_stranded` but for one model against the pool of the models (`pinned`).
 
 mod cancel;
 mod current_thread;

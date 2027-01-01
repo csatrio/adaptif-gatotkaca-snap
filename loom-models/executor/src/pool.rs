@@ -116,21 +116,20 @@ impl GkThreadPool {
         Stats { threads: self.0.state.lock().unwrap().threads, idle_threads: 0, searching_threads: 0 }
     }
 
-    /// With a time to wait, joins the threads: the caller is none of them. Without, they end by themselves.
+    /// With a time to wait, joins the threads: the caller is none of them. Without, they end by themselves, and [`join_all`] waits for them.
     pub fn shutdown_timeout(&self, wait: Duration) -> bool {
         let (left, started) = {
             let mut state = self.0.state.lock().unwrap();
             state.shut_down = true;
-            (std::mem::take(&mut state.queue), std::mem::take(&mut state.started))
+            let started = if wait.is_zero() { Vec::new() } else { std::mem::take(&mut state.started) };
+            (std::mem::take(&mut state.queue), started)
         };
         for (job, mandatory) in left {
             if mandatory {
                 job();
             }
         }
-        if !wait.is_zero() {
-            started.into_iter().for_each(|thread| thread.join().unwrap());
-        }
+        started.into_iter().for_each(|thread| thread.join().unwrap());
         true
     }
 }

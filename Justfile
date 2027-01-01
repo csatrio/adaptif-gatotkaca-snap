@@ -34,7 +34,7 @@ build:
 # By name, since `--all` also formats what a path leads to: the repository of the shim, when it is tested from its folder.
 fmt-rust:
     cargo fmt {{ own_packages }}
-    cargo fmt --manifest-path loom-models/Cargo.toml -p snap-loom-task -p snap-loom-io
+    cargo fmt --manifest-path loom-models/Cargo.toml -p snap-loom-task -p snap-loom-io -p snap-loom-executor
 
 check-rust:
     cargo fmt {{ own_packages }} -- --check -l
@@ -105,8 +105,9 @@ miri:
     export MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-many-seeds=0..8"; \
     cargo +nightly miri test -q --target-dir target/miri -p gatotkaca-snap-task --test task
 
-# The loom models of `task` and of the reactor of `io` (loom-models/): every order of two operations that race. `full`: those of three parties too.
-# No part of `verify`: it is a build of its own, with loom. After a change to `gatotkaca-snap-task/src/` or to the reactor.
+# The loom models of `task`, of the reactor of `io` and of the executor (loom-models/): every order of two operations that race. `full`: those of
+# three parties too. No part of `verify`: it is a build of its own, with loom. After a change to `gatotkaca-snap-task/src/`, to the reactor, or to
+# `src/executor.rs`, `queues.rs`, `block_on.rs` or `cancellation.rs`.
 loom tier="small" *filter:
     scripts/loom.sh {{ tier }} {{ filter }}
 

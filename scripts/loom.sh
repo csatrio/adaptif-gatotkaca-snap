@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the loom models of `loom-models/`: every order of the operations that race in `gatotkaca-snap-task` and in the reactor of `gatotkaca-snap-io`.
+# Runs the loom models of `loom-models/`: every order of the operations that race in `gatotkaca-snap-task`, in the reactor of `gatotkaca-snap-io`
+# and in the executor of the library.
 #   scripts/loom.sh [small|full] [a filter of cargo test]
 # small: the models of two threads, within three minutes. full: those of three parties as well (the modules `full`), within thirty.
 # The limit fails the run: a model over it is split, not given more time.
@@ -23,7 +24,7 @@ for name in $(env | grep -o '^LOOM_[A-Z_]*' || true); do
 done
 
 target=../target/loom
-cargo fmt -p snap-loom-task -p snap-loom-io -- --check -l
+cargo fmt -p snap-loom-task -p snap-loom-io -p snap-loom-executor -- --check -l
 cargo clippy -q --workspace --all-targets --target-dir "$target" --message-format=short -- -D warnings
 # Before the clock starts.
 cargo test -q --workspace --target-dir "$target" --no-run

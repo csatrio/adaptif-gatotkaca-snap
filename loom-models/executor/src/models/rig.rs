@@ -239,6 +239,13 @@ pub(super) struct Run {
 
 impl Run {
     pub(super) fn new(flavor: Flavor, workers: usize) -> Arc<Self> {
+        Self::with_threads(flavor, workers, None)
+    }
+
+    /// With a task pool of at most `most` threads, as if the system refused every further one.
+    pub(super) fn with_threads(flavor: Flavor, workers: usize, most: Option<usize>) -> Arc<Self> {
+        // Read when the pool is built, just below. The threads of a model are one thread of the system, which is the test's own.
+        crate::executor::TASK_THREADS.set(most);
         let executor = Executor::new(flavor, workers, Some(1), gatotkaca_snap_io::timer::GlobalTimer).unwrap();
         Arc::new(Self { executor, made: AtomicUsize::new(0), runs: Arc::default(), drops: Arc::default() })
     }
@@ -252,6 +259,16 @@ impl Run {
             if let Some(gate) = gate {
                 std::future::poll_fn(|cx| gate.poll(cx.waker())).await;
             }
+            runs.fetch_add(1, SeqCst);
+        }
+    }
+
+    /// Work for the blocking pool, which counts that it ran.
+    pub(super) fn work(&self) -> impl FnOnce() + Send + 'static {
+        self.made.fetch_add(1, SeqCst);
+        let (runs, counted) = (self.runs.clone(), Counted(self.drops.clone()));
+        move || {
+            let _counted = counted;
             runs.fetch_add(1, SeqCst);
         }
     }

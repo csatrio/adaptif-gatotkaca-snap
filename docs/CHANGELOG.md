@@ -17,7 +17,17 @@ What each tag changed, newest first.
 - The hunt with them (2027-01-01) found no bug. Each model was seen to fail on a change of the line it guards: 28 such changes, of which 24 fail a model; of the other four, two change
   nothing that can be seen and two need no race, and are left to the tests of std (`docs/TODO.md`).
 
+- The models cover the executor, and more of the task (`docs/QA.md`, R118): 91 models now. `loom-models/executor` has 37: the queues and the list of workers that sleep, the
+  cancellation token, and a whole executor on threads of loom, with the shipped task and the shipped `Parker` under it: a task that comes, is woken or has its event seen while
+  the worker goes to sleep; two workers; `block_in_place`; `block_on` against another `block_on` and against a shutdown; the thread of pinned tasks; a thread that the pool does not
+  get; each of them against the shutdown. `task` has 13 more: a task that wakes itself, the last reference against a poll that stays pending, `is_finished`, `refuse`.
+- The second hunt (2027-01-01) found no bug in the shipped code either. It found three faults of loom instead, which the models now go around (`docs/GOTCHAS.md`). Of 45 changes
+  made to `raw.rs`, `queues.rs`, `executor.rs`, `block_on.rs` and `cancellation.rs` to see the new models fail, 39 fail one; the other six change nothing that a model can assert
+  (`docs/TODO.md`).
+
 ### Changed
+- The library names the types that its threads share state through in a module `primitives`, as `task` and `io` do in `sync`; `local.rs` of `task` takes its thread from `sync`.
+  No interface and no behaviour changed.
 - `gatotkaca-snap-task` and `gatotkaca-snap-io` name the types that their threads share state through in a module `sync`. `task` reaches the future and the awaiter's waker
   through `sync::UnsafeCell::access`, whose answer lives as long as the access. `Schedule` and the spawn functions are in `api.rs`. No interface and no behaviour changed.
 

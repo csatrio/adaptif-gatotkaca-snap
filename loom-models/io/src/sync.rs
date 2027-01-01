@@ -3,14 +3,77 @@
 use std::sync::LockResult;
 use std::time::Duration;
 
-pub(crate) use loom::sync::{Mutex, MutexGuard};
+pub(crate) use loom::sync::MutexGuard;
 pub(crate) use std::sync::atomic::Ordering;
 pub(crate) use std::sync::{PoisonError, TryLockError};
 
 use loom::sync::atomic::fence;
 
+/// Loom's, with a `try_lock` that does not wait. Loom takes a thread that is about to try a lock for one that waits for it: while another
+/// thread has the lock, it does not run, though the real one goes on at once without it. Whoever polls the reactor keeps the turn for as long
+/// as it waits, so the thread that was to wake it never came to. Here the tries of one lock come one after the other, so none is under
+/// way while another takes the lock.
+#[derive(Debug, Default)]
+pub(crate) struct Mutex<T> {
+    value: loom::sync::Mutex<T>,
+    tries: loom::sync::Mutex<()>,
+}
+
+impl<T> Mutex<T> {
+    pub(crate) fn new(value: T) -> Self {
+        Self { value: loom::sync::Mutex::new(value), tries: loom::sync::Mutex::new(()) }
+    }
+
+    pub(crate) fn lock(&self) -> LockResult<MutexGuard<'_, T>> {
+        self.value.lock()
+    }
+
+    pub(crate) fn try_lock(&self) -> std::sync::TryLockResult<MutexGuard<'_, T>> {
+        let _one_at_a_time = self.tries.lock().unwrap_or_else(PoisonError::into_inner);
+        self.value.try_lock()
+    }
+}
+
+/// `park` and `unpark` of the models' own, on a lock and a condition of loom. Loom's `unpark` makes the thread runnable whatever it waits
+/// for, also a lock or a `join`, which fails the model or lets two threads into one lock; and it forgets an `unpark` that came early when the
+/// thread blocks on something else before it parks. std does neither: its token waits for the next `park`, and so does this one.
 pub(crate) mod thread {
-    pub(crate) use loom::thread::{Thread, current, park};
+    use std::sync::Arc;
+
+    use loom::sync::{Condvar, Mutex};
+
+    #[derive(Debug, Default)]
+    struct Token {
+        there: Mutex<bool>,
+        changed: Condvar,
+    }
+
+    #[derive(Debug, Clone)]
+    pub(crate) struct Thread(Arc<Token>);
+
+    loom::thread_local! {
+        static TOKEN: Thread = Thread(Arc::default());
+    }
+
+    pub(crate) fn current() -> Thread {
+        TOKEN.with(Clone::clone)
+    }
+
+    impl Thread {
+        pub(crate) fn unpark(&self) {
+            *self.0.there.lock().unwrap() = true;
+            self.0.changed.notify_one();
+        }
+    }
+
+    pub(crate) fn park() {
+        let thread = current();
+        let mut there = thread.0.there.lock().unwrap();
+        while !*there {
+            there = thread.0.changed.wait(there).unwrap();
+        }
+        *there = false;
+    }
 
     /// Loom has no time: a wait with a limit is one without.
     pub(crate) fn park_timeout(_: std::time::Duration) {

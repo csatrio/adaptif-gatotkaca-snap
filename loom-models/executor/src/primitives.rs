@@ -8,6 +8,9 @@ pub(crate) use loom::sync::{Condvar, Mutex, MutexGuard};
 pub(crate) use std::sync::PoisonError;
 pub(crate) use std::sync::atomic::Ordering;
 
+/// With an order: loom asks that a model takes the same way each time, and the order of std's `HashMap` is another one in each map.
+pub(crate) type HashMap<K, V> = std::collections::BTreeMap<K, V>;
+
 pub(crate) mod thread {
     pub(crate) use loom::thread::{ThreadId, current};
 }

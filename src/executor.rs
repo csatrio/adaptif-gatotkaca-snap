@@ -30,7 +30,7 @@
 //!
 //! With [`Flavor::CurrentThread`] there are no workers: the thread in `block_on` runs the queue between the polls of its own future.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::future::Future;
 use std::io;
 use std::sync::atomic::AtomicU64;
@@ -49,7 +49,7 @@ use crate::cancellation::CancellationToken;
 use crate::context::{self, Kind, Worker};
 use crate::handle::SnapHandle;
 use crate::primitives::thread::{self, ThreadId};
-use crate::primitives::{AtomicBool, AtomicUsize, Condvar, Instant, Mutex, Ordering};
+use crate::primitives::{AtomicBool, AtomicUsize, Condvar, HashMap, Instant, Mutex, Ordering};
 use crate::queues::{Queues, Search};
 use crate::sync::{lock, wait_until};
 

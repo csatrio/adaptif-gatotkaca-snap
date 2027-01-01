@@ -32,7 +32,7 @@ impl Ready {
 
 /// The system, as the models see it.
 #[derive(Debug, Default)]
-pub(crate) struct Os {
+pub struct Os {
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -74,7 +74,7 @@ impl State {
 
 impl Os {
     /// `raw` becomes this: an edge, told once to whoever is armed for it.
-    pub(crate) fn set(&self, raw: RawSource, readable: bool, writable: bool) {
+    pub fn set(&self, raw: RawSource, readable: bool, writable: bool) {
         let mut state = self.state.lock().unwrap();
         state.objects.retain(|(object, _)| *object != raw);
         state.objects.push((raw, Ready { readable, writable }));

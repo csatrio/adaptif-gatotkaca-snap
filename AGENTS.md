@@ -54,8 +54,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
   `reqwest` and `salvo` need. That crate is `core/` of `~/rust-dev/adaptif-gatotkaca-tokio-shim`, and knows nothing of snap. Rules: `tokio-shim/AGENTS.md`.
 - `web-tests/`: tests against other projects, a workspace of its own, and `reqwest/` and `salvo/` in it two others, on the shim. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.
   `bench/`: snap against tokio and smol.
-- `loom-models/`: loom models of `task` and of the reactor of `io`, a workspace of its own (`docs/QA.md`, R117). Its `task/` and `io/` compile the shipped files by `#[path]`, beside a
-  `sync` with loom's types; `src/models/` has the models. Rules: `loom-models/AGENTS.md`.
+- `loom-models/`: loom models of `task`, of the reactor of `io` and of the executor of the library, a workspace of its own (`docs/QA.md`, R117, R118). Its `task/`, `io/` and `executor/`
+  compile the shipped files by `#[path]`, beside a `sync` (for the library: `primitives`) with loom's types; `src/models/` has the models. Rules: `loom-models/AGENTS.md`.
 - `PARITY.md`: how smol operates and what snap does, row by row.
 - `Cargo.toml`: workspace, every dependency version, lint levels.
 - `scripts/format_hook.sh`, `Justfile`: the formatter for one file, and the recipes.
@@ -82,7 +82,7 @@ The manifests take these from crates.io, not from the local clones.
 | Tests | `just test` |
 | What fails once in a thousand runs, before a phase ends | `just stress` |
 | Unsafe code of `gatotkaca-snap-task/`, after a change to it | `just miri` |
-| Every order of the operations that race in `gatotkaca-snap-task/` and in the reactor of `gatotkaca-snap-io/`, after a change to either; before a release, with those of three parties | `just loom`, `just loom full` |
+| Every order of the operations that race in `gatotkaca-snap-task/`, in the reactor of `gatotkaca-snap-io/` and in the executor (`src/executor.rs`, `queues.rs`, `block_on.rs`, `cancellation.rs`), after a change to any; before a release, with those of three parties | `just loom`, `just loom full` |
 | `gatotkaca-snap-io/` against the real async-net, after a change to it | `just test-parity` |
 | `tokio-shim/` against the own tests of tokio and tokio-util, after a change to it or to `adaptif-gatotkaca-tokio-shim` | `just test-tokio` |
 | The acceptance test: `gatotkaca-web` on the shim, by name (rule 11) | `just test-web`, `just test-web long` |
@@ -114,7 +114,7 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 2. Read the files below whole, not by search. For each pair of operations that can overlap, walk both orders.
 3. A suspect becomes a bug with a test that fails or hangs on the code as it is. Write that test first, with a time limit, so that a hang is a
    failure. What was only read, and not reproduced, is reported as such.
-4. Fix it, see the test pass, and run `just verify`, `just stress`, and the recipe of each crate that was touched ("Commands"). A race in `task` or in the reactor gets a model
+4. Fix it, see the test pass, and run `just verify`, `just stress`, and the recipe of each crate that was touched ("Commands"). A race in `task`, in the reactor or in the executor gets a model
    in `loom-models/` that fails on the code as it was.
 5. A bug gets its line in `docs/CHANGELOG.md`, and a row in `docs/GOTCHAS.md` if its symptom is far from its cause; one that smol has, too, in
    `PARITY.md` (rule 13). What stays open goes to `docs/TODO.md`.
