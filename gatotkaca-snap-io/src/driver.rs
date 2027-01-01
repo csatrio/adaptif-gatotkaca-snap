@@ -9,16 +9,16 @@
 
 use std::cell::Cell;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::Arc;
 use std::task::{Wake, Waker};
-use std::thread::{self, Thread};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::timer::local;
 
 use crate::lock;
 use crate::reactor::Reactor;
+use crate::sync::thread::{self, Thread};
+use crate::sync::{AtomicBool, Condvar, Instant, Mutex, Ordering, PoisonError, thread_local};
 
 /// How long a thread polls without being woken itself. The events are then clearly those of others.
 const HOGGING: Duration = Duration::from_micros(500);
@@ -58,7 +58,7 @@ impl Reactor {
     /// Whether this thread has the turn to poll, in a [`Parker`]: so it is while it wakes whoever waited for an event or for a timer of the
     /// thread. It must not wait then for a thread that may want the turn, as that of [`run`](Self::run) does.
     pub fn is_polled_here(&self) -> bool {
-        POLLS.get() == address(self)
+        POLLS.with(Cell::get) == address(self)
     }
 
     /// Polls on the calling thread whenever nobody else does, until [`stop`](Self::stop). Without any [`Parker`] it always polls.
@@ -155,13 +155,13 @@ struct Polling(usize);
 
 impl Polling {
     fn start(reactor: &Reactor) -> Self {
-        Self(POLLS.replace(address(reactor)))
+        Self(POLLS.with(|polls| polls.replace(address(reactor))))
     }
 }
 
 impl Drop for Polling {
     fn drop(&mut self) {
-        POLLS.set(self.0);
+        POLLS.with(|polls| polls.set(self.0));
     }
 }
 

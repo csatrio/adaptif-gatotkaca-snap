@@ -14,6 +14,7 @@ mod signals;
 mod slab;
 mod socket;
 mod source;
+mod sync;
 mod sys;
 pub mod timer;
 
@@ -35,7 +36,7 @@ pub use source::Ready;
 #[cfg(unix)]
 pub use sys::peer_credentials;
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use sync::{Mutex, MutexGuard, PoisonError};
 
 /// Nothing here runs foreign code under a lock, so a poisoned one does not mean broken state.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

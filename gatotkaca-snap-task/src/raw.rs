@@ -7,17 +7,16 @@
 //! - after `COMPLETED`, whoever sets `CLOSED` has the output;
 //! - a closed task has neither, once it is neither scheduled nor running.
 
-use std::cell::UnsafeCell;
 use std::io;
 use std::mem::ManuallyDrop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::abort;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 
 use crate::Schedule;
+use crate::sync::{Arc, AtomicUsize, Ordering, UnsafeCell};
 
 /// A runnable exists, or the task was woken while it runs and will be scheduled again after the poll.
 pub(crate) const SCHEDULED: usize = 1 << 0;
@@ -54,7 +53,7 @@ pub(crate) struct Header {
     schedule: Arc<dyn Schedule>,
     id: u64,
     /// Why the task was cancelled, if there was no thread to run it on. Set before `CLOSED`.
-    refusal: OnceLock<Arc<io::Error>>,
+    refusal: OnceLock<std::sync::Arc<io::Error>>,
 }
 
 impl Header {
@@ -68,7 +67,7 @@ impl Header {
         self.id
     }
 
-    pub(crate) fn refusal(&self) -> Option<&Arc<io::Error>> {
+    pub(crate) fn refusal(&self) -> Option<&std::sync::Arc<io::Error>> {
         self.refusal.get()
     }
 
@@ -98,7 +97,7 @@ impl Header {
             return None;
         }
         // SAFETY: this thread set `NOTIFYING`, and nobody was registering: the cell is its own.
-        let waker = unsafe { (*self.awaiter.get()).take() };
+        let waker = unsafe { (*self.awaiter.access().ptr()).take() };
         self.state.fetch_and(!NOTIFYING & !AWAITER, Ordering::Release);
         waker
     }
@@ -120,14 +119,14 @@ impl Header {
         }
         // The old waker is dropped at the end, after the flags are settled: its destructor may run anything.
         // SAFETY: this thread set `REGISTERING`, and nobody was notifying: the cell is its own.
-        let _old = unsafe { (*self.awaiter.get()).replace(new) };
+        let _old = unsafe { (*self.awaiter.access().ptr()).replace(new) };
         let mut state = self.state.load(Ordering::Acquire);
         // The waker just stored, if a notification came meanwhile: it is ours to deliver.
         let mut missed = None;
         loop {
             if state & NOTIFYING != 0 && missed.is_none() {
                 // SAFETY: the notifier saw `REGISTERING` and left the cell to this thread.
-                missed = unsafe { (*self.awaiter.get()).take() };
+                missed = unsafe { (*self.awaiter.access().ptr()).take() };
             }
             let settled = state & !NOTIFYING & !REGISTERING;
             let new = if missed.is_none() { settled | AWAITER } else { settled & !AWAITER };
@@ -400,7 +399,7 @@ impl Runnable {
     }
 
     /// Cancels the task, as dropping the runnable does, and tells whoever awaits it that `error` is why.
-    pub fn refuse(self, error: Arc<io::Error>) {
+    pub fn refuse(self, error: std::sync::Arc<io::Error>) {
         // SAFETY: the runnable is a reference to the task.
         let header = unsafe { self.0.as_ref() };
         // It was empty: only a runnable sets it, there is one at a time, and none comes after one that was dropped.

@@ -5,7 +5,7 @@ use std::future::Future;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use adaptif_gatotkaca_runtime::readiness::RawSource;
@@ -14,6 +14,7 @@ use crate::lock;
 use crate::poller::{self, Poller};
 use crate::reactor::{Reactor, Stopped};
 use crate::slab::Slab;
+use crate::sync::Mutex;
 use crate::sys::Watched;
 
 pub(crate) const READ: usize = 0;

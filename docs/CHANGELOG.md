@@ -10,6 +10,17 @@ What each tag changed, newest first.
 - The module forbids unsafe code itself, as the crate did. Its tests are `gatotkaca-snap-io/tests/timer/`, its notice is in `gatotkaca-snap-io/NOTICE`, and its rows of parity
   are in `PARITY.md`, "Who drives the timers".
 
+### Added
+- `loom-models/`, and `just loom`: loom models of `gatotkaca-snap-task` and of the reactor of `gatotkaca-snap-io` (`docs/QA.md`, R117). 41 of them, each a race of two or three
+  operations in every order: waking, joining and cancelling a task; waiting for a source against its events, its removal and the end of the reactor; a `Parker` against what
+  wakes it. They compile the shipped files with loom's types. Nothing of it is in a build of snap.
+- The hunt with them (2027-01-01) found no bug. Each model was seen to fail on a change of the line it guards: 28 such changes, of which 24 fail a model; of the other four, two change
+  nothing that can be seen and two need no race, and are left to the tests of std (`docs/TODO.md`).
+
+### Changed
+- `gatotkaca-snap-task` and `gatotkaca-snap-io` name the types that their threads share state through in a module `sync`. `task` reaches the future and the awaiter's waker
+  through `sync::UnsafeCell::access`, whose answer lives as long as the access. `Schedule` and the spawn functions are in `api.rs`. No interface and no behaviour changed.
+
 ## [0.4.0] - 2027-01-01
 
 The member crates have new names (`docs/QA.md`, R115). The library keeps its name, and its interface is as in 0.3.0. The package `tokio` is 1.55.1+snap.7.

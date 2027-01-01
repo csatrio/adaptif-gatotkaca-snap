@@ -101,6 +101,10 @@ feature, on the shim and on the `tokio-util` and `tokio-rustls` of that other re
 tests bring, so their servers use `SnapRuntime`, `SnapNet` and `SnapFs` and only their clients the shim. `just bench` compares speed and build
 times with tokio and smol.
 
-Build and test: `just build`, `just test`, `just miri`, `just stress`. `tests/runtime/interface.rs` holds
+`loom-models/` is a workspace of its own as well (R117): `task/` and `io/` there compile files of `gatotkaca-snap-task/src/` and `gatotkaca-snap-io/src/` by path, with a module
+`sync` that has loom's types in the place of the crate's own `sync.rs`, which has std's. `io/` brings a poller, a clock that stands still, and stubs for signals and timers.
+`just loom` runs the models of two threads, `just loom full` those of three parties too.
+
+Build and test: `just build`, `just test`, `just miri`, `just loom`, `just stress`. `tests/runtime/interface.rs` holds
 the interface crate's own behaviour tests, `tests/runtime/snap.rs` what snap promises beyond them. `tests/runtime/as_std.rs` runs the same scenarios on the sockets
 of std and on ours and compares what they saw (`SHOW=1` with `--nocapture` prints it); `tests/runtime/sockets.rs` has what that cannot see.

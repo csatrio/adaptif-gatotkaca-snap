@@ -1,0 +1,17 @@
+[package]
+name = "snap-loom-io"
+description = "The reactor of gatotkaca-snap-io, compiled with loom's types over a poller of the models' own, and the models of it"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+adaptif-gatotkaca-runtime.workspace = true
+gatotkaca-snap-contracts.workspace = true
+loom.workspace = true
+
+[lints]
+workspace = true

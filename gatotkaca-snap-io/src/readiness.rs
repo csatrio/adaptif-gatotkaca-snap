@@ -5,12 +5,12 @@
 
 use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use adaptif_gatotkaca_runtime::readiness::{GatotkacaReadiness, GatotkacaRegistration, RawSource};
 
 use crate::reactor::{Reactor, Stopped};
 use crate::source::{READ, Ready, Source, WRITE};
+use crate::sync::{AtomicBool, Ordering};
 
 /// Registers descriptors and sockets of the caller with a reactor.
 #[derive(Debug, Clone)]

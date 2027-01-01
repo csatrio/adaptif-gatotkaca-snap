@@ -2,8 +2,7 @@
 
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::Arc;
 use std::task::Waker;
 use std::time::Duration;
 
@@ -16,6 +15,7 @@ use crate::poller::{Poller, SIGNAL_KEY, Waiter};
 use crate::signals::SignalHub;
 use crate::slab::Slab;
 use crate::source::Source;
+use crate::sync::{AtomicBool, AtomicUsize, Mutex, MutexGuard, Ordering, TryLockError};
 
 /// The reactor has been stopped: it will wake nobody any more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

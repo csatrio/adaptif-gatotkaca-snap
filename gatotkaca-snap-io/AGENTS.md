@@ -24,6 +24,9 @@ Scope: `gatotkaca-snap-io`. The root `AGENTS.md` applies as well.
   waits in it waits no longer than until the first, and calls `local::process` after.
 - Lock order: the table of sources, then the state of a source. Wakers are woken, and dropped, under neither; the turn is still held then, as in smol.
 - `readiness.rs` is the runtime interface's readiness on top of a source; it adds the "ready until cleared" flag and nothing else.
+- **`reactor.rs`, `source.rs`, `driver.rs`, `readiness.rs` and `slab.rs` are compiled by the loom models too** (`docs/QA.md`, R117), over a poller of the models' own. They take
+  their locks, atomics, `thread`, `thread_local!` and `Instant` from `sync.rs`, never from std, and name nothing of `mio`, `libc` or the system. What they use of `poller.rs`,
+  `sys.rs`, `signals.rs` and `timer` has a stand-in in `loom-models/io/src/`: a new call there needs one. After a change to them: `just loom`.
 
 ## The module `timer` (`src/timer/`)
 

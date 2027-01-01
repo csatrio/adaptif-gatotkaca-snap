@@ -1,0 +1,16 @@
+[package]
+name = "snap-loom-task"
+description = "The sources of gatotkaca-snap-task, compiled with loom's types, and the models of them"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+gatotkaca-snap-contracts.workspace = true
+loom.workspace = true
+
+[lints]
+workspace = true

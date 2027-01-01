@@ -1,14 +1,13 @@
 //! The part of a task that knows the type of its future: the allocation, and the four functions of the vtable.
 
-use std::cell::UnsafeCell;
 use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::ptr::NonNull;
-use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use crate::raw::{Header, Runnable, Vtable};
+use crate::sync::{Access, Arc, UnsafeCell};
 use crate::{JoinError, JoinHandle, Schedule};
 
 /// What a task holds besides its header.
@@ -33,13 +32,14 @@ impl<F: Future> Cell<F> {
     const VTABLE: &'static Vtable = &Vtable { poll: poll::<F>, clear: clear::<F>, take_output: take_output::<F>, dealloc: dealloc::<F> };
 }
 
-/// The stage of the task at `ptr`.
+/// The stage of the task at `ptr`, for as long as the answer lives.
 ///
 /// # Safety
 /// `ptr` is a live task made with this `F`.
-unsafe fn stage<F: Future>(ptr: NonNull<Header>) -> *mut Stage<F> {
+unsafe fn stage<F: Future>(ptr: NonNull<Header>) -> Access<Stage<F>> {
     // SAFETY: the pointer came from `Box<Cell<F>>`, so it covers the whole cell; only a shared borrow of the `UnsafeCell` is made.
-    unsafe { UnsafeCell::raw_get(&raw const (*ptr.cast::<Cell<F>>().as_ptr()).stage) }
+    let stage = unsafe { &(*ptr.cast::<Cell<F>>().as_ptr()).stage };
+    stage.access()
 }
 
 /// Polls the future. When it is done, or panicked, replaces it with its output.
@@ -48,7 +48,8 @@ unsafe fn stage<F: Future>(ptr: NonNull<Header>) -> *mut Stage<F> {
 /// As [`stage`], and the caller holds the `RUNNING` flag, with the future still there.
 unsafe fn poll<F: Future>(ptr: NonNull<Header>, cx: &mut Context<'_>) -> Poll<()> {
     // SAFETY: the caller's contract.
-    let stage = unsafe { stage::<F>(ptr) };
+    let access = unsafe { stage::<F>(ptr) };
+    let stage = access.ptr();
     let polled = catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: `RUNNING` makes this the only access to the stage.
         let Stage::Future(future) = (unsafe { &mut *stage }) else { unreachable!("a running task has its future") };
@@ -72,7 +73,7 @@ unsafe fn poll<F: Future>(ptr: NonNull<Header>, cx: &mut Context<'_>) -> Poll<()
 /// As [`stage`], and the state word gives the caller the stage.
 unsafe fn clear<F: Future>(ptr: NonNull<Header>) {
     // SAFETY: the caller's contract.
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe { *stage::<F>(ptr) = Stage::Empty }));
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe { *stage::<F>(ptr).ptr() = Stage::Empty }));
 }
 
 /// Moves the output to `into`, an `Option<Result<F::Output, JoinError>>`.
@@ -81,7 +82,7 @@ unsafe fn clear<F: Future>(ptr: NonNull<Header>) {
 /// As [`clear`], and `into` points to a valid `Option` of that type.
 unsafe fn take_output<F: Future>(ptr: NonNull<Header>, into: *mut ()) {
     // SAFETY: the caller's contract.
-    let taken = unsafe { std::ptr::replace(stage::<F>(ptr), Stage::Empty) };
+    let taken = unsafe { std::ptr::replace(stage::<F>(ptr).ptr(), Stage::Empty) };
     let Stage::Output(output) = taken else { unreachable!("a completed task has its output") };
     // SAFETY: the caller's contract.
     unsafe { *into.cast::<Option<Result<F::Output, JoinError>>>() = Some(output) };

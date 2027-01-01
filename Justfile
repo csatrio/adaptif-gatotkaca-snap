@@ -34,6 +34,7 @@ build:
 # By name, since `--all` also formats what a path leads to: the repository of the shim, when it is tested from its folder.
 fmt-rust:
     cargo fmt {{ own_packages }}
+    cargo fmt --manifest-path loom-models/Cargo.toml -p snap-loom-task -p snap-loom-io
 
 check-rust:
     cargo fmt {{ own_packages }} -- --check -l
@@ -103,6 +104,11 @@ stress seconds="45":
 miri:
     export MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-many-seeds=0..8"; \
     cargo +nightly miri test -q --target-dir target/miri -p gatotkaca-snap-task --test task
+
+# The loom models of `task` and of the reactor of `io` (loom-models/): every order of two operations that race. `full`: those of three parties too.
+# No part of `verify`: it is a build of its own, with loom. After a change to `gatotkaca-snap-task/src/` or to the reactor.
+loom tier="small" *filter:
+    scripts/loom.sh {{ tier }} {{ filter }}
 
 # The same cases on smol's async-net and on `io` (PARITY.md).
 test-parity:
