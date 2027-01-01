@@ -141,7 +141,6 @@ impl Drop for Cancelled {
     }
 }
 
-#[cfg(test)]
 impl CancellationToken {
     /// How many children the token remembers.
     pub(crate) fn children(&self) -> usize {

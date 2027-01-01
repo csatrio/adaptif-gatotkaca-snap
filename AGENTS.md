@@ -49,7 +49,8 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `src/net/`: the sockets, a file for each kind. A method named as in std gets a step in `tests/runtime/as_std/scenarios.rs`, which runs on std and on snap.
 - `tests/runtime/`, `gatotkaca-snap-core/tests/reactor/`, `gatotkaca-snap-core/tests/timer/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
   needs a process of its own gets a binary of its own: `gatotkaca-snap-core/tests/signals/`, with a module for each system (`unix`, `windows`), of which only that of the system is compiled.
-  `gatotkaca-snap-core/tests/task.rs` tests the task. `contracts` and `core` have no tests in `src/`.
+  `gatotkaca-snap-core/tests/task.rs` tests the task. `contracts`, `core` and the library have no tests in `src/`; those of the library are modules of
+  `tests/runtime/` (`cancellation`, `executor`, `queues`), and reach what is not public through the hidden module `testing` (`src/testing.rs`).
 - `tokio-shim/`: the package `tokio`: snap as the runtime under `adaptif-gatotkaca-tokio-shim`, the part of tokio's API that `gatotkaca-web` and
   `reqwest` and `salvo` need. That crate is `core/` of `~/rust-dev/adaptif-gatotkaca-tokio-shim`, and knows nothing of snap. Rules: `tokio-shim/AGENTS.md`.
 - `web-tests/`: tests against other projects, a workspace of its own, and `reqwest/` and `salvo/` in it two others, on the shim. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.

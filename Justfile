@@ -62,6 +62,8 @@ check-errors:
 check-tests:
     @found="$(grep -rnE '#\[test\]|cfg\(test\)|^ *//[/!] *```' gatotkaca-snap-contracts/src gatotkaca-snap-core/src || true)"; \
     [[ -z "$found" ]] || { echo "FAIL  tests of these crates go in tests/:"; echo "$found"; exit 1; }
+    @found="$(grep -rnE '#\[test\]|cfg\(test\)' src || true)"; \
+    [[ -z "$found" ]] || { echo "FAIL  tests of the library go in tests/:"; echo "$found"; exit 1; }
     @for main in tests/*/main.rs */tests/*/main.rs; do for file in "${main%main.rs}"*.rs; do name="$(basename "$file" .rs)"; \
         [[ "$name" == main ]] || grep -qx "mod $name;" "$main" || { echo "FAIL  $main does not name $file"; exit 1; }; \
     done; done

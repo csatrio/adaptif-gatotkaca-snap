@@ -110,4 +110,5 @@ atomics, locks, thread-locals, clock and map from `src/primitives.rs`. It runs t
 
 Build and test: `just build`, `just test`, `just miri`, `just loom`, `just stress`. `tests/runtime/interface.rs` holds
 the interface crate's own behaviour tests, `tests/runtime/snap.rs` what snap promises beyond them. `tests/runtime/as_std.rs` runs the same scenarios on the sockets
-of std and on ours and compares what they saw (`SHOW=1` with `--nocapture` prints it); `tests/runtime/sockets.rs` has what that cannot see.
+of std and on ours and compares what they saw (`SHOW=1` with `--nocapture` prints it); `tests/runtime/sockets.rs` has what that cannot see;
+`tests/runtime/executor.rs`, `queues.rs` and `cancellation.rs` test the executor, its queues and the cancellation token.

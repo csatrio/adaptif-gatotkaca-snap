@@ -21,8 +21,8 @@ mod queues;
 mod runtime;
 mod sync;
 mod task_local;
-#[cfg(test)]
-mod tests;
+#[doc(hidden)]
+pub mod testing;
 pub mod timers;
 
 pub use gatotkaca_snap_contracts as contracts;

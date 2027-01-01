@@ -66,7 +66,11 @@ keywords = ["async", "runtime", "tokio", "networking", "gatotkaca"]
 categories = ["asynchronous", "concurrency", "network-programming"]
 # The other documents, the scripts and the recipes are for work on the repository. So are the tests: a build of the library never
 # compiles them, and without them the download is smaller. `cargo test` therefore needs the repository, not the package.
-include = ["/src/**/*.rs", "!/src/tests.rs", "!/src/tests/**", "/README.md", "/PARITY.md", "/NOTICE", "/LICENSE-*"]
+include = ["/src/**/*.rs", "/README.md", "/PARITY.md", "/NOTICE", "/LICENSE-*"]
+
+# Its tests are in `tests/`. Without this cargo builds and starts an empty run for the library (`just check-tests` sees that it stays empty).
+[lib]
+test = false
 
 [dependencies]
 adaptif-gatotkaca-runtime.workspace = true

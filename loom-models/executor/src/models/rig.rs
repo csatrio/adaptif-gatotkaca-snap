@@ -245,7 +245,7 @@ impl Run {
     /// With a task pool of at most `most` threads, as if the system refused every further one.
     pub(super) fn with_threads(flavor: Flavor, workers: usize, most: Option<usize>) -> Arc<Self> {
         // Read when the pool is built, just below. The threads of a model are one thread of the system, which is the test's own.
-        crate::executor::TASK_THREADS.set(most);
+        crate::executor::refuse_threads_past(most);
         let executor = Executor::new(flavor, workers, Some(1), gatotkaca_snap_core::timer::GlobalTimer).unwrap();
         Arc::new(Self { executor, made: AtomicUsize::new(0), runs: Arc::default(), drops: Arc::default() })
     }

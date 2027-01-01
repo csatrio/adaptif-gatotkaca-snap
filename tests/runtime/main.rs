@@ -2,6 +2,9 @@
 
 #[cfg(target_os = "linux")]
 mod as_std;
+mod cancellation;
+mod executor;
 mod interface;
+mod queues;
 mod snap;
 mod sockets;

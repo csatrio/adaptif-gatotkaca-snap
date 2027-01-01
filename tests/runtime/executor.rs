@@ -1,3 +1,6 @@
+//! The executor: its workers, lanes, budgets, shutdown and the threads that the system refuses.
+#![allow(clippy::expect_used, reason = "in a test, a missing value is the failure")]
+
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::future::{Future, poll_fn};
@@ -8,7 +11,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::{Arc, Barrier, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
@@ -17,12 +20,15 @@ use adaptif_gatotkaca_runtime::fs::GatotkacaFs;
 use adaptif_gatotkaca_runtime::net::GatotkacaNet;
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use adaptif_gatotkaca_runtime::timers::GatotkacaTimer;
+use adaptif_gatotkaca_snap::contracts::task::TaskHandle;
+use adaptif_gatotkaca_snap::testing;
+use adaptif_gatotkaca_snap::timers::TimerScope;
+use adaptif_gatotkaca_snap::{RuntimeConfig, SnapFs, SnapHandle, SnapNet, SnapRuntime, budget};
 use gatotkaca_snap_core::Async;
 
-use crate::contracts::task::TaskHandle;
-use crate::executor::TASK_THREADS;
-use crate::sync::lock;
-use crate::{RuntimeConfig, SnapFs, SnapHandle, SnapNet, SnapRuntime, budget};
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The longest a test waits. Only a failure takes it.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -140,7 +146,7 @@ fn one_thread_runs_ten_thousand_tasks_that_wait_at_once() {
                 rt.handle().spawn(async move {
                     let before = thread::current().id();
                     gate.passed().await;
-                    crate::budget::YieldNow::default().await;
+                    budget::YieldNow::default().await;
                     (number, before, thread::current().id())
                 })
             })
@@ -167,9 +173,9 @@ fn there_is_a_worker_for_each_cpu_by_default_and_they_start_with_the_first_task(
         assert_eq!(rt.handle().worker_count(), cpus);
         rt.block_on(async {});
         thread::sleep(Duration::from_millis(5));
-        assert_eq!(rt.handle().executor.places(), (0, 0));
+        assert_eq!(testing::places(&rt.handle()), (0, 0));
         assert!(rt.block_on(rt.handle().spawn(async {})).is_ok());
-        eventually("all of them sleep", || rt.handle().executor.places() == (cpus, 0));
+        eventually("all of them sleep", || testing::places(&rt.handle()) == (cpus, 0));
     });
 }
 
@@ -279,7 +285,7 @@ fn a_task_woken_by_a_task_runs_next_on_its_thread() {
             });
             // Not only that it left its waker: woken inside that poll, it would rightly stay on its own thread. A worker sleeps only after
             // its poll has ended.
-            eventually("it waits, and no thread polls it", || gate.waiting() == 1 && rt.handle().executor.places() == (4, 0));
+            eventually("it waits, and no thread polls it", || gate.waiting() == 1 && testing::places(&rt.handle()) == (4, 0));
             let waker = rt.handle().spawn(async move {
                 gate.open();
                 thread::sleep(Duration::from_millis(2));
@@ -393,7 +399,7 @@ fn a_task_spawned_before_block_in_place_runs_also_when_the_place_is_kept() {
             for task in tasks {
                 assert!(rt.block_on(task).expect("it ends"));
             }
-            eventually("every place is taken again, and they sleep", || rt.handle().executor.places() == (2, 0));
+            eventually("every place is taken again, and they sleep", || testing::places(&rt.handle()) == (2, 0));
         }
     });
 }
@@ -469,7 +475,7 @@ fn every_worker_may_block_in_place_for_a_task_that_is_not_started() {
             assert_eq!(rt.block_on(task).expect("it ends"), Some(7));
         }
         // As many workers as before.
-        eventually("every place is taken again, and they sleep", || rt.handle().executor.places() == (2, 0));
+        eventually("every place is taken again, and they sleep", || testing::places(&rt.handle()) == (2, 0));
     });
 }
 
@@ -681,12 +687,12 @@ fn a_local_task_wakes_a_task_of_a_current_thread_runtime() {
 fn a_local_task_whose_thread_cannot_start_is_cancelled() {
     in_time(|| {
         let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
-        rt.handle().executor.refuses_pools.store(true, SeqCst);
+        testing::refuse_pools(&rt.handle(), true);
         for _ in 0..2 {
             assert!(rt.block_on(rt.handle().spawn_local(|| async {})).expect_err("no thread").is_cancelled());
         }
         assert_eq!(rt.handle().live_tasks(), 0);
-        rt.handle().executor.refuses_pools.store(false, SeqCst);
+        testing::refuse_pools(&rt.handle(), false);
         assert_eq!(rt.block_on(rt.handle().spawn_local(|| async { 7 })).expect("it ends"), 7);
         assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
     });
@@ -699,9 +705,9 @@ fn runtime_with_task_threads(workers: usize, threads: usize) -> SnapRuntime {
 
 /// The blocking pool gets as many as it may have.
 fn runtime_with_threads(workers: usize, threads: usize, blocking: usize) -> SnapRuntime {
-    TASK_THREADS.set(Some(threads));
+    testing::refuse_threads_past(Some(threads));
     let rt = runtime(workers, blocking);
-    TASK_THREADS.set(None);
+    testing::refuse_threads_past(None);
     rt
 }
 
@@ -899,7 +905,7 @@ fn a_local_task_waits_for_a_thread_that_is_about_to_leave() {
         let first = rt.handle().spawn(async move {
             handle.block_in_place(|| ());
             // Of this thread, which wakes whoever waits for its timers when it stops being a worker.
-            let mut sleep = handle.sleep(PATIENCE).with_scope(crate::timers::TimerScope::Local);
+            let mut sleep = handle.sleep(PATIENCE).with_scope(TimerScope::Local);
             assert!(Pin::new(&mut sleep).poll(&mut Context::from_waker(&waker)).is_pending());
             // Kept: a timer that is dropped wakes nobody.
             Some(sleep)
@@ -929,11 +935,11 @@ fn a_local_task_waits_for_a_thread_that_is_about_to_leave() {
 fn a_blocking_call_whose_pool_cannot_start_tells_the_error_of_the_system() {
     in_time(|| {
         let rt = SnapRuntime::current_thread(&config(1, 1)).expect("no threads needed");
-        rt.handle().executor.refuses_pools.store(true, SeqCst);
+        testing::refuse_pools(&rt.handle(), true);
         let error = rt.block_on(rt.handle().spawn_blocking(|| ())).expect_err("no thread");
         assert!(error.is_cancelled());
         assert_eq!(error.refusal().map(|error| error.kind()), Some(ErrorKind::OutOfMemory));
-        rt.handle().executor.refuses_pools.store(false, SeqCst);
+        testing::refuse_pools(&rt.handle(), false);
         assert_eq!(rt.block_on(rt.handle().spawn_blocking(|| 7)).expect("it ends"), 7);
     });
 }
@@ -950,9 +956,9 @@ fn files_and_lookups_without_a_thread_or_a_runtime_have_errors_of_their_own() {
                 assert_eq!((error.kind(), error.get_ref().is_none()), (kind, true), "{error}");
             }
         };
-        rt.handle().executor.refuses_pools.store(true, SeqCst);
+        testing::refuse_pools(&rt.handle(), true);
         told(ErrorKind::ResourceBusy);
-        rt.handle().executor.refuses_pools.store(false, SeqCst);
+        testing::refuse_pools(&rt.handle(), false);
         assert_eq!(rt.shutdown(None), ShutdownResult::Clean);
         told(ErrorKind::NotConnected);
     });
@@ -1231,7 +1237,7 @@ fn threads_that_waited_for_their_turn_to_drive_are_forgotten() {
         for _ in 0..1000 {
             rt.block_on(async {});
         }
-        assert_eq!(rt.handle().executor.waiting_drivers(), 0);
+        assert_eq!(testing::waiting_drivers(&rt.handle()), 0);
         gate.open();
         drives.join().expect("it ends");
     });

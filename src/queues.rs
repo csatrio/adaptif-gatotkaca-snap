@@ -26,7 +26,7 @@ use crate::sync::lock;
 /// Tasks that a worker's own queue holds at most.
 const OWN: usize = 512;
 /// How often a worker takes from the shared queue although its own has tasks.
-pub(crate) const SHARED_EVERY: usize = 64;
+pub const SHARED_EVERY: usize = 64;
 /// How many tasks a worker runs ahead of its queue because the one before woke them, as in tokio.
 const MAX_IN_ROW: usize = 3;
 
@@ -35,7 +35,8 @@ const SEARCHES: usize = 1;
 /// One worker that is awake.
 const AWAKE: usize = 1 << 16;
 
-pub(crate) struct Queues {
+/// The lanes of a worker each, and the shared queue, of one runtime.
+pub struct Queues {
     shared: Queue,
     own: Box<[Own]>,
     /// How many workers search, and how many are awake, those included ([`SEARCHES`], [`AWAKE`]).
@@ -70,7 +71,7 @@ struct Next {
 }
 
 /// What a worker keeps between two searches.
-pub(crate) struct Search {
+pub struct Search {
     index: usize,
     /// Counted as one that searches.
     searches: bool,
@@ -83,7 +84,8 @@ pub(crate) struct Search {
 }
 
 impl Search {
-    pub(crate) fn new(index: usize) -> Self {
+    /// A search of worker `index`, which is awake.
+    pub fn new(index: usize) -> Self {
         Self { index, searches: false, moved: false, found: 0, random: 0x9E37_79B9 ^ (index as u32 + 1), taken: VecDeque::new() }
     }
 
@@ -126,7 +128,8 @@ impl Queue {
 }
 
 impl Queues {
-    pub(crate) fn new(workers: usize) -> Self {
+    /// Empty queues for `workers` workers, each awake.
+    pub fn new(workers: usize) -> Self {
         Self {
             shared: Queue::default(),
             own: (0..workers).map(|_| Own::default()).collect(),
@@ -148,7 +151,7 @@ impl Queues {
     // ===== adding =====
 
     /// For a task that no worker of this runtime schedules. Cancelled, and `false`, once the queues are closed.
-    pub(crate) fn push_shared(&self, task: Runnable) -> bool {
+    pub fn push_shared(&self, task: Runnable) -> bool {
         let refused = self.shared.with(|tasks| {
             // Under the lock, as `close` empties the queue under it.
             if self.is_closed() {
@@ -161,7 +164,7 @@ impl Queues {
     }
 
     /// To the end of the lane of worker `index`, which is the calling thread. Whether the lane was empty.
-    pub(crate) fn push_own(&self, index: usize, task: Runnable) -> bool {
+    pub fn push_own(&self, index: usize, task: Runnable) -> bool {
         let (left, was_empty) = self.own[index].queue.with(|tasks| {
             let was_empty = tasks.is_empty();
             if tasks.len() < OWN && !self.is_closed() {
@@ -189,7 +192,7 @@ impl Queues {
     }
 
     /// How many tasks another worker could take from the lane of worker `index`.
-    pub(crate) fn own_len(&self, index: usize) -> usize {
+    pub fn own_len(&self, index: usize) -> usize {
         self.own[index].queue.len.load(SeqCst)
     }
 
@@ -235,7 +238,7 @@ impl Queues {
     }
 
     /// A task for the worker of `search`.
-    pub(crate) fn find(&self, search: &mut Search) -> Option<Runnable> {
+    pub fn find(&self, search: &mut Search) -> Option<Runnable> {
         let task = self.look(search)?;
         self.stop_searching(search);
         search.found = search.found.wrapping_add(1);
@@ -352,7 +355,7 @@ impl Queues {
     }
 
     /// The worker found nothing: from here on `waker` is woken for new tasks. [`stays_asleep`](Self::stays_asleep) has to follow.
-    pub(crate) fn sleep(&self, search: &mut Search, waker: &Waker) {
+    pub fn sleep(&self, search: &mut Search, waker: &Waker) {
         let searched = std::mem::take(&mut search.searches);
         let before = {
             let mut sleepers = lock(&self.sleepers);
@@ -391,14 +394,12 @@ impl Queues {
     }
 
     /// How many workers sleep.
-    #[cfg(test)]
     pub(crate) fn sleeping(&self) -> usize {
         lock(&self.sleepers).len()
     }
 
     /// How many workers search, and how many are awake.
-    #[cfg(test)]
-    pub(crate) fn counts(&self) -> (usize, usize) {
+    pub fn counts(&self) -> (usize, usize) {
         let state = self.state.load(SeqCst);
         (state % AWAKE, state / AWAKE)
     }

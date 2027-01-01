@@ -105,7 +105,6 @@ pub(crate) struct Executor {
     /// Notified when the last task of a closed executor has ended.
     drained: Condvar,
     /// As if the system refused the thread of a pool.
-    #[cfg(test)]
     pub(crate) refuses_pools: AtomicBool,
 }
 
@@ -194,7 +193,6 @@ impl Executor {
             next_pinned: AtomicUsize::new(0),
             live: Mutex::default(),
             drained: Condvar::new(),
-            #[cfg(test)]
             refuses_pools: AtomicBool::new(false),
         });
         if flavor == Flavor::Pool {
@@ -209,7 +207,6 @@ impl Executor {
         // Workers, pinned threads, and those that gave their place away. With room for all, the pool never queues a job behind a long one.
         // The caller may allow any number of blocking threads: the pool has a limit of its own.
         let most = self.workers.saturating_mul(2).saturating_add(self.max_blocking);
-        #[cfg(test)]
         let most = TASK_THREADS.get().unwrap_or(most);
         GkThreadPool::builder().core_threads(1).max_threads(most).thread_name("snap-task").build()
     }
@@ -231,7 +228,6 @@ impl Executor {
         if let Some(pool) = cell.get() {
             return Ok(pool);
         }
-        #[cfg(test)]
         if self.refuses_pools.load(Ordering::SeqCst) {
             // In the place of the system's.
             return Err(Arc::new(io::ErrorKind::OutOfMemory.into()));
@@ -1010,13 +1006,16 @@ impl Drop for Driver<'_> {
     }
 }
 
-#[cfg(test)]
-thread_local! {
+crate::primitives::thread_local! {
     /// The most threads of the task pools that this thread builds, as if the system refused every further one.
-    pub(crate) static TASK_THREADS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    static TASK_THREADS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
-#[cfg(test)]
+/// As if the system refused the task pool's threads past `limit`; `None` lifts it.
+pub(crate) fn refuse_threads_past(limit: Option<usize>) {
+    TASK_THREADS.set(limit);
+}
+
 impl Executor {
     /// Workers that sleep, and threads that gave their place away.
     pub(crate) fn places(&self) -> (usize, usize) {
