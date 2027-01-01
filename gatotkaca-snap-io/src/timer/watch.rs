@@ -1,6 +1,6 @@
 //! What a thread does for the wheels of others: the timers of a thread that computes, or blocks inside of a poll, fire all the same.
 //!
-//! It is "Helping a late driver" of the readme of `adaptif-gatotkaca-timers`. A [`TimerThread`](crate::TimerThread) knows the local wheels that have timers of its runtime. As long as their threads drive them it does nothing. When
+//! It is "Helping a late driver" of the readme of `adaptif-gatotkaca-timers`. A [`TimerThread`](crate::timer::TimerThread) knows the local wheels that have timers of its runtime. As long as their threads drive them it does nothing. When
 //! one is late by [`GRACE`], it steps in.
 //!
 //! It has to hear of a new first timer, but only of one that it would sleep past, so that a timeout that never fires costs no system call. The thread

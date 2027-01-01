@@ -15,6 +15,7 @@ mod slab;
 mod socket;
 mod source;
 mod sys;
+pub mod timer;
 
 #[cfg(unix)]
 pub use buf::recv_buf_from_unix;

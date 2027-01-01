@@ -11,10 +11,10 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
+use gatotkaca_snap_io::timer::shared::contracts::Timers;
+use gatotkaca_snap_io::timer::shared::{Timer, TimerHandle};
+use gatotkaca_snap_io::timer::{GlobalTimer, TimerThread, local};
 use gatotkaca_snap_io::{Async, Parker, Reactor};
-use gatotkaca_snap_timer::shared::contracts::Timers;
-use gatotkaca_snap_timer::shared::{Timer, TimerHandle};
-use gatotkaca_snap_timer::{GlobalTimer, TimerThread, local};
 
 /// The longest a test waits. Only a failure takes it.
 const PATIENCE: Duration = Duration::from_secs(20);

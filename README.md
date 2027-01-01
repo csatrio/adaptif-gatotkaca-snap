@@ -821,6 +821,11 @@ If a crate needs something that is missing, please open an issue. What `gatotkac
 On Linux: `gatotkaca-web`'s whole test suite but for three tests, `reqwest` 0.13 and `salvo` 1.3.1. `reqwest` compiles with every feature; `http3` and `hickory-dns` have not been run. For Windows and macOS `reqwest` has only been
 compiled, and `salvo` not even that.
 
+## Upgrading from 0.4
+
+An application that uses the library alone changes nothing. Who names `gatotkaca-snap-timer` takes `gatotkaca-snap-io` in its place, and writes
+`gatotkaca_snap_io::timer` where it wrote `gatotkaca_snap_timer`: the names in it are the same.
+
 ## Upgrading from 0.3
 
 An application that uses the library alone changes the version, and nothing else. The `tokio` package needs the tag `v0.4.0`. Who names one of the other crates takes its new
@@ -831,7 +836,7 @@ name: `gatotkaca-snap-contracts`, `-io` and `-task` in the place of `adaptif-gat
 An application that uses the library alone changes the version, and nothing else: timers behave as before.
 
 - **`tokio` package:** its tag has to be that of the new version, `v0.4.0`.
-- **`gatotkaca-snap-timer`, if you name it yourself:** the wheel is now in `adaptif-gatotkaca-timers`, and this crate only drives it. `Timer`, `TimerHandle` and the errors are those of that crate,
+- **`gatotkaca-snap-timer`, if you name it yourself:** the wheel is now in `adaptif-gatotkaca-timers`, and this crate only drives it (after 0.4 it is the module `gatotkaca_snap_io::timer`). `Timer`, `TimerHandle` and the errors are those of that crate,
   re-exported as `gatotkaca_snap_timer::shared`. `TimerThread::start` starts the thread, and `timers()` of it gives the `GlobalTimer` that makes timers.
 - **`Reactor::with_timers` and `Reactor::timers`** of `gatotkaca-snap-io` have a `GlobalTimer` in the place of a `TimerHandle`.
 
@@ -858,8 +863,8 @@ The compiler finds all but the last three of these:
 - **Two pools:** one for tasks, where a thread serves any number of waiting tasks, and one for blocking calls, so that these can never take the threads of the tasks. A thread that has nothing to
   run waits for I/O and signals itself; one more steps in when all are busy.
 - **Timer wheels:** one for each thread, driven by its own polls, and one for the timer thread, which also fires what a busy thread is late with. The wheel itself is that of
-  `adaptif-gatotkaca-timers`, which has no thread and no clock; `gatotkaca-snap-timer/` brings both, without a lock of its own.
-- **No unsafe code** but in the crates made for it: `gatotkaca-snap-task/` and `gatotkaca-snap-io/`.
+  `adaptif-gatotkaca-timers`, which has no thread and no clock; the module `timer` of `gatotkaca-snap-io/` brings both, without a lock of its own.
+- **No unsafe code** but in the crates made for it: `gatotkaca-snap-task/` and `gatotkaca-snap-io/`, whose module `timer` forbids it again.
 
 ### How fast it builds and runs
 
@@ -883,8 +888,7 @@ mostly behind it with twelve. `docs/NOTES.md` in the repository has all figures,
 | `adaptif-gatotkaca-snap` | `.` | the library |
 | `gatotkaca-snap-contracts` | `gatotkaca-snap-contracts/` | shared structs and traits, on the standard library alone: configuration, socket options, errors |
 | `gatotkaca-snap-task` | `gatotkaca-snap-task/` | the task, adapted from async-task |
-| `gatotkaca-snap-io` | `gatotkaca-snap-io/` | the reactor, sockets and signals, adapted from async-io and async-net |
-| `gatotkaca-snap-timer` | `gatotkaca-snap-timer/` | what drives the timers: each thread its own, a timer thread the rest |
+| `gatotkaca-snap-io` | `gatotkaca-snap-io/` | the reactor, sockets and signals, adapted from async-io and async-net; and, as its module `timer`, what drives the timers: each thread its own, a timer thread the rest |
 | `tokio` (not on crates.io) | `tokio-shim/` | snap as the runtime under [adaptif-gatotkaca-tokio-shim](https://github.com/csatrio/adaptif-gatotkaca-tokio-shim), which has tokio's API without a runtime |
 
 An application names only the first. It re-exports the second as `contracts`.

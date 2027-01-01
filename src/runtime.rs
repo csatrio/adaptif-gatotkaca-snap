@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use adaptif_gatotkaca_runtime::runtime::ShutdownResult;
 use gatotkaca_snap_contracts::config::RuntimeConfig;
-use gatotkaca_snap_timer::TimerThread;
+use gatotkaca_snap_io::timer::TimerThread;
 
 use crate::block_on::block_on;
 use crate::context;

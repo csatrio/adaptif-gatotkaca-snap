@@ -45,11 +45,11 @@ design, phases with their tests, risks. Wait for the user's go when it holds the
 - `src/`: the library, `adaptif-gatotkaca-snap`. `README.md` says what it offers; this file how to develop it.
 - `gatotkaca-snap-contracts/`: shared structs and traits. Rules: `gatotkaca-snap-contracts/AGENTS.md`.
 - `gatotkaca-snap-task/`: the task, with its unsafe code. Rules: `gatotkaca-snap-task/AGENTS.md`.
-- `gatotkaca-snap-io/`: the reactor, sockets and signals. Rules: `gatotkaca-snap-io/AGENTS.md`.
-- `gatotkaca-snap-timer/`: `gatotkaca-snap-timer`, what drives the timers of `adaptif-gatotkaca-timers`: each thread its own, a timer thread the rest. Rules: `gatotkaca-snap-timer/AGENTS.md`.
+- `gatotkaca-snap-io/`: the reactor, sockets and signals; and its module `timer` (`src/timer/`), what drives the timers of `adaptif-gatotkaca-timers`: each thread its own, a timer thread the rest
+  (user, 2027-01-01: `docs/QA.md`, R116). Rules: `gatotkaca-snap-io/AGENTS.md`.
 - `src/net/`: the sockets, a file for each kind. A method named as in std gets a step in `tests/runtime/as_std/scenarios.rs`, which runs on std and on snap.
-- `tests/runtime/`, `gatotkaca-snap-io/tests/reactor/`, `gatotkaca-snap-timer/tests/timer/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
-  needs a process of its own (`gatotkaca-snap-io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io`, `task` and `timer` have no tests in `src/`.
+- `tests/runtime/`, `gatotkaca-snap-io/tests/reactor/`, `gatotkaca-snap-io/tests/timer/`: one test binary each, a module per subject; a new test file is named in its `main.rs`. A test that
+  needs a process of its own (`gatotkaca-snap-io/tests/signals.rs`) stays a file of `tests/`. `contracts`, `io` and `task` have no tests in `src/`.
 - `tokio-shim/`: the package `tokio`: snap as the runtime under `adaptif-gatotkaca-tokio-shim`, the part of tokio's API that `gatotkaca-web` and
   `reqwest` and `salvo` need. That crate is `core/` of `~/rust-dev/adaptif-gatotkaca-tokio-shim`, and knows nothing of snap. Rules: `tokio-shim/AGENTS.md`.
 - `web-tests/`: tests against other projects, a workspace of its own, and `reqwest/` and `salvo/` in it two others, on the shim. `engine/`: the engine of `gatotkaca-web`'s tests on snap's interface.
@@ -120,7 +120,7 @@ Rule 15 says when. A round covers every crate, and looks for four things: locks,
 | Area | Files | Ask |
 |---|---|---|
 | Task state and memory | `gatotkaca-snap-task/src/raw.rs`, `cell.rs`, `local.rs` | who owns the future, the output and the awaiter in each state; who frees |
-| Timer threads | `gatotkaca-snap-timer/src/global.rs`, `local.rs`, `watch.rs`, and `src/timers.rs`; the wheel is hunted in its own repository | does whoever waits hear of an earlier timer; what ends the thread |
+| Timer threads | `gatotkaca-snap-io/src/timer/global.rs`, `local.rs`, `watch.rs`, and `src/timers.rs`; the wheel is hunted in its own repository | does whoever waits hear of an earlier timer; what ends the thread |
 | Reactor | `gatotkaca-snap-io/src/reactor.rs`, `source.rs`, `driver.rs`, `readiness.rs` | is every waiter armed, woken or told of an error; what runs under `sources` |
 | Descriptors and signals | `gatotkaca-snap-io/src/poller.rs`, `sys.rs`, `connect.rs`, `signals.rs` | does the source leave the poller before it is closed; is the handler async-signal-safe |
 | Calls with a limit | `src/net/shared.rs` | does the limit count from the start of the call; does a duplicate share it; who wakes a call whose limit is over, or whose runtime ended |
@@ -170,14 +170,14 @@ User decisions (2026-12-26) unless marked otherwise.
    feature, proc macro or build script needs its reason in `docs/QA.md` (`docs/contracts/QA.md` for contracts),
    dev-dependencies included. Turn off default features that are not used.
 2. **Standard library first, then smol's code adapted to it.** No smol crate is a dependency. What polls the OS is
-   `mio` (user, 2026-12-29: `docs/QA.md`, R92). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `gatotkaca-snap-task/`, `gatotkaca-snap-io/` or `gatotkaca-snap-timer/`, which are published on their own.
+   `mio` (user, 2026-12-29: `docs/QA.md`, R92). `PARITY.md` lists how smol behaves and what snap does; adapted code is named in `NOTICE`, and in that of `gatotkaca-snap-task/` or `gatotkaca-snap-io/`, which are published on their own.
 3. **Fixed choices.** The runtime interface is `adaptif-gatotkaca-runtime`. Threads: two pools of `adaptif-gatotkaca-threadpool`,
    one for async tasks and one for blocking calls. As in smol, a thread that waits polls for I/O and signals itself, and one
    admin thread does so when nobody else does (user, 2026-12-26: `PARITY.md`, T1, T2, T5).
    Timers are not smol's but those of `adaptif-gatotkaca-timers` (user, 2026-12-29 and 31: `docs/QA.md`, R96, R114), and only its types: a timer wheel for each thread, driven by its polls, for timeouts of sockets,
    and one on a timer thread that waits with `mio`, for the rest.
 4. **No unsafe code** unless justified, and then only in a crate made for that purpose: `gatotkaca-snap-task/` (adapted from
-   `async-task`) and `gatotkaca-snap-io/`. Every other crate forbids it, but for the names that `tokio!` exports in `tokio-shim/` (R104). Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
+   `async-task`) and `gatotkaca-snap-io/`, whose module `timer` forbids it again (`#![forbid(unsafe_code)]`, R116). Every other crate forbids it, but for the names that `tokio!` exports in `tokio-shim/` (R104). Such a crate declares its own `[lints]` table with `unsafe_op_in_unsafe_fn`,
    `undocumented_unsafe_blocks` and `missing_safety_doc` denied, and records the justification in `docs/QA.md`.
 5. **No `unwrap`** without a strong justification, written as `#[allow(clippy::unwrap_used, reason = "...")]`.
    `expect` is held to the same rule (setup choice, not the user's words).

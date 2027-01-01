@@ -4,7 +4,7 @@
 //! until [`next_wake`]. The guard has the same as [`TimerLocal`], for code that is written for any timers. Only the thread itself puts timers into its wheel, so it need not be told of an earlier one.
 //!
 //! A thread that does not come back in time, as it computes or blocks inside of a poll, is helped out by the threads of the
-//! [`TimerThread`](crate::TimerThread)s that its timers belong to: they fire what is late.
+//! [`TimerThread`](crate::timer::TimerThread)s that its timers belong to: they fire what is late.
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
@@ -16,7 +16,7 @@ use std::time::Instant;
 use adaptif_gatotkaca_timers::contracts::{Deadline, TimerDrive, TimerLocal, TimerPanics, Timers};
 use adaptif_gatotkaca_timers::{Timer, TimerHandle, TimerWheel};
 
-use crate::watch::Watch;
+use super::watch::Watch;
 
 struct Local {
     /// How many [`LocalDriver`]s there are. Without one nobody would drive the wheel.
@@ -157,7 +157,7 @@ impl LocalDriver {
 
 /// Makes timers of this thread, to be polled and reset here. One that may change threads is given to [`GlobalTimer::settle`](crate::GlobalTimer::settle)
 /// before that, which also has it fired if this thread is late. While the thread is [`suspend`]ed they find
-/// [`TimerError::Stopped`](crate::shared::contracts::TimerError::Stopped).
+/// [`TimerError::Stopped`](crate::timer::shared::contracts::TimerError::Stopped).
 impl Timers for LocalDriver {
     type Timer = Timer<TimerHandle>;
 

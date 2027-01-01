@@ -4,9 +4,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
-use gatotkaca_snap_timer::shared::contracts::{Deadline, TimerError, Timers};
-use gatotkaca_snap_timer::shared::{Timer, TimerHandle};
-use gatotkaca_snap_timer::{GlobalTimer, TimerScope};
+use gatotkaca_snap_io::timer::shared::contracts::{Deadline, TimerError, Timers};
+use gatotkaca_snap_io::timer::shared::{Timer, TimerHandle};
+use gatotkaca_snap_io::timer::{GlobalTimer, TimerScope};
 
 pub struct Owned {
     global: GlobalTimer,

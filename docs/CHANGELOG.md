@@ -2,6 +2,14 @@
 
 What each tag changed, newest first.
 
+## Unreleased
+
+### Changed
+- **Breaking, for who names `gatotkaca-snap-timer` itself.** It is the module `timer` of `gatotkaca-snap-io` (`docs/QA.md`, R116): `gatotkaca_snap_io::timer` in the place of
+  `gatotkaca_snap_timer`, with the same names in it. The crate is published no more. The library's interface is as it was; its `timers::shared` and `TimerScope` come from there.
+- The module forbids unsafe code itself, as the crate did. Its tests are `gatotkaca-snap-io/tests/timer/`, its notice is in `gatotkaca-snap-io/NOTICE`, and its rows of parity
+  are in `PARITY.md`, "Who drives the timers".
+
 ## [0.4.0] - 2027-01-01
 
 The member crates have new names (`docs/QA.md`, R115). The library keeps its name, and its interface is as in 0.3.0. The package `tokio` is 1.55.1+snap.7.

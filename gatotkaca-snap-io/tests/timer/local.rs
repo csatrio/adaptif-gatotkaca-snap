@@ -7,8 +7,8 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gatotkaca_snap_timer::shared::contracts::{Deadline, TimerDrive, TimerError, Timers};
-use gatotkaca_snap_timer::{TimerScope, TimerThread, local};
+use gatotkaca_snap_io::timer::shared::contracts::{Deadline, TimerDrive, TimerError, Timers};
+use gatotkaca_snap_io::timer::{TimerScope, TimerThread, local};
 
 use crate::owned::Owned;
 

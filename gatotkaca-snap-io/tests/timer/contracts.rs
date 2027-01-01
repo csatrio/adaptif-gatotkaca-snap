@@ -1,4 +1,4 @@
-//! `gatotkaca_snap_timer::shared::contracts` on our own types, by code that knows the traits alone.
+//! `gatotkaca_snap_io::timer::shared::contracts` on our own types, by code that knows the traits alone.
 #![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 use std::pin::Pin;
@@ -8,8 +8,8 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
-use gatotkaca_snap_timer::shared::contracts::{Deadline, TimerDrive, TimerError, TimerFuture, TimerGlobal, TimerLocal, Timers};
-use gatotkaca_snap_timer::{TimerThread, local};
+use gatotkaca_snap_io::timer::shared::contracts::{Deadline, TimerDrive, TimerError, TimerFuture, TimerGlobal, TimerLocal, Timers};
+use gatotkaca_snap_io::timer::{TimerThread, local};
 
 /// Only a failure takes that long.
 const PATIENCE: Duration = Duration::from_secs(20);

@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::task::Waker;
 use std::time::Duration;
 
+use crate::timer::GlobalTimer;
 use gatotkaca_snap_contracts::error::SnapError;
-use gatotkaca_snap_timer::GlobalTimer;
 
 use crate::driver::Helper;
 use crate::lock;

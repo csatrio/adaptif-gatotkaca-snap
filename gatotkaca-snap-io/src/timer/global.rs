@@ -13,12 +13,12 @@ use adaptif_gatotkaca_timers::contracts::{Deadline, TimerDrive, TimerGlobal, Tim
 use adaptif_gatotkaca_timers::{Timer, TimerHandle, TimerWheel};
 use mio::{Events, Poll, Token};
 
-use crate::TimerScope;
-use crate::local;
-use crate::watch::{Helper, Watch};
+use super::TimerScope;
+use super::local;
+use super::watch::{Helper, Watch};
 
 /// A thread that drives a [`TimerWheel`]. Dropping this stops it: every task that waits for a timer is woken and finds
-/// [`TimerError::Stopped`](crate::shared::contracts::TimerError::Stopped), and the thread has ended.
+/// [`TimerError::Stopped`](crate::timer::shared::contracts::TimerError::Stopped), and the thread has ended.
 ///
 /// The thread sleeps in mio's poll until the first timer is due, and is woken when an earlier one is set. Whatever else the program does,
 /// timers fire in time; but each costs a hop from that thread to the one that runs the task.
