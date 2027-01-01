@@ -3,6 +3,8 @@
 
 pub(crate) use std::sync::Arc;
 pub(crate) use std::sync::atomic::{AtomicUsize, Ordering};
+/// Which thread this is, for a future that belongs to one (`local.rs`).
+pub(crate) use std::thread;
 
 /// A value that the state word gives to one thread at a time.
 pub(crate) struct UnsafeCell<T>(std::cell::UnsafeCell<T>);

@@ -4,7 +4,8 @@ use std::future::Future;
 use std::mem::ManuallyDrop;
 use std::pin::Pin;
 use std::task::{Context, Poll};
-use std::thread::{self, ThreadId};
+
+use crate::sync::thread::{self, ThreadId};
 
 pub(crate) struct Local<M, F> {
     state: State<M, F>,

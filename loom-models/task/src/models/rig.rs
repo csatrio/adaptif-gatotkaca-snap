@@ -73,8 +73,20 @@ impl Drop for Counted {
     }
 }
 
-/// Pending until the gate is open; leaves its waker in the slot.
+/// What the future of a model does in a poll that stays pending.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pending {
+    /// Leaves its waker in the slot.
+    Keeps,
+    /// Wakes itself, and leaves its waker in the slot.
+    WakesItself,
+    /// Keeps no waker: nobody can wake it.
+    Forgets,
+}
+
+/// Pending until the gate is open.
 struct Gate {
+    pending: Pending,
     open: loom::sync::Arc<AtomicBool>,
     slot: Arc<Mutex<Option<Waker>>>,
     outputs: Arc<AtomicUsize>,
@@ -90,7 +102,12 @@ impl Future for Gate {
             self.outputs.fetch_add(1, SeqCst);
             return Poll::Ready(Counted(self.output_drops.clone()));
         }
-        *self.slot.lock().unwrap() = Some(cx.waker().clone());
+        if self.pending == Pending::WakesItself {
+            cx.waker().wake_by_ref();
+        }
+        if self.pending != Pending::Forgets {
+            *self.slot.lock().unwrap() = Some(cx.waker().clone());
+        }
         Poll::Pending
     }
 }
@@ -127,6 +144,11 @@ pub(super) type Handle = JoinHandle<Counted>;
 impl Rig {
     /// A task whose future is ready at once if `open`, with its first runnable and its join handle.
     pub(super) fn new(open: bool) -> (Self, Runnable, Handle) {
+        Self::with(open, Pending::Keeps)
+    }
+
+    /// The same, with what its future does while the gate is closed.
+    pub(super) fn with(open: bool, pending: Pending) -> (Self, Runnable, Handle) {
         let rig = Self {
             queue: Arc::default(),
             open: loom::sync::Arc::new(AtomicBool::new(open)),
@@ -137,6 +159,7 @@ impl Rig {
             awaiter: Arc::default(),
         };
         let future = Gate {
+            pending,
             open: rig.open.clone(),
             slot: rig.slot.clone(),
             outputs: rig.outputs.clone(),
@@ -144,7 +167,7 @@ impl Rig {
             _counted: Counted(rig.future_drops.clone()),
         };
         let schedule: Arc<dyn Schedule> = Arc::new(ToQueue(rig.queue.clone()));
-        let (runnable, handle) = crate::spawn(7, future, loom::sync::Arc::from_std(schedule));
+        let (runnable, handle) = crate::spawn(7, future, schedule);
         (rig, runnable, handle)
     }
 
@@ -158,6 +181,16 @@ impl Rig {
 
     pub(super) fn open(&self) {
         self.open.store(true, loom::sync::atomic::Ordering::Release);
+    }
+
+    /// The waker that the future left in its last poll.
+    pub(super) fn left_waker(&self) -> Waker {
+        self.take_left_waker().unwrap()
+    }
+
+    /// The same, of a task that may not have been polled.
+    pub(super) fn take_left_waker(&self) -> Option<Waker> {
+        self.slot.lock().unwrap().take()
     }
 
     pub(super) fn waker(&self) -> Waker {
@@ -191,8 +224,8 @@ impl Rig {
     }
 
     /// The end of a model, once the task has ended and its handles are gone: the future went once, each output it made went once, the
-    /// executor heard of it once, and nobody has the awaiter's waker any more. Loom itself fails the model if the task was not freed: it has
-    /// an `Arc` of loom's.
+    /// executor heard of it once, and nobody has the awaiter's waker any more. The task is freed: nobody but the rig has the
+    /// queue, which each task has one owner of.
     pub(super) fn end(self) {
         self.settle();
         assert_eq!(self.future_drops.load(SeqCst), 1, "the future is dropped once");

@@ -2,7 +2,7 @@
 
 use loom::thread;
 
-use super::rig::{Rig, check};
+use super::rig::{Pending, Rig, check};
 
 /// Two wakes of a task that waits make one runnable.
 #[test]
@@ -113,6 +113,47 @@ fn wake_races_drop_of_the_runnable() {
         wakes.join().unwrap();
         assert_eq!(rig.scheduled(), 0, "a cancelled task is not scheduled");
         assert!(matches!(rig.poll(&mut handle), std::task::Poll::Ready(Err(_))));
+        drop(handle);
+        rig.end();
+    });
+}
+
+/// A wake during the last poll: the task ends, and no runnable is left of it.
+#[test]
+fn wake_races_last_run() {
+    check(None, || {
+        let (rig, mut handle, waker) = Rig::waiting();
+        waker.wake_by_ref();
+        let task = rig.pop().unwrap();
+        rig.open();
+        let runs = thread::spawn(move || task.run());
+        let wakes = thread::spawn(move || waker.wake());
+        assert!(!runs.join().unwrap(), "a task that ended is not scheduled again");
+        wakes.join().unwrap();
+        assert_eq!(rig.scheduled(), 0, "a task that ended is not scheduled");
+        assert!(handle.is_finished(), "and does not look as if it were");
+        assert!(matches!(rig.poll(&mut handle), std::task::Poll::Ready(Ok(_))));
+        drop(handle);
+        rig.end();
+    });
+}
+
+/// A task that wakes itself in its poll, and is woken from outside meanwhile: one runnable after the poll, whoever was first.
+#[test]
+fn wake_races_run_of_a_task_that_wakes_itself() {
+    check(None, || {
+        let (rig, task, mut handle) = Rig::with(false, Pending::WakesItself);
+        assert!(task.run(), "it woke itself");
+        let waker = rig.left_waker();
+        let task = rig.pop().unwrap();
+        let runs = thread::spawn(move || task.run());
+        let wakes = thread::spawn(move || waker.wake());
+        assert!(runs.join().unwrap(), "it woke itself");
+        wakes.join().unwrap();
+        assert_eq!(rig.scheduled(), 1, "one runnable");
+        rig.open();
+        rig.settle();
+        assert!(matches!(rig.poll(&mut handle), std::task::Poll::Ready(Ok(_))));
         drop(handle);
         rig.end();
     });
